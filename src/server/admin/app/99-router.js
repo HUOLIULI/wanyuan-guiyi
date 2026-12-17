@@ -1,0 +1,34 @@
+  // 五个页签都认 hash，别只认三个（#api 以前点了还是停在源管理）
+  (function openTabFromHash(){
+    var raw = (location.hash || '').replace(/^#/, '');
+    if (!raw) return;
+    var parts = raw.split('/');
+    // 源仓库归 Legado 之后，老地址 #repo 还要能打开，只是落点换成 #sources/repo
+    if (parts[0] === 'repo') parts = ['sources', 'repo'];
+    // 系统三页共用顶层「系统」入口：#api / #auto 不能再靠 nav 按钮找
+    if (typeof showTab === 'function') showTab(parts[0], { noHash: true });
+    else {
+      var btn = document.querySelector('nav button[data-tab="' + parts[0] + '"]');
+      if (btn) btn.click();
+    }
+    if (parts[0] === 'tvbox' && parts[1]) {
+      var sub = document.querySelector('#tvboxSub button[data-sub="' + parts[1] + '"]');
+      if (sub) sub.click();
+    }
+    if (parts[0] === 'sources' && parts[1]) {
+      var lsub = document.querySelector('#legadoSub button[data-sub="' + parts[1] + '"]');
+      if (lsub) lsub.click();
+    }
+  })();
+
+  // 侧栏走秒：只在桌面侧栏存在时跑，1 秒一次，不碰业务状态。
+  (function railClock(){
+    var node = document.getElementById('railClock');
+    if (!node) return;
+    function tick(){
+      node.textContent = window.__wyFmtClock(null, true);
+    }
+    tick();
+    setInterval(tick, 1000);
+  })();
+})();

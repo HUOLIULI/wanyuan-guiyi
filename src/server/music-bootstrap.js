@@ -1,0 +1,55 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+const SOURCE_ID = '念心音源.js';
+
+/**
+ * LX 模块开箱即用：首次启动时把随包带的公开音源放进同步服务的用户源目录。
+ * 只在一个源都没有时动手；用户自己传过源、或主动停用，就不覆盖。
+ *
+ * 没有音源时 LX 能搜到歌单，但 stream 会报
+ * "Could not resolve music URL (all quality/source candidates failed)"。
+ */
+export async function ensureMusicSource({ root, logger = null } = {}) {
+  const lxRoot = path.join(root, 'vendor', 'projects', 'lx-music-sync-server');
+  const bundled = path.join(root, 'apps', 'builtin', 'music', 'source', SOURCE_ID);
+  const sourceDir = path.join(lxRoot, 'data', 'users', 'source', 'wanyuan');
+  const metaFile = path.join(sourceDir, 'sources.json');
+
+  try {
+    await fs.access(bundled);
+    await fs.access(lxRoot);
+  } catch {
+    return { installed: false, reason: 'missing' };
+  }
+
+  let list = [];
+  try {
+    const raw = JSON.parse(await fs.readFile(metaFile, 'utf8'));
+    if (Array.isArray(raw)) list = raw;
+  } catch {
+    // 没有元数据就是全新安装
+  }
+  if (list.length) return { installed: false, reason: 'exists' };
+
+  const stat = await fs.stat(bundled);
+  await fs.mkdir(sourceDir, { recursive: true });
+  await fs.copyFile(bundled, path.join(sourceDir, SOURCE_ID));
+  const entry = {
+    id: SOURCE_ID,
+    name: '念心音源',
+    version: '1.0.1',
+    author: '念心小站',
+    description: '音源更新，关注微信公众号: 念心小站',
+    homepage: '',
+    size: stat.size,
+    supportedSources: ['kg', 'tx', 'wy', 'kw', 'mg'],
+    enabled: true,
+    uploadTime: new Date().toISOString(),
+    allowUnsafeVM: false,
+    requireUnsafe: false
+  };
+  await fs.writeFile(metaFile, JSON.stringify([entry], null, 2));
+  logger?.info?.('已装载内置音乐音源', { source: SOURCE_ID });
+  return { installed: true, id: SOURCE_ID };
+}

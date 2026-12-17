@@ -1,0 +1,113 @@
+{
+  "id": "jdd",
+  "name": "聚多多聚合（短剧 / 漫画 / 听书 / 音乐）",
+  "desc": "原 djnode 项目：一个进程四合一聚合。原包启动，端口由总服务分配并收口；界面与接口统一从 7788 出。",
+  "dir": "../../../vendor/projects/djnode",
+  "entry": "index.js",
+  "args": [
+    "-p",
+    "{port}",
+    "--bind",
+    "127.0.0.1",
+    "--data",
+    "{dataDir}"
+  ],
+  "healthPath": "/",
+  "startMs": 40000,
+  "order": 30,
+  "version": "1.1.0",
+  "tags": [
+    "聚合",
+    "短剧",
+    "漫画",
+    "听书",
+    "音乐"
+  ],
+  "requireDeps": [
+    "express"
+  ],
+  "seedFiles": {
+    "teen.txt": "0"
+  },
+  "bridgeRewrite": true,
+  "bridgeRoots": [
+    "web",
+    "__jdd",
+    "media",
+    "api"
+  ],
+  "infoRoot": false,
+  "webEntry": "/m/jdd/",
+  "outlets": [
+    {
+      "label": "聚多多网页版",
+      "path": "/m/jdd/",
+      "desc": "短剧 / 漫画 / 听书 / 音乐，浏览器直接看（原项目自带前端）"
+    }
+  ],
+  "sources": [
+    {
+      "name": "聚多多短剧",
+      "engine": "tvbox-json",
+      "api": "http://127.0.0.1:{mainPort}/jdd/cms",
+      "mediaType": "video",
+      "channel": "pure",
+      "group": "film"
+    },
+    {
+      "name": "聚多多·七猫",
+      "engine": "tvbox-json",
+      "api": "http://127.0.0.1:{mainPort}/jdd/cms/qimao",
+      "mediaType": "video",
+      "channel": "pure",
+      "group": "film"
+    },
+    {
+      "name": "聚多多·百度",
+      "engine": "tvbox-json",
+      "api": "http://127.0.0.1:{mainPort}/jdd/cms/baidu",
+      "mediaType": "video",
+      "channel": "pure",
+      "group": "film"
+    },
+    {
+      "name": "聚多多·西饭",
+      "engine": "tvbox-json",
+      "api": "http://127.0.0.1:{mainPort}/jdd/cms/xifan",
+      "mediaType": "video",
+      "channel": "pure",
+      "group": "film"
+    }
+  ],
+  "apiIndex": [
+    {
+      "path": "/api/home",
+      "desc": "首页：?plat=weiguan&category=all&page=1"
+    },
+    {
+      "path": "/api/category",
+      "desc": "分类列表：?plat=&category=&page="
+    },
+    {
+      "path": "/api/search",
+      "desc": "搜索：?wd=关键词"
+    },
+    {
+      "path": "/api/detail",
+      "desc": "详情：?plat=&id="
+    },
+    {
+      "path": "/api/play",
+      "desc": "取播放地址：?url=详情里的 url"
+    },
+    {
+      "path": "/api/platform",
+      "desc": "平台与分类字典"
+    },
+    {
+      "path": "/__jdd/state",
+      "desc": "运行状态与模式"
+    }
+  ],
+  "rewriteUrls": true
+}

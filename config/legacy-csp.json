@@ -1,0 +1,250 @@
+{
+  "version": 1,
+  "at": "2026-12-17T05:07:22.256Z",
+  "reason": "csp site mistaken for drpy2",
+  "entries": [
+    {
+      "id": "tvbox-豆瓣-e5f407",
+      "name": "豆瓣｜首页",
+      "engine": "drpy2",
+      "mediaType": "video",
+      "raw": "csp_Douban",
+      "origin": "/home/user/Doubao/chats/38460667841380098/wanyuan/vendor/collections/影视/常规/采集规则json/api.json",
+      "archivedAt": "2026-12-17T05:07:22.255Z"
+    },
+    {
+      "id": "tvbox-配置中心-4d376a",
+      "name": "配置｜中心",
+      "engine": "drpy2",
+      "mediaType": "video",
+      "raw": "csp_Config",
+      "origin": "/home/user/Doubao/chats/38460667841380098/wanyuan/vendor/collections/影视/常规/采集规则json/api.json",
+      "archivedAt": "2026-12-17T05:07:22.256Z"
+    },
+    {
+      "id": "tvbox-本地-c1a1db",
+      "name": "本地｜视频",
+      "engine": "drpy2",
+      "mediaType": "video",
+      "raw": "csp_LocalFile",
+      "origin": "/home/user/Doubao/chats/38460667841380098/wanyuan/vendor/collections/影视/常规/采集规则json/api.json",
+      "archivedAt": "2026-12-17T05:07:22.256Z"
+    },
+    {
+      "id": "tvbox-预告-3f847b",
+      "name": "新片｜预告",
+      "engine": "drpy2",
+      "mediaType": "video",
+      "raw": "csp_YGP",
+      "origin": "/home/user/Doubao/chats/38460667841380098/wanyuan/vendor/collections/影视/常规/采集规则json/api.json",
+      "archivedAt": "2026-12-17T05:07:22.256Z"
+    },
+    {
+      "id": "tvbox-热播影视-8c3054",
+      "name": "热播｜APP",
+      "engine": "drpy2",
+      "mediaType": "video",
+      "raw": "csp_AppRJ",
+      "origin": "/home/user/Doubao/chats/38460667841380098/wanyuan/vendor/collections/影视/常规/采集规则json/api.json",
+      "archivedAt": "2026-12-17T05:07:22.256Z"
+    },
+    {
+      "id": "tvbox-三秋影视-edf816",
+      "name": "三秋｜APP",
+      "engine": "drpy2",
+      "mediaType": "video",
+      "raw": "csp_App3Q",
+      "origin": "/home/user/Doubao/chats/38460667841380098/wanyuan/vendor/collections/影视/常规/采集规则json/api.json",
+      "archivedAt": "2026-12-17T05:07:22.256Z"
+    },
+    {
+      "id": "tvbox-韩圈-6b9896",
+      "name": "韩圈｜APP",
+      "engine": "drpy2",
+      "mediaType": "video",
+      "raw": "csp_Hxq",
+      "origin": "/home/user/Doubao/chats/38460667841380098/wanyuan/vendor/collections/影视/常规/采集规则json/api.json",
+      "archivedAt": "2026-12-17T05:07:22.256Z"
+    },
+    {
+      "id": "tvbox-咕噜-45bc9f",
+      "name": "咕噜丨APP",
+      "engine": "drpy2",
+      "mediaType": "video",
+      "raw": "csp_App99",
+      "origin": "/home/user/Doubao/chats/38460667841380098/wanyuan/vendor/collections/影视/常规/采集规则json/api.json",
+      "archivedAt": "2026-12-17T05:07:22.256Z"
+    },
+    {
+      "id": "tvbox-天堂-01c075",
+      "name": "天堂｜APP",
+      "engine": "drpy2",
+      "mediaType": "video",
+      "raw": "csp_AppDrama",
+      "origin": "/home/user/Doubao/chats/38460667841380098/wanyuan/vendor/collections/影视/常规/采集规则json/api.json",
+      "archivedAt": "2026-12-17T05:07:22.256Z"
+    },
+    {
+      "id": "tvbox-久久-96fa7b",
+      "name": "久久｜APP",
+      "engine": "drpy2",
+      "mediaType": "video",
+      "raw": "csp_AppYsV2",
+      "origin": "/home/user/Doubao/chats/38460667841380098/wanyuan/vendor/collections/影视/常规/采集规则json/api.json",
+      "archivedAt": "2026-12-17T05:07:22.256Z"
+    },
+    {
+      "id": "tvbox-湘漓-ec2a40",
+      "name": "湘漓｜APP",
+      "engine": "drpy2",
+      "mediaType": "video",
+      "raw": "csp_AppFox",
+      "origin": "/home/user/Doubao/chats/38460667841380098/wanyuan/vendor/collections/影视/常规/采集规则json/api.json",
+      "archivedAt": "2026-12-17T05:07:22.256Z"
+    },
+    {
+      "id": "tvbox-金牌-b3a7de",
+      "name": "金牌｜APP",
+      "engine": "drpy2",
+      "mediaType": "video",
+      "raw": "csp_AppQi",
+      "origin": "/home/user/Doubao/chats/38460667841380098/wanyuan/vendor/collections/影视/常规/采集规则json/api.json",
+      "archivedAt": "2026-12-17T05:07:22.256Z"
+    },
+    {
+      "id": "tvbox-王子-56778c",
+      "name": "王子｜APP",
+      "engine": "drpy2",
+      "mediaType": "video",
+      "raw": "csp_AppGet",
+      "origin": "/home/user/Doubao/chats/38460667841380098/wanyuan/vendor/collections/影视/常规/采集规则json/api.json",
+      "archivedAt": "2026-12-17T05:07:22.256Z"
+    },
+    {
+      "id": "tvbox-哔哩视频-0cddae",
+      "name": "哔哩｜视频",
+      "engine": "drpy2",
+      "mediaType": "video",
+      "raw": "csp_BiliYS",
+      "origin": "/home/user/Doubao/chats/38460667841380098/wanyuan/vendor/collections/影视/常规/采集规则json/api.json",
+      "archivedAt": "2026-12-17T05:07:22.256Z"
+    },
+    {
+      "id": "tvbox-三六零-a03edf",
+      "name": "三六零｜视频",
+      "engine": "drpy2",
+      "mediaType": "video",
+      "raw": "csp_SP360",
+      "origin": "/home/user/Doubao/chats/38460667841380098/wanyuan/vendor/collections/影视/常规/采集规则json/api.json",
+      "archivedAt": "2026-12-17T05:07:22.256Z"
+    },
+    {
+      "id": "tvbox-玩偶-a81375",
+      "name": "玩偶｜4K",
+      "engine": "drpy2",
+      "mediaType": "video",
+      "raw": "csp_Wogg",
+      "origin": "/home/user/Doubao/chats/38460667841380098/wanyuan/vendor/collections/影视/常规/采集规则json/api.json",
+      "archivedAt": "2026-12-17T05:07:22.256Z"
+    },
+    {
+      "id": "tvbox-快映-009bcb",
+      "name": "快映｜4K",
+      "engine": "drpy2",
+      "mediaType": "video",
+      "raw": "csp_PanWebShare",
+      "origin": "/home/user/Doubao/chats/38460667841380098/wanyuan/vendor/collections/影视/常规/采集规则json/api.json",
+      "archivedAt": "2026-12-17T05:07:22.256Z"
+    },
+    {
+      "id": "tvbox-夸父-1e9239",
+      "name": "夸父｜4K",
+      "engine": "drpy2",
+      "mediaType": "video",
+      "raw": "csp_PanWebShareKF",
+      "origin": "/home/user/Doubao/chats/38460667841380098/wanyuan/vendor/collections/影视/常规/采集规则json/api.json",
+      "archivedAt": "2026-12-17T05:07:22.256Z"
+    },
+    {
+      "id": "tvbox-盘它-7d0534",
+      "name": "盘它｜4K",
+      "engine": "drpy2",
+      "mediaType": "video",
+      "raw": "csp_PanWebSharePT",
+      "origin": "/home/user/Doubao/chats/38460667841380098/wanyuan/vendor/collections/影视/常规/采集规则json/api.json",
+      "archivedAt": "2026-12-17T05:07:22.256Z"
+    },
+    {
+      "id": "tvbox-123-da1450",
+      "name": "123｜4K",
+      "engine": "drpy2",
+      "mediaType": "video",
+      "raw": "csp_PanWebShare123",
+      "origin": "/home/user/Doubao/chats/38460667841380098/wanyuan/vendor/collections/影视/常规/采集规则json/api.json",
+      "archivedAt": "2026-12-17T05:07:22.256Z"
+    },
+    {
+      "id": "tvbox-指南-3b30f2",
+      "name": "指南｜4K",
+      "engine": "drpy2",
+      "mediaType": "video",
+      "raw": "csp_4KZhinan",
+      "origin": "/home/user/Doubao/chats/38460667841380098/wanyuan/vendor/collections/影视/常规/采集规则json/api.json",
+      "archivedAt": "2026-12-17T05:07:22.256Z"
+    },
+    {
+      "id": "tvbox-人人-c9945f",
+      "name": "人人｜4K",
+      "engine": "drpy2",
+      "mediaType": "video",
+      "raw": "csp_RenRen",
+      "origin": "/home/user/Doubao/chats/38460667841380098/wanyuan/vendor/collections/影视/常规/采集规则json/api.json",
+      "archivedAt": "2026-12-17T05:07:22.256Z"
+    },
+    {
+      "id": "tvbox-即刻-4f0961",
+      "name": "即刻｜4K",
+      "engine": "drpy2",
+      "mediaType": "video",
+      "raw": "csp_Jike",
+      "origin": "/home/user/Doubao/chats/38460667841380098/wanyuan/vendor/collections/影视/常规/采集规则json/api.json",
+      "archivedAt": "2026-12-17T05:07:22.256Z"
+    },
+    {
+      "id": "tvbox-双星-143782",
+      "name": "双星｜4K",
+      "engine": "drpy2",
+      "mediaType": "video",
+      "raw": "csp_ShuangXing",
+      "origin": "/home/user/Doubao/chats/38460667841380098/wanyuan/vendor/collections/影视/常规/采集规则json/api.json",
+      "archivedAt": "2026-12-17T05:07:22.256Z"
+    },
+    {
+      "id": "tvbox-河马短剧-eedf58",
+      "name": "河马｜短剧",
+      "engine": "drpy2",
+      "mediaType": "video",
+      "raw": "csp_HemaDJ",
+      "origin": "/home/user/Doubao/chats/38460667841380098/wanyuan/vendor/collections/影视/常规/采集规则json/api.json",
+      "archivedAt": "2026-12-17T05:07:22.256Z"
+    },
+    {
+      "id": "tvbox-好看短剧-c153bc",
+      "name": "好看｜短剧",
+      "engine": "drpy2",
+      "mediaType": "video",
+      "raw": "csp_HaokanDJ",
+      "origin": "/home/user/Doubao/chats/38460667841380098/wanyuan/vendor/collections/影视/常规/采集规则json/api.json",
+      "archivedAt": "2026-12-17T05:07:22.256Z"
+    },
+    {
+      "id": "tvbox-围观短剧-ff6620",
+      "name": "围观｜短剧",
+      "engine": "drpy2",
+      "mediaType": "video",
+      "raw": "csp_WeiguanDJ",
+      "origin": "/home/user/Doubao/chats/38460667841380098/wanyuan/vendor/collections/影视/常规/采集规则json/api.json",
+      "archivedAt": "2026-12-17T05:07:22.256Z"
+    }
+  ]
+}

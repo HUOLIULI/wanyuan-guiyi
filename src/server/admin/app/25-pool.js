@@ -1,0 +1,765 @@
+  // ── 总源池 ─────────────────────────────────────────────────────────
+  // 三个板块的源在这里汇成一张表。业务动作不复制：导入去阅读、猫源去影视、
+  // 直播去直播；这里只做“跨板块才看得见”的事——总量、状态、分类、批量启停。
+  var POOL_PAGE = 60;
+  var poolState = { items: [], stats: null, q: '', board: '', kind: '', channel: '', status: '', selected: {}, loading: false, limit: POOL_PAGE };
+
+  var KIND_LABEL = {
+    book: '书籍', comic: '漫画', audio: '听书', film: '影视', web: '网页', music: '音源',
+    live: '直播', cat: '猫源', adult: '圣人'
+  };
+  // 「圣人」已经从内容类型里拆出去，作为独立频道筛选；这里只留内容形态。
+  var KIND_ORDER = ['book', 'comic', 'audio', 'film', 'cat', 'live', 'music', 'web'];
+  var CHANNEL_LABEL = { pure: '纯净', adult: '圣人' };
+  var CHANNEL_ORDER = ['pure', 'adult'];
+  // 猫源不是并列板块：它是影视下的一种接入方式，归到「影视」里用类型 chip 区分，
+  // 否则源池里同一批影视内容被拆成两块，总量和筛选都要重复算。
+  var BOARD_ORDER = ['read', 'video', 'live'];
+  var BOARD_LABEL = { read: '阅读', video: '影视', live: '直播' };
+
+  function poolStatusMatch(x){ return !poolState.status || x.status === poolState.status; }
+  function poolTextMatch(x){
+    if (!poolState.q) return true;
+    var q = poolState.q.toLowerCase();
+    return [x.name, x.id, x.engine, x.engineLabel, x.groupLabel, x.sourceGroup, x.subtitle]
+      .join(' ').toLowerCase().indexOf(q) >= 0;
+  }
+  function poolMatch(x){
+    if (poolState.board && x.board !== poolState.board) return false;
+    if (poolState.kind && x.kind !== poolState.kind) return false;
+    if (poolState.channel && x.channel !== poolState.channel) return false;
+    return poolStatusMatch(x) && poolTextMatch(x);
+  }
+
+  function poolVisible(){ return poolState.items.filter(poolMatch); }
+  function poolFacetBase(){ return poolState.items.filter(function(x){ return poolStatusMatch(x) && poolTextMatch(x); }); }
+  function poolBoardLabel(id){ return BOARD_LABEL[id] || id; }
+
+  function poolKeyOf(x){ return x.key; }
+  function poolSelectedKeys(){ return Object.keys(poolState.selected).filter(function(k){ return poolState.selected[k]; }); }
+  function poolSelectedItems(){ return poolState.items.filter(function(x){ return poolState.selected[x.key]; }); }
+
+  function poolResetFilters(){
+    poolState.board = '';
+    poolState.kind = '';
+    poolState.channel = '';
+    poolState.status = '';
+    poolState.q = '';
+    poolState.limit = POOL_PAGE;
+    var q = $('#poolQ'); if (q) q.value = '';
+    var st = $('#poolStatus'); if (st) st.value = '';
+    renderPoolKpis();
+    renderPoolBoards();
+    renderPoolKinds();
+    renderPoolChannels();
+    renderPoolBody();
+  }
+
+  function poolApplyKpi(k){
+    if (k === 'total') {
+      poolResetFilters();
+      return;
+    } else if (k === 'cat') {
+      // 猫源包归影视：点 KPI 直接落到「影视 + 猫源」，不是另开一个板块
+      poolState.board = 'video';
+      poolState.kind = 'cat';
+      poolState.channel = 'pure';
+      poolState.status = '';
+      poolState.q = '';
+      var qc = $('#poolQ'); if (qc) qc.value = '';
+      var st2 = $('#poolStatus'); if (st2) st2.value = '';
+    } else {
+      poolState.kind = '';
+      poolState.status = k;
+      var st3 = $('#poolStatus'); if (st3) st3.value = k;
+    }
+    poolState.limit = POOL_PAGE;
+    renderPoolKpis();
+    renderPoolBoards();
+    renderPoolKinds();
+    renderPoolChannels();
+    renderPoolBody();
+  }
+
+  function renderPoolBoards(){
+    var host = $('#poolBoards');
+    if (!host) return;
+    var base = poolFacetBase();
+    var by = {};
+    base.forEach(function(x){ by[x.board] = (by[x.board] || 0) + 1; });
+    host.replaceChildren();
+    var make = function(id, label, count){
+      var active = poolState.board === id;
+      var zero = count === 0 && !active;
+      var b = el('button', {
+        class: 'pool-board' + (active ? ' on' : '') + (zero ? ' zero' : ''),
+        type: 'button',
+        disabled: zero ? 'disabled' : null,
+        'data-board': id || 'all',
+        title: zero ? '当前筛选下没有' + label + '源' : label + ' ' + count + ' 条'
+      }, [
+        el('span', { text: label }),
+        el('b', { text: String(count) })
+      ]);
+      b.addEventListener('click', function(){
+        if (b.disabled) return;
+        poolState.board = id;
+        poolState.kind = '';
+        poolState.limit = POOL_PAGE;
+        renderPoolKpis();
+        renderPoolBoards();
+        renderPoolKinds();
+        renderPoolChannels();
+        renderPoolBody();
+      });
+      host.append(b);
+    };
+    make('', '全部', base.length);
+    BOARD_ORDER.forEach(function(id){
+      // 只有池里真的出现过这个板块才给入口；直播没启用时不必占一个 0
+      if (by[id] || poolState.board === id) make(id, poolBoardLabel(id), by[id] || 0);
+    });
+  }
+
+  function renderPoolChannels(){
+    var host = $('#poolChannels');
+    if (!host) return;
+    var base = poolFacetBase().filter(function(x){ return !poolState.board || x.board === poolState.board; });
+    var by = {};
+    base.forEach(function(x){ by[x.channel || 'pure'] = (by[x.channel || 'pure'] || 0) + 1; });
+    var hasAdult = (by.adult || 0) > 0;
+    // 没有圣人源时不占一行：纯净是默认语境，给一个「纯净 437」只是噪音。
+    host.classList.toggle('hidden', !hasAdult && !poolState.channel);
+    host.replaceChildren();
+    if (!hasAdult && !poolState.channel) return;
+    var make = function(id, label, count){
+      var active = poolState.channel === id;
+      var b = el('button', {
+        class: 'pool-chip channel' + (active ? ' on' : ''),
+        type: 'button',
+        text: label + ' ' + count,
+        title: active ? '取消' + label + '频道筛选' : '只看' + label + '频道的源'
+      });
+      b.addEventListener('click', function(){
+        poolState.channel = active ? '' : id;
+        poolState.kind = '';
+        poolState.limit = POOL_PAGE;
+        renderPoolKpis();
+        renderPoolBoards();
+        renderPoolKinds();
+        renderPoolChannels();
+        renderPoolBody();
+      });
+      host.append(b);
+    };
+    make('', '全部频道', base.length);
+    CHANNEL_ORDER.forEach(function(id){
+      if ((by[id] || 0) > 0 || poolState.channel === id) make(id, CHANNEL_LABEL[id] || id, by[id] || 0);
+    });
+  }
+
+  function renderPoolKpis(){
+    var s = poolState.stats || {};
+    var host = $('#poolKpis');
+    if (!host) return;
+
+    // 主卡：源总数 + 启用率。总源不再单独占一个筛选按钮，点主卡等于重置筛选。
+    var total = s.total || 0;
+    var enabled = s.enabled != null ? s.enabled : Math.max(0, total - (s.off || 0));
+    var pct = total ? Math.round(enabled / total * 100) : 0;
+    var totalEl = $('#poolTotal'); if (totalEl) totalEl.textContent = String(total);
+    var bar = $('#poolEnableBar'); if (bar) bar.style.width = pct + '%';
+    var pctEl = $('#poolEnablePct'); if (pctEl) pctEl.textContent = pct + '%';
+    var sub = $('#poolEnableSub'); if (sub) sub.textContent = '启用 ' + enabled + ' · 停用 ' + (s.off || 0);
+    var ai = s.ai || {};
+    var live = s.live || 0;
+    var registry = s.registry || 0;
+    var meta = $('#poolMeta');
+    var hc = s.health || {};
+    var healthText = hc.total ? ('体检 ' + (hc.covered || 0) + '/' + hc.total + (hc.stale ? ' 旧' : '')) : '体检 —';
+    if (meta) meta.textContent = '直播 ' + live + ' · 注册 ' + registry + ' · ' + healthText + ' · AI ' + (ai.model || '—');
+    var liveEl = $('#poolLive'); if (liveEl) liveEl.textContent = String(live);
+    var regEl = $('#poolRegistry'); if (regEl) regEl.textContent = String(registry);
+    var regPct = $('#poolRegistryPct'); if (regPct) regPct.textContent = total ? Math.round(registry / total * 100) + '%' : '—';
+    var aiEl = $('#poolAiLabel'); if (aiEl) aiEl.textContent = ai.model || '本地规则';
+    var aiSub = $('#poolAiSub'); if (aiSub) aiSub.textContent = ai.ready ? '就绪' : '未就绪';
+
+    var totalCard = $('#poolTotalCard');
+    if (totalCard && !totalCard.dataset.bound) {
+      totalCard.dataset.bound = '1';
+      totalCard.addEventListener('click', poolResetFilters);
+    }
+
+    // 类型分布：按接口的总量画条，不随筛选缩水；点条直接落到对应类型。
+    var typeHost = $('#poolTypes');
+    if (typeHost) {
+      var defs = [['book', '书籍'], ['comic', '漫画'], ['audio', '听书'], ['film', '影视']];
+      var by = s.byKind || {};
+      var max = 1;
+      defs.forEach(function(d){ max = Math.max(max, by[d[0]] || 0); });
+      typeHost.replaceChildren();
+      defs.forEach(function(d){
+        var n = by[d[0]] || 0;
+        var on = poolState.kind === d[0] && !poolState.board && !poolState.status && !poolState.q;
+        var fill = el('i');
+        fill.style.width = Math.max(3, Math.round(n / max * 100)) + '%';
+        var row = el('button', {
+          class: 'bento-type' + (on ? ' on' : ''),
+          type: 'button',
+          title: (on ? '取消' : '只看') + d[1] + ' ' + n + ' 条'
+        }, [
+          el('span', { class: 'bt-label', text: d[1] }),
+          el('span', { class: 'bt-track' }, [fill]),
+          el('b', { text: String(n) })
+        ]);
+        row.addEventListener('click', function(){
+          var next = on ? '' : d[0];
+          poolState.board = '';
+          poolState.kind = next;
+          poolState.channel = '';
+          poolState.status = '';
+          poolState.q = '';
+          poolState.limit = POOL_PAGE;
+          var q = $('#poolQ'); if (q) q.value = '';
+          var st = $('#poolStatus'); if (st) st.value = '';
+          renderPoolKpis();
+          renderPoolBoards();
+          renderPoolKinds();
+          renderPoolChannels();
+          renderPoolBody();
+        });
+        typeHost.append(row);
+      });
+    }
+
+    // 质量闸门：把“异常”从一个小 KPI 提升为可行动的主提示。
+    // 体检覆盖不足时也直说，避免把 44% 的样本当成全量结论。
+    var gate = $('#poolGate');
+    if (gate) {
+      var bad = s.bad || 0;
+      var hc2 = s.health || {};
+      var stale = Boolean(hc2.stale);
+      var incomplete = Number(hc2.pct || 0) < 100;
+      gate.hidden = !(bad || stale || incomplete);
+      var gateTitle = $('#poolGateTitle');
+      var gateText = $('#poolGateText');
+      var gateBtn = $('#poolGateAction');
+      if (gateTitle) gateTitle.textContent = bad ? ('可信出源 · 已拦截 ' + bad + ' 条异常') : '可信出源已开启';
+      if (gateText) {
+        var bits = [];
+        if (bad) bits.push('默认不进入 T4 / DS 配置');
+        if (hc2.total) bits.push('体检覆盖 ' + (hc2.covered || 0) + '/' + hc2.total + '（' + (hc2.pct || 0) + '%）');
+        if (stale) bits.push('结果已过期');
+        gateText.textContent = bits.join(' · ') || 'T4 默认只出体检通过的源';
+      }
+      if (gateBtn) {
+        gateBtn.textContent = bad ? ('处理 ' + bad + ' 条异常') : '去体检';
+        gateBtn.onclick = bad ? function(){ poolApplyKpi('bad'); } : function(){
+          var b = $('#poolCheck');
+          if (b) b.click();
+        };
+      }
+    }
+
+    var cells = [
+      ['可用', s.ok || 0, 'ok'],
+      ['异常', s.bad || 0, 'bad'],
+      ['未测', s.untested || 0, 'untested'],
+      ['停用', s.off || 0, 'off'],
+      ['猫源', s.cat || 0, 'cat']
+    ];
+    host.replaceChildren();
+    cells.forEach(function(c){
+      var b = el('b', { text: c[1] });
+      var label = el('span', { text: c[0] });
+      var on = c[2] === 'cat'
+        ? (poolState.board === 'video' && poolState.kind === 'cat' && !poolState.status && !poolState.q)
+        : (poolState.status === c[2] && !poolState.kind);
+      var btn = el('button', {
+        class: 'pk' + (on ? ' on' : ''),
+        type: 'button',
+        'data-k': c[2],
+        title: c[2] === 'cat' ? '在影视里只看猫源包' : '只看' + c[0] + '的源'
+      }, [b, label]);
+      btn.addEventListener('click', function(){ poolApplyKpi(c[2]); });
+      host.append(btn);
+    });
+  }
+
+  function renderPoolKinds(){
+    var host = $('#poolKinds');
+    if (!host) return;
+    var base = poolFacetBase().filter(function(x){ return (!poolState.board || x.board === poolState.board) && (!poolState.channel || x.channel === poolState.channel); });
+    var by = {};
+    base.forEach(function(x){ by[x.kind] = (by[x.kind] || 0) + 1; });
+    var noKind = Object.keys(by).length === 0 && !poolState.kind;
+    // 直播只有一种类型；影视下还有猫源、漫画等子分类，不能一刀隐藏。
+    var single = poolState.board === 'live' && Object.keys(by).length <= 1 && !poolState.kind;
+    host.classList.toggle('hidden', noKind || single);
+    host.replaceChildren();
+    if (noKind || single) return;
+    var make = function(id, label, count){
+      var active = poolState.kind === id;
+      var zero = count === 0 && !active;
+      var b = el('button', {
+        class: 'pool-chip' + (active ? ' on' : '') + (zero ? ' zero' : ''),
+        type: 'button',
+        disabled: zero ? 'disabled' : null,
+        title: zero ? '当前筛选下没有' + label + '源' : (active ? '再点一次取消' + label + '筛选' : label + ' ' + count + ' 条'),
+        text: label + ' ' + count
+      });
+      b.addEventListener('click', function(){
+        if (b.disabled) return;
+        // 类型是单选，再点当前项就回到本板块全部；不额外放一个“全部”重复板块的数字。
+        poolState.kind = active ? '' : id;
+        poolState.limit = POOL_PAGE;
+        renderPoolKpis();
+        renderPoolKinds();
+        renderPoolChannels();
+        renderPoolBody();
+      });
+      host.append(b);
+    };
+    KIND_ORDER.forEach(function(k){
+      // 选了板块后只列这个板块里真实存在的类型，别把“影视 0”塞进阅读板块。
+      var show = by[k] || poolState.kind === k;
+      if (show) make(k, KIND_LABEL[k] || k, by[k] || 0);
+    });
+  }
+
+  function renderPoolBody(){
+    var body = $('#poolBody');
+    if (!body) return;
+    var list = poolVisible();
+    var shown = list.slice(0, poolState.limit);
+    var count = $('#poolCount');
+    if (count) {
+      var scopeN = poolState.items.filter(function(x){
+        return (!poolState.board || x.board === poolState.board) && (!poolState.channel || x.channel === poolState.channel);
+      }).length;
+      var text = '显示 ' + shown.length + ' / 匹配 ' + list.length + ' 条';
+      if (list.length !== scopeN) text += ' · ' + (poolState.board ? '板块 ' : '全池 ') + scopeN;
+      count.textContent = text;
+    }
+    var clear = $('#poolClear');
+    if (clear) clear.classList.toggle('hidden', !(poolState.q || poolState.board || poolState.kind || poolState.channel || poolState.status));
+    var more = $('#poolMore');
+    if (more) {
+      var left = Math.max(0, list.length - shown.length);
+      more.classList.toggle('hidden', left === 0);
+      more.textContent = left ? '再显示 ' + Math.min(POOL_PAGE, left) + ' 条（还剩 ' + left + ' 条）' : '';
+    }
+    body.replaceChildren();
+    if (!list.length) {
+      var empty = el('div', { class: 'pool-empty' }, [
+        el('b', { text: poolState.items.length ? '没有符合条件的源' : '源池还是空的' }),
+        el('span', { text: poolState.items.length ? '换一个板块、类型或状态；也可以重置筛选看全部。' : '先到阅读或影视导入源，回到这里就会自动汇总。' })
+      ]);
+      if (poolState.items.length) {
+        var clearBtn = el('button', { class: 'btn mini ghost', type: 'button', text: '重置筛选' });
+        clearBtn.addEventListener('click', poolResetFilters);
+        empty.append(clearBtn);
+      }
+      body.append(el('tr', {}, [el('td', { colspan: '4' }, [empty])]));
+      syncPoolSelection();
+      return;
+    }
+    shown.forEach(function(x){
+      var checked = !!poolState.selected[x.key];
+      var cb = el('input', { type: 'checkbox', checked: checked ? 'checked' : null, 'aria-label': '选择 ' + x.name });
+      cb.checked = checked;
+      cb.addEventListener('change', function(){
+        if (cb.checked) poolState.selected[x.key] = true;
+        else delete poolState.selected[x.key];
+        syncPoolSelection();
+      });
+      var cat = el('span', { class: 'tag', text: x.groupLabel || x.kindLabel || '未分类' });
+      if (x.groupSource === 'ai') {
+        var conf = Math.round(((x.aiClass && x.aiClass.confidence) || 0) * 100);
+        var ai = el('span', {
+          class: 'tag ai',
+          text: 'AI' + (conf ? ' ' + conf + '%' : ''),
+          title: (x.aiClass && x.aiClass.reason ? x.aiClass.reason + ' · ' : '') + '置信 ' + conf + '%'
+        });
+        cat.append(document.createTextNode(' '), ai);
+      } else if (x.groupSource === 'manual') {
+        cat.append(document.createTextNode(' '), el('span', { class: 'tag', text: '手改' }));
+      }
+      var status = el('span', { class: 'badge ' + (x.status === 'ok' ? 'ok' : x.status === 'bad' ? 'bad' : x.status === 'off' ? 'off' : 'warn'), text: x.statusText });
+      var go = el('button', { class: 'btn mini', type: 'button', text: '管理' });
+      go.addEventListener('click', function(){ goPool(x); });
+      var acts = [go];
+      var credReady = x.loginReady;
+      if (credReady) {
+        var signed = !!(x.credential && (x.credential.hasToken || x.credential.hasHeaders));
+        var credBtn = el('button', {
+          class: 'btn mini ' + (signed ? 'ghost' : ''),
+          type: 'button',
+          text: signed ? '已登录' : '登录',
+          title: signed ? '已保存登录凭证，点开可更换账号或清除' : '保存源站账号，自动换 token'
+        });
+        credBtn.addEventListener('click', function(){ openCredDialog(x); });
+        acts.push(credBtn);
+      }
+      if (x.scope === 'reg') {
+        var t = el('button', { class: 'btn mini ghost', type: 'button', text: '测一下' });
+        t.addEventListener('click', function(){ testPoolItem(x, t); });
+        acts.push(t);
+      }
+      var toggle = el('button', {
+        class: 'btn mini ' + (x.enabled ? 'ghost' : ''),
+        type: 'button',
+        text: x.enabled ? '停用' : '启用',
+        title: x.enabled ? '停用这条源；可再次启用恢复' : '重新启用这条源'
+      });
+      toggle.addEventListener('click', function(){ poolToggle(x, toggle); });
+      acts.push(toggle);
+      var boardLabel = x.board === 'read' ? '阅读' : x.board === 'video' ? (x.kind === 'cat' ? '影视 / 猫源' : '影视') : x.board === 'live' ? '直播' : x.board;
+      body.append(el('tr', { class: 'pool-row', 'data-st': x.status || 'warn' }, [
+        el('td', { class: 'l-sw' }, [cb]),
+        el('td', { class: 'l-name' }, [
+          el('div', { class: 'nm' }, [el('b', { text: x.name }), document.createTextNode(' '), el('span', { class: 'tag', text: x.kindLabel })]),
+          el('div', { class: 'sub', text: x.subtitle || '' }),
+          el('div', { class: 'src-meta' }, [
+            el('span', { class: 'tag src-engine', text: x.engineLabel || x.engine }),
+            el('span', { class: 'tag src-board', text: boardLabel }),
+            x.channel === 'adult' ? el('span', { class: 'tag src-channel', text: x.channelLabel || '圣人' }) : null,
+            cat
+          ])
+        ]),
+        el('td', { class: 'l-status' }, [status, el('div', { class: 'sub', text: x.detail || '' })]),
+        el('td', { class: 'l-act' }, [el('div', { class: 'row' }, acts)])
+      ]));
+    });
+    syncPoolSelection();
+  }
+
+  var credTarget = null;
+  function closeCredDialog(){
+    var mask = $('#credMask');
+    if (mask) mask.hidden = true;
+    document.body.style.overflow = '';
+    credTarget = null;
+  }
+  function openCredDialog(x){
+    var mask = $('#credMask');
+    if (!mask) { toast('当前页面没有登录弹层，请刷新后重试', true); return; }
+    credTarget = x;
+    $('#credSub').textContent = x.name + ' · ' + x.id;
+    $('#credEmail').value = '';
+    $('#credPassword').value = '';
+    $('#credCookie').value = '';
+    var canPwd = !!x.passwordLogin;
+    $('#credEmailField').style.display = canPwd ? '' : 'none';
+    $('#credPasswordField').style.display = canPwd ? '' : 'none';
+    $('#credSave').textContent = canPwd ? '保存并登录' : '保存凭证';
+    var c = x.credential;
+    if (c && c.hasHeaders) {
+      $('#credHint').textContent = '已保存 Cookie / 请求头 · 最近更新 ' + agoText(c.updatedAt, '未记录') + '。重新粘贴会覆盖旧凭证。';
+      $('#credDelete').style.display = '';
+    } else if (c && c.hasToken) {
+      $('#credHint').textContent = '已保存 ' + (c.emailMasked || '凭证') + ' · 最近登录 ' + agoText(c.lastLoginAt, '未记录') + '。重新填写会覆盖旧凭证。';
+      $('#credDelete').style.display = '';
+    } else if (!canPwd) {
+      $('#credHint').textContent = c && c.lastError ? ('上次失败：' + c.lastError) : '这条源不是标准邮箱登录。请在浏览器登录后粘贴 Cookie 或 Authorization，保存后每次请求自动带上。';
+      $('#credDelete').style.display = c ? '' : 'none';
+    } else {
+      $('#credHint').textContent = c && c.lastError ? ('上次失败：' + c.lastError) : '保存后自动登录，并把 qttoken 写进源头；密码加密存在本机。也可以直接粘贴 Cookie。';
+      $('#credDelete').style.display = c ? '' : 'none';
+    }
+    document.body.style.overflow = 'hidden';
+    mask.hidden = false;
+    setTimeout(function(){ (canPwd ? $('#credEmail') : $('#credCookie')).focus(); }, 20);
+  }
+  (function bindCredDialog(){
+    var mask = $('#credMask');
+    if (!mask) return;
+    $('#credCancel').addEventListener('click', closeCredDialog);
+    mask.addEventListener('click', function(e){ if (e.target === mask) closeCredDialog(); });
+    document.addEventListener('keydown', function(e){ if (!mask.hidden && e.key === 'Escape') closeCredDialog(); });
+    $('#credSave').addEventListener('click', function(){
+      if (!credTarget) return;
+      var email = String($('#credEmail').value || '').trim();
+      var password = String($('#credPassword').value || '');
+      var cookie = String($('#credCookie').value || '').trim();
+      if (!cookie && !(credTarget.passwordLogin && email && password)) {
+        $('#credHint').textContent = credTarget.passwordLogin
+          ? '请填写源站邮箱和密码，或粘贴 Cookie。'
+          : '请粘贴浏览器里登录后的 Cookie 或 Authorization。';
+        return;
+      }
+      var btn = $('#credSave');
+      busy(btn, true);
+      var body = cookie ? { cookie: cookie } : { email: email, password: password };
+      api('/api/v1/sources/' + encodeURIComponent(credTarget.id) + '/credentials', {
+        method: 'PUT',
+        body: body
+      }).then(function(r){
+        if (r && r.ok) {
+          toast(r.custom ? '凭证已保存' : ('登录成功：' + (r.nickname || r.email || email)));
+          closeCredDialog();
+          return loadPool();
+        }
+        $('#credHint').textContent = (r && r.message) || '登录失败，请检查邮箱和密码。';
+        toast('登录失败：' + ((r && r.message) || '未知原因'), true);
+      }).catch(function(err){
+        $('#credHint').textContent = err.message || String(err);
+      }).finally(function(){ busy(btn, false); });
+    });
+    $('#credDelete').addEventListener('click', function(){
+      if (!credTarget) return;
+      var id = credTarget.id;
+      var btn = $('#credDelete');
+      busy(btn, true);
+      api('/api/v1/sources/' + encodeURIComponent(id) + '/credentials', { method: 'DELETE' })
+        .then(function(){ toast('凭证已清除'); closeCredDialog(); return loadPool(); })
+        .catch(function(err){ toast('清除失败：' + (err.message || err), true); })
+        .finally(function(){ busy(btn, false); });
+    });
+  })();
+
+  function syncPoolSelection(){
+    var keys = poolSelectedKeys();
+    var n = keys.length;
+    var sel = $('#poolSel');
+    if (sel) sel.textContent = n ? '已选 ' + n + ' 条' : '未选择';
+    ['poolBulkOn', 'poolBulkOff', 'poolBulkGroup'].forEach(function(id){
+      var b = $('#' + id);
+      if (b) b.classList.toggle('hidden', !n);
+    });
+    var cred = $('#poolCred');
+    if (cred) {
+      var one = poolSelectedItems();
+      var can = one.length === 1 && one[0].loginReady ? one[0] : null;
+      cred.classList.toggle('hidden', !can);
+      cred.onclick = can ? function(){ openCredDialog(can); } : null;
+    }
+    var clearSel = $('#poolSelClear');
+    if (clearSel) clearSel.classList.toggle('hidden', !n);
+    var check = $('#poolCheck');
+    if (check) {
+      check.textContent = n ? '体检选中（' + n + '）' : '体检';
+      check.title = n
+        ? '只体检选中的 ' + n + ' 条普通源；选择会跨筛选保留'
+        : '体检当前筛选里的普通源（含首屏/翻页/搜索/详情/正文），可同时让 AI 分类';
+    }
+    var list = poolVisible();
+    var all = $('#poolSelectAll');
+    if (all) {
+      all.classList.toggle('hidden', !list.length);
+      var every = list.length > 0 && list.every(function(x){ return poolState.selected[x.key]; });
+      all.textContent = every ? '取消全选（' + list.length + '）' : '全选筛选（' + list.length + '）';
+    }
+  }
+
+  function loadPool(){
+    if (poolState.loading) return Promise.resolve();
+    poolState.loading = true;
+    return api('/api/v1/pool').then(function(d){
+      poolState.items = d.items || [];
+      poolState.stats = d.stats || {};
+      // 已经不在池里的选择清掉，避免批量操作打到不存在的 key
+      var live = {};
+      poolState.items.forEach(function(x){ live[x.key] = 1; });
+      Object.keys(poolState.selected).forEach(function(k){ if (!live[k]) delete poolState.selected[k]; });
+      renderPoolKpis();
+      renderPoolBoards();
+      renderPoolKinds();
+      renderPoolChannels();
+      renderPoolBody();
+      var ai = (poolState.stats && poolState.stats.ai) || {};
+      var note = $('#poolAiNote');
+      if (note) {
+        note.classList.toggle('hidden', Boolean(ai.ready));
+        if (!ai.ready) note.textContent = '分类不可用：AI 服务和本地规则都没起来，请检查服务日志。';
+        else if (ai.local) note.textContent = '未接大模型：当前按站名 / 媒体类型 / 首屏样本走本地规则；填 ai.apiKey 后自动升级为模型分类。';
+      }
+      var aiBtn = $('#poolAi');
+      if (aiBtn) aiBtn.title = ai.ready
+        ? '用 ' + (ai.model || '大模型') + ' 判断选中源的一级分类；手改过的源不覆盖'
+        : '还没接大模型；点击查看配置提示';
+      return d;
+    }).catch(function(err){
+      toast('源池加载失败：' + (err.message || err), true);
+      if (poolState.items.length) return;
+      var body = $('#poolBody');
+      if (body) {
+        body.replaceChildren(el('tr', {}, [
+          el('td', { colspan: '4', class: 'muted', text: '源池加载失败：' + (err.message || err) + '。点右上角「刷新」重试。' })
+        ]));
+      }
+      var count = $('#poolCount');
+      if (count) count.textContent = '加载失败';
+    }).finally(function(){ poolState.loading = false; });
+  }
+
+  function goPool(x){
+    var tab = x.tab || 'sources';
+    showTab(tab);
+    if (tab === 'sources' && x.channel === 'adult') {
+      var ch = document.querySelector('#chSwitch button[data-ch="adult"]');
+      if (ch) ch.click();
+    }
+    if (tab === 'sources' && x.sub) {
+      var b = document.querySelector('#legadoSub button[data-sub="' + x.sub + '"]');
+      if (b) b.click();
+    }
+    if (tab === 'tvbox' && x.sub) {
+      var c = document.querySelector('#tvboxSub button[data-sub="' + x.sub + '"]');
+      if (c) c.click();
+    }
+    // 源池里点「管理」不是为了看整页 149 条，而是定位到这一条。
+    // 用 id 搜（唯一）比用名字搜（同名镜像会出 4 条）更准；清掉分类/来源包，
+    // 否则上一次在阅读页留下的「书籍」筛选会把它挡住。
+    var box = null;
+    if (tab === 'sources') {
+      state.category = '';
+      state.pack = '';
+      if (typeof renderCatChips === 'function') renderCatChips();
+      var q = $('#q');
+      if (q) {
+        q.value = x.id;
+        q.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      box = $('#srcTableWrap');
+    } else if (tab === 'tvbox') {
+      state.tbEng = 'all';
+      if (typeof paintTbEngTabs === 'function') paintTbEngTabs();
+      var tq = $('#tbQ');
+      if (tq) {
+        tq.value = x.id;
+        tq.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      var tb = $('#tbBody');
+      box = tb ? tb.closest('.wrap') : null;
+    }
+    if (box) setTimeout(function(){ box.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 180);
+  }
+
+  function testPoolItem(x, btn){
+    busy(btn, true);
+    api('/api/v1/sources/' + encodeURIComponent(x.id) + '/test', { method: 'POST', body: {} })
+      .then(function(r){
+        toast((r.ok ? '可用' : '有问题') + '：' + (r.ms || 0) + 'ms' + (r.error ? ' · ' + r.error : ''), !r.ok);
+        loadPool();
+      }).catch(fail).finally(function(){ busy(btn, false); });
+  }
+
+  function poolApply(keys, patch, msg, clear){
+    return api('/api/v1/pool/bulk', { method: 'POST', body: { keys: keys, patch: patch } })
+      .then(function(r){
+        var skipped = (r.skipped || []).length;
+        toast(msg || ('已执行：更新 ' + r.updated + ' 条' + (skipped ? '，跳过 ' + skipped + ' 条（类型固定）' : '')));
+        if (clear) poolState.selected = {};
+        return loadPool().then(function(){ return loadSources(); });
+      }).catch(fail);
+  }
+
+  function poolToggle(x, btn){
+    var next = !x.enabled;
+    busy(btn, true);
+    poolApply([x.key], { enabled: next }, (next ? '已启用：' : '已停用：') + x.name)
+      .finally(function(){ busy(btn, false); });
+  }
+
+  function poolBulk(patch, action){
+    var keys = poolSelectedKeys();
+    if (!keys.length) return;
+    var noun = action === 'stop' ? '停用' : action === 'group' ? '改分类' : '启用';
+    var run = function(){
+      return poolApply(keys, patch, '已' + noun + ' ' + keys.length + ' 条' + (action === 'group' ? '（直播/猫源包会跳过）' : ''), true);
+    };
+    if (action !== 'stop' && action !== 'group') return run();
+    var label = action === 'group' ? ('把 ' + keys.length + ' 条源改成「' + (KIND_LABEL[patch.group] || patch.group) + '」？') : ('停用 ' + keys.length + ' 条源？');
+    var detail = action === 'group'
+      ? '只对普通源生效；直播源和猫源包会跳过，分类不会丢。'
+      : '停用后这些源会从 T4、聚合搜索和对应板块下线，之后可以再启用恢复。';
+    return askConfirm(noun + '确认', label + '\n' + detail, noun, action === 'stop').then(function(ok){
+      if (!ok) return;
+      return run();
+    });
+  }
+
+  function bindPool(){
+    var q = $('#poolQ');
+    if (q) q.addEventListener('input', function(){
+      poolState.q = q.value.trim();
+      poolState.limit = POOL_PAGE;
+      renderPoolKpis();
+      renderPoolBoards();
+      renderPoolKinds();
+      renderPoolChannels();
+      renderPoolBody();
+    });
+    var st = $('#poolStatus');
+    if (st) st.addEventListener('change', function(){
+      poolState.status = st.value;
+      poolState.kind = '';
+      poolState.limit = POOL_PAGE;
+      renderPoolKpis();
+      renderPoolBoards();
+      renderPoolKinds();
+      renderPoolChannels();
+      renderPoolBody();
+    });
+    var clear = $('#poolClear');
+    if (clear) clear.addEventListener('click', poolResetFilters);
+    var more = $('#poolMore');
+    if (more) more.addEventListener('click', function(){
+      poolState.limit += POOL_PAGE;
+      renderPoolBody();
+    });
+    var reload = $('#poolReload');
+    if (reload) reload.addEventListener('click', function(){ busy(reload, true); loadPool().then(function(){ toast('源池已刷新'); }).finally(function(){ busy(reload, false); }); });
+    var check = $('#poolCheck');
+    if (check) check.addEventListener('click', function(){
+      var picked = poolSelectedItems();
+      var ids = (picked.length ? picked : poolVisible())
+        .filter(function(x){ return x.scope === 'reg'; }).map(function(x){ return x.id; });
+      if (!ids.length) return toast(picked.length ? '选中的条目里没有普通源' : '当前筛选没有普通源', true);
+      deepCheckAll(ids);
+    });
+    var ai = $('#poolAi');
+    if (ai) ai.addEventListener('click', function(){
+      var picked = poolSelectedItems();
+      var ids = (picked.length ? picked : poolVisible())
+        .filter(function(x){ return x.scope === 'reg'; }).map(function(x){ return x.id; });
+      if (!ids.length) return toast(picked.length ? '选中的条目里没有可分类的普通源' : '当前筛选没有可分类的普通源', true);
+      runAiClassify(ids, ai, Math.min(200, ids.length));
+    });
+    var clearSel = $('#poolSelClear');
+    if (clearSel) clearSel.addEventListener('click', function(){
+      poolState.selected = {};
+      renderPoolBody();
+    });
+    var selectAll = $('#poolSelectAll');
+    if (selectAll) selectAll.addEventListener('click', function(){
+      var list = poolVisible();
+      if (!list.length) return;
+      var every = list.every(function(x){ return poolState.selected[x.key]; });
+      list.forEach(function(x){ if (every) delete poolState.selected[x.key]; else poolState.selected[x.key] = true; });
+      renderPoolBody();
+    });
+    var on = $('#poolBulkOn');
+    if (on) on.addEventListener('click', function(){ poolBulk({ enabled: true }, 'start'); });
+    var off = $('#poolBulkOff');
+    if (off) off.addEventListener('click', function(){ poolBulk({ enabled: false }, 'stop'); });
+    var grp = $('#poolBulkGroup');
+    if (grp && grp.options.length <= 1) {
+      [['book', '书籍'], ['comic', '漫画'], ['audio', '听书'], ['film', '影视'], ['web', '网页'], ['music', '音源'], ['adult', '圣人']].forEach(function(c){
+        grp.append(el('option', { value: c[0], text: c[1] }));
+      });
+      grp.addEventListener('change', function(){
+        if (!grp.value) return;
+        var v = grp.value;
+        grp.value = '';
+        poolBulk({ group: v }, 'group');
+      });
+    }
+  }
+
+  bindPool();
+  if ($('#view-pool') && $('#view-pool').classList.contains('on')) {
+    showBoardCards('__none__');
+    loadPool();
+  }

@@ -1,0 +1,472 @@
+# API 参考
+
+所有接口默认监听 `0.0.0.0:7788`，`/api/v1` 统一返回 `{ code, msg, data }`，成功时 `code=0`。
+
+配置了 `server.token` 后，**除首页 `/` 外**所有请求都要带以下三种之一：
+
+| 方式 | 形态 | 用在哪 |
+|---|---|---|
+| 路径 | `/t4/<token>/<key>`、`/api/<token>/<key>` | 壳子（它会在 api 后拼 query，路径最不容易被拼坏） |
+| query | `?token=<token>` | 手测 |
+| query 口令 | `?pwd=<token>` | 照 drpy-node 习惯配置的人/壳子 |
+
+`/t4.json`、`/json/all.json` 生成的站点地址会自动带上 token。
+
+## 1. 源管理
+
+### `GET /api/v1/sources`
+
+| 参数 | 说明 |
+|---|---|
+| `mediaType` | `novel` / `comic` / `audio` / `video` / `rss` |
+| `engine` | `legado` / `drpy3` / `tvbox-json` / … |
+| `group` | 分组过滤 |
+| `detail=1` 或 `health=1` | 返回适配器描述 + 健康度（触发惰性初始化） |
+
+```bash
+curl 'http://127.0.0.1:7788/api/v1/sources?mediaType=video'
+```
+
+### `POST /api/v1/sources`
+
+四种载荷，任选其一：
+
+```jsonc
+// 1) 直接给解析好的对象（书源数组 / TVBox 配置 / 单条书源）
+{ "payload": [{ "bookSourceName": "...", "bookSourceUrl": "..." }], "origin": "manual" }
+
+// 2) 远程地址（.js/.py 源文件、书源 JSON 数组）
+{ "url": "https://example.com/spider.py", "engine": "tvbox-py" }
+
+// 3) 本地文件（服务端可访问的路径）
+{ "file": "/data/sources/xx.json" }
+
+// 4) 裸内容
+{ "raw": "var rule = {...}", "engine": "drpy2", "mediaType": "video" }
+```
+
+返回：
+
+```json
+{ "count": 1, "skipped": 0, "sources": [{ "id": "legado-xxx-1a2b3c", "name": "…", "engine": "legado", "mediaType": "novel", "t4Key": "1a2b3c4d" }] }
+```
+
+批量导入默认按「接入点」去重（同站同引擎只留先到的一条），想去重就传 `"dedupe": false`。
+`engine` 可省略：注册表按内容识别（`bookSourceUrl`→legado、`rssUrl`→legado-rss、`export default`/`@header`→drpy3、`var rule=`→drpy2、`def/import`→python、`sites[]`→tvbox）。
+
+### `POST /api/v1/sources/preview`
+
+干跑，不写库。批量导入前先看「它被当成什么」：
+
+```jsonc
+{ "payload": [...] }          // 书源数组 / TVBox 配置
+{ "urls": ["https://…/a.json", "https://…/b.xml"] }
+{ "text": "名称 https://…/a.json\nhttps://…/b.xml" }   // 一行一个，可带名称，# 注释
+```
+
+返回每条的名字（带 `[书]/[画]/[听]` 后缀）、引擎、媒体类型、分组、`duplicateOf`（已存在的同接入点源）与 `warn`（风险提示），外加一份 `summary`（按引擎/类型计数、重复数、失败数）。载荷里认不出任何源时返回 400，不静默成功。
+
+### `POST /api/v1/sources/batch`
+
+与 `preview` 同样的三种载荷，`"dryRun": true` 只回预览；否则真入库，可用 `"skip": ["<id>"]` 剔除指定条目。
+
+再给一个开关：`"probe": true` 会让每条刚入库的源当场探一次活，返回多一段统计：
+
+```json
+{ "count": 19, "duplicated": 3, "probe": { "alive": 16, "weak": 2, "dead": 1, "dropped": 0 } }
+```
+
+三档判定是刻意留的：`alive` 首屏或搜索有内容；`weak` 站能连上但首页与搜索都没内容（可能反爬或关键词太偏）；`dead` 站不可达或超时。加 `"dropDead": true` 才把 `dead` 从注册表删掉，`weak` 永远保留。`probeTimeout` 默认 8000ms。
+
+不管从哪个入口进来，格式都自动识别，不用先说「这是书源还是影视源」：
+
+| 你手上的东西 | 怎么处理 |
+|---|---|
+| 阅读（Legado）导出的书源 `.json`（单条或数组） | 逐条识别；`bookSourceType` 决定小说/听书/漫画，没填就看名字里有没有「漫画」 |
+| 阅读的订阅源 / 短剧源（`rssUrl`、`sourceUrl`） | 归 `legado-rss`，标签留空、`类型=影视` |
+| TVBox 配置 `.json`（`sites[]`） | 一个配置展开成多条；`disabled:1` 跳过 |
+| TVBox 配置 `.xml`（`<sites><site/>`） | 同上，解析后走同一套展开 |
+| drpy2 / drpy3 的 `.js`、TVBox 的 `.py` | 按源码特征判引擎；Python 源会提示运行环境要求 |
+| 一串地址（每行一个） | 逐个拉取后按内容分流；拉到 HTML 索引页会提示改用「源仓库」 |
+
+### `PATCH /api/v1/sources/:id`
+
+启停单个源、改展示名、改分类。`group` 只接受分类字典里的 id（`film / book / audio / comic / live / web / music / adult`），
+传别的值直接 400 并把可选项写进 `msg`；传空字符串表示「按媒体类型重新判断」。改动立即生效并落到 `config/sources.runtime.json`。
+手写在 `config/sources.json` 里的源只改内存，重启后回到配置文件的值。
+
+```bash
+curl -X PATCH 'http://127.0.0.1:7788/api/v1/sources/legado-po文学-ec59c6' \
+  -H 'content-type: application/json' -d '{"enabled":false}'
+```
+
+```json
+{ "code": 0, "msg": "ok", "data": { "id": "legado-po文学-ec59c6", "enabled": false, "group": "book", "groupLabel": "小说·书籍" } }
+```
+
+改分类：
+
+```bash
+curl -X PATCH 'http://127.0.0.1:7788/api/v1/sources/legado-po文学-ec59c6' \
+  -H 'content-type: application/json' -d '{"group":"comic"}'
+```
+
+### `POST /api/v1/sources/bulk`
+
+批量改分类 / 批量启停。管理台「批量改分类」用的就是它，作用对象是当前筛选结果。
+
+```bash
+curl -X POST 'http://127.0.0.1:7788/api/v1/sources/bulk' \
+  -H 'content-type: application/json' \
+  -d '{"ids":["legado-a-1","legado-b-2"],"patch":{"group":"book"}}'
+```
+
+```json
+{ "code": 0, "msg": "ok", "data": { "updated": 2, "ids": ["legado-a-1","legado-b-2"], "missing": [], "fields": { "group": "book" } } }
+```
+
+字典外的分类整批拒掉（一条都不写）；`missing` 是找不到的 id，不影响其余条目，单批上限 2000 条。
+
+### `POST /api/v1/sources/:id/test`
+
+单源体检，管理台「测一下」用的就是它。启用 AI 助手时走完整诊断（搜索 → 详情 → 目录 → 正文），返回坏在哪一步以及归因；未启用 AI 时退化为一次搜索。
+
+```bash
+curl -X POST 'http://127.0.0.1:7788/api/v1/sources/legado-po文学-ec59c6/test' \
+  -H 'content-type: application/json' -d '{"keyword":"剑来"}'
+```
+
+```json
+{
+  "id": "legado-po文学-ec59c6",
+  "name": "PO文学",
+  "status": "empty",
+  "stage": "search",
+  "ms": 812,
+  "count": 0,
+  "failing": ["search"],
+  "cause": "source",
+  "triage": {
+    "cause": "source",
+    "note": "站点搜索「剑来」能返回结果，是源规则取不到",
+    "evidence": [{ "step": "home", "result": "ok", "detail": "首页 200，列表锚点 42" }],
+    "failing": ["search"]
+  }
+}
+```
+
+`status`：`alive` / `slow` / `empty`（能连上但搜不到）/ `timeout` / `dead`。
+`cause`：`ok`（全通）、`site`（站点本身不可达或搜索页坏了，修源会拒绝重建）、`source`（站点正常但规则失效，可修）、`unknown`（强反爬等，需人工）。
+
+### `DELETE /api/v1/sources/:id`
+
+卸载并清理适配器实例。
+
+## 2. 内容接口
+
+| 接口 | 必填 | 可选 | 说明 |
+|---|---|---|---|
+| `GET /home` | `source` | — | 分类 + 推荐 + 筛选 |
+| `GET /category` | `source`、`class` | `page`、`extend`(JSON) | 分类列表 |
+| `GET /search` | `wd` | `source`、`page`、`limit`、`mediaType`、`engine`、`concurrency` | 不带 `source` = 聚合 |
+| `GET /detail` | `source`、`id` | — | 详情（chapters 或 lines） |
+| `GET /toc` | `source`、`id` | — | 只取目录 |
+| `GET /content` | `source`、`id` | `index`、`title` | 正文 / 图集 / 音视频 |
+| `GET /play` | `source`、`id` | `flag` | 播放地址 |
+
+阅读链路：
+
+```bash
+S=http://127.0.0.1:7788/api/v1
+curl "$S/search?source=demo-book&wd=测试"
+curl "$S/detail?source=demo-book&id=http%3A%2F%2F127.0.0.1%3A5000%2Fbook%2F1"
+curl "$S/content?source=demo-book&id=http%3A%2F%2F127.0.0.1%3A5000%2Fbook%2F1%2F1"
+```
+
+影视链路：
+
+```bash
+curl "$S/search?source=demo-dr3&wd=测试"
+curl "$S/detail?source=demo-dr3&id=300"
+curl "$S/play?source=demo-dr3&id=http%3A%2F%2Fcdn%2F1.m3u8&flag=DR3线路"
+```
+
+### 聚合搜索响应
+
+```json
+{
+  "keyword": "测试",
+  "page": 1,
+  "total": 13,
+  "items": [{ "title": "…", "sourceId": "demo-dr3", "sourceName": "示例·drpy3 源" }],
+  "sources": [{ "id": "demo-dr3", "ok": true, "ms": 12, "count": 1 }]
+}
+```
+
+失败源带 `ok:false` 与 `error`，不会让整个请求失败；熔断中的源返回 `SOURCE_COOLDOWN`。
+
+## 3. 运维接口
+
+| 接口 | 说明 |
+|---|---|
+| `GET /api/v1/health` | `{ok, sources:[...], uptime, memory}`，含每源 `calls/errors/errorRate/avgMs/cooldownSeconds` |
+| `GET /api/v1/matrix` | 源 × 能力矩阵 |
+| `GET /api/v1/engines` | 引擎清单 |
+| `DELETE /api/v1/cache?source=` | 清源缓存；不带 `source` 清全部 |
+
+## 4. 代理
+
+### `GET /proxy?source=&url=`
+
+- 图片：缓冲后返回，`Cache-Control: 86400`
+- 音视频（`.m3u8/.mp4/.ts/...` 或 `stream=1`）：流式转发，透传 `Range` / `Content-Range`
+- 只允许 `http/https`；内网/回环地址一律 403
+- 自动带源的 `Referer`、`UA`、`Cookie`
+
+## 5. T4 协议（DsPlayer / TVBox / FongMi）
+
+同一套数据有三种地址形态，挑一种贴进壳子即可：
+
+| 形态 | 地址 | 适合 |
+|---|---|---|
+| 配置地址 | `/json/all.json`（或 `/t4.json`） | 一次性导入全部源 |
+| 单源 | `/api/<key 或 源名>` | 照 drpy-node 的习惯，一个源一条 |
+| 单源（旧） | `/t4/<key>` | 早期版本留下的地址，仍然有效 |
+
+### `GET /json/all.json`
+
+与 drpy-node 的配置输出同结构，`type` 固定 `4`（纯 HTTP，不需要插件）：
+
+```json
+{
+  "sites": [
+    { "key": "89321357", "name": "红叶书斋[书]", "类型": "小说", "type": 4,
+      "api": "http://host/api/<token>/89321357",
+      "searchable": 1, "quickSearch": 1, "filterable": 1, "ext": "" }
+  ],
+  "parses": [], "flags": [], "spider": "", "rule": ""
+}
+```
+
+`/json/<key>.json` 只给这一条；`/json/config`、`/json/index` 与 `all` 等价。
+
+### `GET /api/<key>`、`GET /api/<token>/<key>`
+
+单源接口，参数语义与下面的 `/t4/<key>` **完全一致**（同一份实现）。`<key>` 可以是：
+
+- T4 key（8 位十六进制，如 `89321357`）
+- 源 id（如 `legado-红叶书斋-4b423f`）
+- 源名（如 `红叶书斋`、`红叶书斋[书]`，中文要 URL 编码）
+
+`/api/v1/*` 是管理接口，不会被这个分支吃掉。
+
+### `GET /t4.json`
+
+```json
+{
+  "spider": "",
+  "sites": [
+    { "key": "da771c92", "name": "示例·CSS 书源", "type": 4, "api": "http://host/t4/da771c92",
+      "searchable": 1, "quickSearch": 0, "filterable": 0, "wanyuanId": "demo-book", "mediaType": "novel" }
+  ],
+  "parses": [], "lives": [], "wallpaper": "", "flag": ["youku", "..."]
+}
+```
+
+把 `/t4.json` 填进壳子的配置地址即可；`wanyuanId` / `mediaType` 是非标准字段，标准壳子会忽略。
+
+### `GET /t4/<key>`
+
+| 参数 | 语义 |
+|---|---|
+| 无 | 首页：`{class, filters, list}` |
+| `filter=1` | 同上（兼容 T4 的 filter 请求） |
+| `ac=list` / `ac=category` / `t=` | 分类列表，`pg` 页码，`ext` 为 base64(JSON) |
+| `wd=`、`pg=` | 搜索 |
+| `ac=detail` / `ids=` | 详情，返回 `list[0]` 含 `vod_play_from/vod_play_url` |
+| `play=<id>`、`flag=` | 播放 / 阅读 / 看图 |
+
+分页口径：`pagecount` 不虚报。搜索类源没有真分页，`pagecount` 就报当前页；某页返回空时会把 `pagecount` 退回到上一页 —— 否则壳子会一直往后翻，用户看到"列表空了但还有下一页"。
+
+阅读类在 `play` 时由网关翻译：
+
+- 小说/文章：`novel://{"title":"第1章","content":"正文…"}`
+- 漫画：`pics://http://img1&&http://img2`
+- 听书：直接返回音频地址（带 `header`）
+
+## 6. CMS 采集兼容
+
+### `GET /api.php/provide/vod`
+
+| 参数 | 说明 |
+|---|---|
+| `ac=list` | 分类列表；`source` 为空时聚合所有影视源，`type_id` 形如 `源id::分类id` |
+| `ac=detail&t=&pg=` | 分类列表 |
+| `ac=detail&ids=` | 详情；聚合模式下 `vod_id` 为 `源id::影片id` |
+| `ac=detail&wd=` | 搜索；聚合模式 `vod_id` 同样带源前缀 |
+| `source=` | 指定单源，此时 id 不带前缀 |
+
+## 7. 管理台
+
+`GET /` 返回一个无前端依赖的单页控制台，手机上可直接用：
+
+- **源管理**：列表 / 筛选 / 启用开关 / 删除 / 「测一下」（调 `POST /sources/:id/test`）/ T4 链接；
+- **导入**：粘贴 JSON、远程地址、本地文件（JSON 自动识别书源数组与 TVBox 配置，非 JSON 的 `.js`/`.py` 按脚本源登记）；
+- **源仓库**：上游增删、单上游同步、后台同步与状态轮询、候选池入库/修复/忽略；
+- **AI 助手**：造源（`/ai/make`）、批量体检（`/ai/self-check`，可勾选归因）；
+- 底部「操作输出」保留每次调用的完整 JSON，排障时不用开控制台。
+
+配置了 `server.token`（或 `WANYUAN_TOKEN`）时，用 `http://host:7788/?token=xxx` 打开；页面会把 token 存进 localStorage 并自动带到后续请求，接口页里的链接也会自动补 token。页面本身不做登录，token 就是唯一凭据。
+
+## 7.1 IPTV 直播源（`/api/v1/iptv` + `/tv/*`）
+
+直播是唯一**不做转换**的源类型：列表本身就是 txt/m3u 文本，播放器直接读。
+这一层只做三件事——把多个上游合成一份、逐条测速、按速度排好顺序。
+
+### 管理接口
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/iptv/sources` | 上游清单：`{id,name,url,enabled,kind,lastSync,error,channels,lines,alive,probed,bestKbps,bestTtfb}` |
+| POST | `/iptv/sources` | `{url, name?, kind?}` 添加上游并立即拉取；**同地址重复添加 = 刷新** |
+| PATCH | `/iptv/sources/:id` | `{"enabled":false}` 启停；`{"action":"refresh"}` 重拉列表 |
+| DELETE | `/iptv/sources/:id` | 删除上游，其频道立即从出口消失 |
+| POST | `/iptv/refresh` | 重拉全部启用的上游 |
+| POST | `/iptv/probe` | `{ids?, force?, background?, limit?, concurrency?}` 测速；默认只测超过 6 小时或没测过的 |
+| GET | `/iptv/probe/status` | 后台测速进度：`{running,total,done,ok,dead,startedAt}` |
+| GET | `/iptv/channels` | 合并后的频道表，`source`/`group`/`q`/`only=ok` 可筛；每条带 `lines[].probe` 与 `fastest` |
+| GET | `/iptv/groups` | 分组及计数 |
+| GET | `/iptv/preview` | 出口前若干行预览 |
+
+### 播放器出口
+
+| 路径 | 内容 |
+|---|---|
+| `/tv/all.txt` | 全部频道，DIYP / TVBox 口径（`分组,#genre#` + `频道名,地址`） |
+| `/tv/all.m3u` | 全部频道，Kodi / PotPlayer 口径（`#EXTM3U` + `#EXTINF` + `tvg-logo`） |
+| `/tv/<源id>.txt` / `.m3u` | 单个上游 |
+| `/tv/` | 自带样式的目录页：两个总入口 + 每个上游的频道/线路/可用/速度 |
+
+- 默认**组内按实测速度降序**（快的在前）；加 `?order=name` 回到上游列表的原始台序。
+- 同一条频道有多条线路时会连着写多行同名，播放器会把它们当同一频道的多线路，取第一条（最快的）。
+- `/tv/*` 不需要 token：播放器拉列表时不带 token，加了反而谁都填不进去。
+
+### 测速口径
+
+- 只看播放列表不够：列表 TTFB 20ms 而分片 404 的源满大街。HLS 会再取一层——列表里第一个真实分片（`#EXT-X-MAP` 的 URI 也算），用它的字节数算真实码率，TTFB 取两跳相加。
+- **不发 `Range`**：部分服务器对列表回 206 只吐几百字节，拿到的是残列表，按它拼的分片地址全 404。改成读到 256KB 就掐断。
+- 分片不通 = `ok:false`，不是「能用但慢」。这类源点了必黑屏，不能算可用。
+- 排序三档：**已测通 > 没测过（保持原序）> 测过但不通**，同档内码率降序、再 TTFB 升序。没测过的不许和失败的一起沉底。
+- 探针结果按 url 存，TTL 6 小时；删源时同步清理。
+
+### 挂进壳子
+
+`/t4.json` 与 `/json/all.json` 都会输出：
+
+```json
+"lives": [{ "name": "万源归一", "type": 0, "url": "http://host:7788/tv/all.txt", "playerType": 1 }]
+```
+
+`type=0` 是 txt 口径，`playerType=1` 表示播放器直连（不经网关代理——直播流过网关会一直占着连接，还多一跳）。
+
+## 8. 源仓库（`/api/v1/repo`）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/repo` | 总览：上游清单、候选数、已入库数、AI 状态 |
+| GET | `/repo/upstreams` | 上游清单 |
+| POST | `/repo/upstreams` | 新增：`{url,name,kind,enabled}` |
+| POST | `/repo/upstreams/:id` | 修改（改名、启停、换地址） |
+| DELETE | `/repo/upstreams/:id?removeSources=1` | 删除，可顺带卸载其入库的源 |
+| POST | `/repo/sync` | 同步：`{id,force,deep,dryRun,keyword,concurrency,repair,background}`；`repair:true` 时对「站点好的坏源」自动修复；`background:true` 立即返回 `{started}` |
+| GET | `/repo/sync/status` | `{syncing,lastReport}`；后台同步完成前 `lastReport` 可能为 `null` |
+| GET | `/repo/candidates` | 候选池：`?status=dead&imported=0&upstream=&cause=site&limit=`；不返回完整规则，避免响应过大 |
+| POST | `/repo/candidates/:fp/import` | 手动入库（`status` 非 alive/slow 会拒绝） |
+| POST | `/repo/candidates/:fp/repair` | 修候选：`{keyword,dryRun}`；站点侧故障返回 `cause=site` 且不入库 |
+| POST | `/repo/candidates/:fp/ignore` | 忽略候选 |
+| POST | `/repo/probe` | 已注册源批量探活：`{deep,keyword,concurrency}` |
+
+```bash
+curl -X POST 'http://127.0.0.1:7788/api/v1/repo/upstreams' \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://example.com/sources.json","name":"我的上游"}'
+
+curl -X POST 'http://127.0.0.1:7788/api/v1/repo/sync' \
+  -H 'Content-Type: application/json' -d '{"deep":false,"keyword":"测试"}'
+```
+
+同步返回体：
+
+```jsonc
+{
+  "pulled": 3, "duplicated": 1, "dead": 1, "imported": 1, "failed": 0, "ms": 330,
+  "items": [{ "name": "Mock 自检源", "engine": "legado", "status": "alive", "imported": true, "sourceId": "legado-mock-自检源-259358" }],
+  "upstreams": [{ "id": "up-626a08ec", "ok": true, "pulled": 3, "imported": 1 }]
+}
+```
+
+## 9. AI 助手（`/api/v1/ai`）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/ai` | 是否接了大模型、技能统计 |
+| POST | `/ai/make` | 造源：`{url,searchUrl,name,mediaType,keyword,register,dryRun}` |
+| POST | `/ai/fix` | 修源：`{id,keyword,dryRun}`；返回 `cause`（`site` 表示站点侧故障、未重建）+ `triage.evidence` |
+| POST | `/ai/diagnose` | 只诊断不修：`{id,keyword}`；返回 `failing` + `cause` + `triage` |
+| POST | `/ai/self-check` | 全量体检：`{mediaType,engine,keyword,triage,concurrency}`；`triage:true` 附 `cause/note`，默认并发 4 |
+| GET | `/ai/skills` | 技能库：`?kind=&host=&limit=` |
+| POST | `/ai/skills/distill` | 压缩去重 |
+
+`cause` 取值：`ok`（源可用）、`source`（站点正常、规则失效，已/可重建）、`site`（站点侧故障，只报告）、`unknown`（证据不足，保守不动）。
+
+```bash
+# 造源但不入库，先看规则
+curl -X POST 'http://127.0.0.1:7788/api/v1/ai/make' \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://example.com/","keyword":"测试","register":false}'
+```
+
+返回体要点：`ok`（自检是否通过）、`source`（生成的 bookSource）、`report.verify.steps`（search/detail/toc/content 各步数量）、`entry.id`（入库后）。
+
+修源返回体：
+
+```jsonc
+{
+  "ok": true, "changed": true, "usedAI": false,
+  "before": { "status": "empty", "failing": ["search"] },
+  "after": { "ok": true, "steps": { "search": 2, "detail": 2, "toc": 2, "content": 13 } },
+  "patch": { "ruleSearch": { "bookList": "@css:table.grid tr" } }
+}
+```
+
+
+## 10. 源修复（`/api/v1/sources/:id/...`）
+
+修源分两级，前端「修复」按钮按这个顺序走，命令行/脚本也可以直接调：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/sources/:id/repair-toc` | 确定性修目录：抓详情页 → 试常见容器 → 抓首章正文验真 → 写回 → 复核章数；复核不过**自动回滚**。`{dryRun:true}` 只探测 |
+| POST | `/sources/:id/rules` | 直接改规则并立即回测：`{"rules":{"ruleToc.chapterList":"dl dd a"}}`，值为 `null` 表示删字段 |
+| POST | `/sources/:id/rollback` | 回滚上一次修复：优先还原 `config/repairs/<id>.json` 整份快照，其次还原 `repaired.backup` 里的字段 |
+
+`repair-toc` 返回体：
+
+```jsonc
+{
+  "ok": true,
+  "selector": "a[href*=".html"]",
+  "chapters": 6909,          // 写回后用真实 detail 复核出来的章数
+  "contentChars": 1832,      // 验真时抓到的首章正文字数
+  "candidates": [{ "selector": "#list dd a", "count": 6909, "named": 6909 }],
+  "applied": ["ruleToc.chapterList", "ruleToc.chapterName", "ruleToc.chapterUrl"]
+}
+```
+
+失败时 `ok:false` + `reason`；写过又没过会带 `rolledBack:true`。`repair-toc` 只对 `engine=legado` 的源生效——其它引擎的目录不在 HTML 里，靠试选择器没有意义。
+
+`/sources/:id/rules` 与 `/ai/fix` 的分工：前者是「我知道要改哪个字段」，后者是「让模型看着诊断结果给出补丁」。两者都会在返回体里带 `steps`（home/search/category/paging/detail/content 真实结果），改没改好看 `steps`，不看返回的 `ok`。
+
+## 11. 计费与限流
+
+没有内置限流中间件。要限流请在前面挂 Nginx/CDN；单源侧已有 `concurrentRate`（Legado 源自带）与熔断保护。

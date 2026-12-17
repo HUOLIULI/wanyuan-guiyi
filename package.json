@@ -1,0 +1,36 @@
+{
+  "name": "wanyuan",
+  "version": "2.8.1",
+  "private": true,
+  "type": "module",
+  "description": "万源归一：Legado 书源/漫画源/订阅源与影视 drpy/py/json/xml 源统一转 T4 接口，内置源仓库与 AI 造源/修源",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/index.js serve",
+    "serve": "node src/index.js serve",
+    "stop": "bash install/start.sh stop",
+    "restart": "bash install/start.sh restart",
+    "status": "bash install/start.sh status",
+    "log": "bash install/start.sh log",
+    "pm2": "pm2 start src/index.js --name wanyuan --time -- serve",
+    "dev": "node --watch src/index.js serve",
+    "test": "node --test --test-concurrency=1 test/*.test.js",
+    "test:verbose": "node --test --test-reporter=spec --test-concurrency=1 test/*.test.js",
+    "demo": "node scripts/demo.mjs",
+    "lint": "node scripts/lint.mjs",
+    "pack:plugin": "bash scripts/build-plugin.sh",
+    "pack:green": "bash scripts/build-portable.sh",
+    "arch": "node scripts/check-arch.mjs",
+    "ui": "node scripts/check-ui.mjs"
+  },
+  "dependencies": {
+    "@xmldom/xmldom": "^0.9.12",
+    "cheerio": "^1.2.0",
+    "iconv-lite": "^0.7.3",
+    "jsonpath-plus": "^11.3.0",
+    "xpath": "^0.1.0"
+  }
+}

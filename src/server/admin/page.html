@@ -1,0 +1,757 @@
+<div class="app-shell">
+<aside class="rail">
+  <div class="rail-brand">
+    <div class="brand">
+      <span class="brandmark"><svg class="ic" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M230.91,172A8,8,0,0,1,228,182.91l-96,56a8,8,0,0,1-8.06,0l-96-56A8,8,0,0,1,36,169.09l92,53.65,92-53.65A8,8,0,0,1,230.91,172ZM220,121.09l-92,53.65L36,121.09A8,8,0,0,0,28,134.91l96,56a8,8,0,0,0,8.06,0l96-56A8,8,0,1,0,220,121.09ZM24,80a8,8,0,0,1,4-6.91l96-56a8,8,0,0,1,8.06,0l96,56a8,8,0,0,1,0,13.82l-96,56a8,8,0,0,1-8.06,0l-96-56A8,8,0,0,1,24,80Zm23.88,0L128,126.74,208.12,80,128,33.26Z"/></svg></span>
+      <span>万源归一</span>
+      <em>v__VERSION__</em>
+    </div>
+    <div class="skin-switch mobile-skin" id="skinSwitchMobile" role="group" aria-label="界面主题">
+      <button type="button" class="skin-dot" data-skin="aurora" aria-label="极光主题" title="极光"></button>
+      <button type="button" class="skin-dot" data-skin="obsidian" aria-label="黑金主题" title="黑金"></button>
+      <button type="button" class="skin-dot" data-skin="neon" aria-label="霓虹主题" title="霓虹"></button>
+    </div>
+    <span class="rail-live" title="服务运行中" aria-label="服务运行中"><i></i></span>
+  </div>
+  <div class="rail-tag">UNIFIED SOURCE CONSOLE</div>
+
+  <div class="rail-cap"><span>NAV / 控制台</span><em>01—06</em></div>
+  <nav aria-label="主导航">
+    <button data-tab="pool" data-en="SOURCE POOL" class="on" aria-current="page">
+      <svg class="ic" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M128,24C74.17,24,32,37.43,32,54V202c0,16.57,42.17,30,96,30s96-13.43,96-30V54C224,37.43,181.83,24,128,24Zm80,178c0,6.59-32.43,18-80,18s-80-11.41-80-18V170.6c15.06,7.5,45.9,15.4,80,15.4s64.94-7.9,80-15.4Zm0-56c0,6.59-32.43,18-80,18s-80-11.41-80-18V114.6c15.06,7.5,45.9,15.4,80,15.4s64.94-7.9,80-15.4Zm0-56c0,6.59-32.43,18-80,18S48,96.59,48,90V58.6C63.06,66.1,93.9,74,128,74s64.94-7.9,80-15.4Z"/></svg>
+      <span>源池</span>
+    </button>
+    <button data-tab="sources" data-en="LIBRARY">
+      <svg class="ic" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M232,48H160a40,40,0,0,0-32,16A40,40,0,0,0,96,48H24a8,8,0,0,0-8,8V200a8,8,0,0,0,8,8H96a24,24,0,0,1,24,24,8,8,0,0,0,16,0,24,24,0,0,1,24-24h72a8,8,0,0,0,8-8V56A8,8,0,0,0,232,48ZM96,192H32V64H96a24,24,0,0,1,24,24V200A39.81,39.81,0,0,0,96,192Zm128,0H160a39.81,39.81,0,0,0-24,8V88a24,24,0,0,1,24-24h64Z"/></svg>
+      <span>源库</span>
+    </button>
+    __TVBOX_TAB__
+    __TV_TAB__
+    __AI_TAB__
+    __SYS_TAB__
+  </nav>
+
+  <div class="rail-foot">
+    <div class="rail-stat"><span class="status" title="服务运行中"><i></i><span>运行中</span></span><b>7788</b></div>
+    <div class="rail-stat"><span>LOCAL TIME</span><b id="railClock">--:--:--</b></div>
+    <div class="rail-foot-line"><span>T4 GATEWAY</span><span class="sig" aria-hidden="true"><i></i><i></i><i></i><i></i></span></div>
+  </div>
+</aside>
+
+<div class="stage">
+<header class="topbar">
+  <div class="page-id">
+    <span class="page-kicker" id="pageKicker">01 / SOURCE POOL</span>
+    <div class="page-titleline">
+      <h1 id="pageTitle">总源池</h1>
+      <span class="page-live"><i></i>LIVE INDEX</span>
+    </div>
+    <p class="page-desc" id="pageDesc">跨阅读、影视、直播的统一索引；启停、分类和体检都在同一张表里。</p>
+  </div>
+  <div class="cmdline">
+    <button class="cmd-open" id="cmdOpen" type="button" title="打开指令台（⌘ / Ctrl + K）">
+      <span>⌘</span><em>指令</em>
+    </button>
+    <div class="skin-switch" id="skinSwitch" role="group" aria-label="界面主题">
+      <button type="button" class="skin-dot" data-skin="aurora" aria-label="极光主题" title="极光"></button>
+      <button type="button" class="skin-dot" data-skin="obsidian" aria-label="黑金主题" title="黑金"></button>
+      <button type="button" class="skin-dot" data-skin="neon" aria-label="霓虹主题" title="霓虹"></button>
+    </div>
+    <span class="cmd-pill">LOCAL NODE</span>
+    <span class="cmd-pill">T4 / JSON</span>
+    <span class="cmd-ping"><i></i>STABLE</span>
+  </div>
+</header>
+
+<main>
+  <div class="mobile-context" id="mobileContext">
+    <span id="mobileKicker">01 / SOURCE POOL</span>
+    <b id="mobileTitle">总源池</b>
+    <em id="mobileDesc">跨阅读、影视、直播的统一索引</em>
+  </div>
+  <div id="cardHost">__CARDS__</div>
+
+  <div id="sysBar" class="sysbar hidden">
+    <span class="syslabel">系统</span>
+    <div class="subtabs" id="sysSub">
+      <button data-sys="modules" class="on">模块</button>
+      <button data-sys="api">接口</button>
+      <button data-sys="auto">自动化</button>
+    </div>
+  </div>
+
+  <section class="view on" id="view-pool">
+    <div class="pool-hero pool-bento">
+      <button class="bento-main" id="poolTotalCard" type="button" title="重置筛选，查看全部源">
+        <div class="bento-head">
+          <span class="bento-icon"><svg class="ic" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M128,24C74.17,24,32,37.43,32,54V202c0,16.57,42.17,30,96,30s96-13.43,96-30V54C224,37.43,181.83,24,128,24Zm80,178c0,6.59-32.43,18-80,18s-80-11.41-80-18V170.6c15.06,7.5,45.9,15.4,80,15.4s64.94-7.9,80-15.4Zm0-56c0,6.59-32.43,18-80,18s-80-11.41-80-18V114.6c15.06,7.5,45.9,15.4,80,15.4s64.94-7.9,80-15.4Zm0-56c0,6.59-32.43,18-80,18S48,96.59,48,90V58.6C63.06,66.1,93.9,74,128,74s64.94-7.9,80-15.4Z"/></svg></span>
+          <span>源总数</span>
+          <span class="bento-live"><i></i>LIVE</span>
+        </div>
+        <div class="bento-total"><b id="poolTotal">—</b><em>个</em></div>
+        <div class="bento-meter"><i id="poolEnableBar"></i></div>
+        <div class="bento-sub"><span id="poolEnableSub">启用 — · 停用 —</span><strong id="poolEnablePct">—</strong></div>
+        <div class="bento-meta" id="poolMeta">直播 — · 注册 — · AI —</div>
+      </button>
+
+      <div class="bento-types">
+        <div class="bento-head">
+          <span class="bento-icon"><svg class="ic" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M224,128a8,8,0,0,1-8,8H40a8,8,0,0,1,0-16H216A8,8,0,0,1,224,128ZM40,72H216a8,8,0,0,0,0-16H40a8,8,0,0,0,0,16ZM216,184H40a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16Z"/></svg></span>
+          <b>类型分布</b>
+          <span class="bento-hint">点击筛选</span>
+        </div>
+        <div class="bento-list" id="poolTypes"><span class="muted">加载中…</span></div>
+      </div>
+
+      <div class="bento-side">
+        <div class="bento-mini">
+          <div class="bm-head"><span class="bm-icon">◉</span><span>直播上游</span></div>
+          <b id="poolLive">—</b><em>已接入</em>
+        </div>
+        <div class="bento-mini">
+          <div class="bm-head"><span class="bm-icon">▤</span><span>注册源</span></div>
+          <b id="poolRegistry">—</b><em id="poolRegistryPct">—</em>
+        </div>
+        <div class="bento-mini">
+          <div class="bm-head"><span class="bm-icon">✦</span><span>AI 分类</span></div>
+          <b id="poolAiLabel" class="is-text">—</b><em id="poolAiSub">—</em>
+        </div>
+      </div>
+
+      <div class="pool-kpis" id="poolKpis"><span class="muted">加载中…</span></div>
+    </div>
+
+    <div class="data-shell pool-workspace">
+      <div class="workspace-head">
+        <div class="ws-id">
+          <span class="ws-kicker">02 / SOURCE INDEX</span>
+          <div class="ws-title"><b>源清单</b><span id="poolCount" class="ws-count">—</span></div>
+        </div>
+        <div class="ws-actions">
+          <button class="btn" id="poolCheck" title="体检当前筛选里的普通源（含首屏/翻页/搜索/详情/正文），可同时让 AI 分类">体检</button>
+          <button class="btn" id="poolAi" title="按模型或本地规则判断选中源的一级分类；手改过的源不覆盖">AI 分类</button>
+          <button class="btn primary" id="poolReload">刷新</button>
+        </div>
+      </div>
+
+      <div class="quality-gate" id="poolGate" hidden>
+        <div class="qg-copy">
+          <b id="poolGateTitle">可信出源已开启</b>
+          <span id="poolGateText">T4 默认只出体检通过的源</span>
+        </div>
+        <button class="btn mini" id="poolGateAction" type="button">处理异常</button>
+      </div>
+
+      <div class="bar pool-bar">
+        <div class="search">
+          <svg class="ic" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"/></svg>
+          <input id="poolQ" placeholder="搜名称 / 引擎 / 分类"/>
+        </div>
+        <select id="poolStatus" class="btn" title="按状态筛">
+          <option value="">全部状态</option>
+          <option value="ok">可用</option>
+          <option value="bad">异常</option>
+          <option value="untested">未体检</option>
+          <option value="warn">待观察</option>
+          <option value="off">已停用</option>
+        </select>
+        <button class="btn mini pool-filter-toggle" id="poolFilterToggle" type="button" aria-expanded="false" aria-controls="poolFilterDeck">筛选</button>
+      </div>
+      <p class="pool-ai-note hidden" id="poolAiNote"></p>
+
+      <div class="filter-deck" id="poolFilterDeck">
+        <div class="filter-group">
+          <span class="filter-label">板块</span>
+          <div class="pool-boards" id="poolBoards" aria-label="按板块筛选"></div>
+        </div>
+        <div class="filter-group">
+          <span class="filter-label">类型</span>
+          <div class="pool-kinds" id="poolKinds" aria-label="按内容类型筛选"></div>
+        </div>
+        <div class="filter-group">
+          <span class="filter-label">频道</span>
+          <div class="pool-kinds" id="poolChannels" aria-label="按频道筛选"></div>
+        </div>
+      </div>
+
+      <div class="countline selection-strip">
+        <button class="btn mini ghost hidden" id="poolSelectAll">全选筛选</button>
+        <button class="btn mini ghost hidden" id="poolClear" title="清空搜索、板块、类型、频道和状态">重置筛选</button>
+        <span class="spacer"></span>
+        <span id="poolSel" class="muted">未选择</span>
+        <button class="btn mini ghost hidden" id="poolSelClear">清空选择</button>
+        <button class="btn mini hidden" id="poolCred" title="给选中的单条源保存登录凭证">凭证</button>
+        <button class="btn mini hidden" id="poolBulkOn">启用</button>
+        <button class="btn mini hidden" id="poolBulkOff">停用</button>
+        <select class="btn mini hidden" id="poolBulkGroup" title="批量改分类，只对普通源生效">
+          <option value="">改分类…</option>
+        </select>
+      </div>
+
+      <div class="wrap pool-table-wrap"><table>
+        <thead><tr><th class="c-sw">选</th><th class="c-name">源 / 元信息</th><th class="c-status">状态</th><th class="c-act">操作</th></tr></thead>
+        <tbody id="poolBody" class="tbl"><tr><td colspan="4" class="muted">加载中…</td></tr></tbody>
+      </table></div>
+      <button class="btn pool-more hidden" type="button" id="poolMore">显示更多</button>
+    </div>
+    <p class="hint">源池只管“有哪些源、开没开、归哪类、能不能用”。导入、仓库、订阅仍归阅读；猫源包归影视下的「猫源」，外部接口也在影视页单独管理。这样总表不复制各板块的业务动作。</p>
+  </section>
+
+
+
+  <section class="view" id="view-auto">
+    <div class="bar">
+      <strong style="font-size:14px">自动化</strong>
+      <label class="sw" title="总开关：关掉后所有定时作业暂停，手动「跑一次」仍可用"><input id="autoMaster" type="checkbox"><i></i></label>
+      <span class="muted" id="autoMasterHint">总开关</span>
+      <span class="spacer"></span>
+      <button class="btn" id="btnAutoRestore" title="把被自动停用的源恢复启用；人工停用的不在其中">恢复被自动停用的源</button>
+    </div>
+    <p class="hint" style="margin:0 0 12px">
+      内置调度器，不依赖系统 cron：按「上次运行 + 间隔」判断到期，重启不用重新计时；
+      同一作业不会并发。作业只做幂等的事，停用类操作只停不删。
+    </p>
+    <div class="autolist" id="autoList"><div class="muted">加载中…</div></div>
+    <div id="autoLog" class="hint" style="margin-top:12px"></div>
+  </section>
+
+  <section class="view" id="view-modules">
+    <div class="bar">
+      <span class="search">
+        <svg class="ic" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"/></svg>
+        <input id="modQ" placeholder="搜模块 / 标签"/>
+      </span>
+      <button class="btn" id="btnModReload">刷新</button>
+      <button class="btn" id="btnModScan" title="扫描 apps/local 等加载根里新放进去的 Node 项目，只登记不启动">扫描新项目</button>
+      <button class="btn" id="btnModStartAll">全部启动</button>
+      <span class="spacer"></span>
+      <span id="modSummary" class="muted">加载中…</span>
+    </div>
+
+    <div class="panel" id="outletPanel" style="margin-top:0">
+      <h3>源管理出口 <span class="sub">两个出口，一套接口</span></h3>
+      <div class="row" style="align-items:center;gap:18px;flex-wrap:wrap">
+        <div class="outlet" id="outletPure">
+          <b>纯净</b>
+          <span class="muted">常开 · 从不含圣人源</span>
+          <span class="mono" id="pureCount">-</span>
+        </div>
+        <div class="outlet" id="outletAdult">
+          <b>圣人</b>
+          <span class="muted" id="adultHint">默认关闭 · 需启用圣人模块</span>
+          <label class="sw"><input type="checkbox" id="adultSw"><i></i></label>
+          <span class="mono" id="adultCount">-</span>
+        </div>
+      </div>
+      <div class="route-list">
+        <div class="route-line"><b>纯净</b><span class="route-codes"><code class="mono">/t4.json</code><code class="mono">/json/pure.json</code></span></div>
+        <div class="route-line"><b>圣人</b><span class="route-codes"><code class="mono">/t4-adult.json</code><code class="mono">/json/adult.json</code></span></div>
+      </div>
+      <p class="hint route-note">未开放时直接 403，不返回空列表</p>
+    </div>
+
+    <div id="modLaunch" class="launchrow" hidden></div>
+
+    <div id="modTree" class="modtree"></div>
+  </section>
+
+  <section class="view" id="view-sources">
+    <div class="subtabs" id="legadoSub">
+      <button class="on" data-sub="novel">书源</button>
+      <button data-sub="comic">漫画</button>
+      <button data-sub="audio">听书</button>
+      <button data-sub="rss">订阅源</button>
+      <button data-sub="repo">源仓库</button>
+    </div>
+
+    <div id="paneList" class="data-shell">
+    <div class="workspace-head">
+      <div class="ws-id">
+        <span class="ws-kicker">02 / LIBRARY INDEX</span>
+        <div class="ws-title"><b>源库清单</b><span id="srcCount" class="ws-count">—</span></div>
+      </div>
+      <div class="ws-actions">
+        <button class="btn" id="btnReload">
+          <svg class="ic" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M224,48V96a8,8,0,0,1-8,8H168a8,8,0,0,1,0-16h28.69L182.06,73.37a79.56,79.56,0,0,0-56.13-23.43h-.45A79.52,79.52,0,0,0,69.59,72.71,8,8,0,0,1,58.41,61.27a96,96,0,0,1,135,.79L208,76.69V48a8,8,0,0,1,16,0ZM186.41,183.29a80,80,0,0,1-112.47-.66L59.31,168H88a8,8,0,0,0,0-16H40a8,8,0,0,0-8,8v48a8,8,0,0,0,16,0V179.31l14.63,14.63A95.43,95.43,0,0,0,130,222.06h.53a95.36,95.36,0,0,0,67.07-27.33,8,8,0,0,0-11.18-11.44Z"/></svg>
+          刷新
+        </button>
+        <button class="btn primary" id="btnImportToggle">导入源</button>
+      </div>
+    </div>
+
+    <div class="bar">
+      <div class="search">
+        <svg class="ic" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"/></svg>
+        <input id="q" placeholder="筛选名称 / 引擎 / 分类"/>
+      </div>
+      <select id="qfilter" class="btn" title="按体检结果筛">
+        <option value="">全部质量</option>
+        <option value="bad">只看有问题的</option>
+        <option value="paging">翻页翻不动</option>
+        <option value="search">搜不到东西</option>
+        <option value="body">点进去没正文</option>
+        <option value="toc">有详情没目录</option>
+        <option value="cover">缺封面</option>
+        <option value="untested">没体检过</option>
+      </select>
+    </div>
+
+    <div class="chswitch" id="chSwitch">
+      <button data-ch="pure" class="on">纯净 <span id="chPureN">0</span></button>
+      <button data-ch="adult">圣人 <span id="chAdultN">0</span></button>
+      <button data-ch="all">全部 <span id="chAllN">0</span></button>
+      <span class="muted" id="chHint">圣人出口关闭时，圣人源不会出现在任何对外配置里</span>
+    </div>
+
+    <div class="catchips" id="catChips" aria-label="按分类筛选"></div>
+    <div class="catchips sub" id="packChips" aria-label="按来源包筛选"></div>
+
+    <div class="countline selection-strip">
+      <span class="strip-label">批量</span>
+      <span class="spacer"></span>
+      <button class="btn mini" id="btnBulkOn" title="把当前筛选结果里的源全部启用">启用筛选中</button>
+      <button class="btn mini" id="btnBulkOff" title="把当前筛选结果里的源全部停用（内容不合规的源就该停在这）">停用筛选中</button>
+      <select class="btn mini" id="bulkGroup" title="把当前筛选结果里的源批量改成这个分类">
+        <option value="">批量改分类…</option>
+      </select>
+    </div>
+
+    <div class="wrap" id="srcTableWrap"><table>
+      <thead><tr><th class="c-sw">启用</th><th class="c-name">源 / 元信息</th><th class="c-status">状态</th><th class="c-act">操作</th></tr></thead>
+      <tbody id="srcBody" class="tbl"><tr><td colspan="4" class="muted">加载中…</td></tr></tbody>
+    </table></div>
+    </div><!-- /paneList -->
+    <div id="paneRepo" hidden>
+    <div class="bar">
+      <button class="btn primary" id="btnSync">同步全部上游</button>
+      <button class="btn" id="btnStatus">刷新同步状态</button>
+      <button class="btn" id="btnProbe">全量探活</button>
+      <span id="syncState" class="muted"></span>
+    </div>
+    <div class="wrap"><table>
+      <thead><tr><th class="c-name">上游</th><th class="c-eng">类型</th><th class="c-type">上限</th><th class="c-act">操作</th></tr></thead>
+      <tbody id="upBody" class="tbl"><tr><td colspan="5" class="muted">加载中…</td></tr></tbody>
+    </table></div>
+
+    <div class="panel">
+      <h3>添加上游</h3>
+      <div class="grid2">
+        <div>
+          <label class="fld">地址（单文件 JSON / 目录索引页 / JS）</label>
+          <input id="upUrl" placeholder="https://…/yuedu/shuyuan/index.html" style="width:100%"/>
+        </div>
+        <div>
+          <label class="fld">类型</label>
+          <div class="row">
+            <select id="upKind">
+              <option value="">自动</option>
+              <option value="index">索引页（翻页收 id）</option>
+              <option value="json">单文件 JSON</option>
+              <option value="js">JS 源</option>
+            </select>
+            <input id="upMax" type="number" placeholder="max 500" style="width:110px"/>
+            <input id="upPages" type="number" placeholder="pages 1" style="width:100px"/>
+            <button class="btn primary" id="btnAddUp">添加</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>候选池 <span class="muted sub" id="candCount">—</span></h3>
+      <div class="bar">
+        <select id="candStatus" class="btn" title="按探活结果筛">
+          <option value="">全部状态</option>
+          <option value="alive">可用</option>
+          <option value="slow">慢但能用</option>
+          <option value="empty">空列表</option>
+          <option value="timeout">超时</option>
+          <option value="dead">死的</option>
+          <option value="repaired">已修好</option>
+        </select>
+        <span class="spacer"></span>
+        <button class="btn" id="btnCandReprobe" title="按当前状态把候选重探一遍，只刷结论、不重拉上游">重测这批</button>
+        <button class="btn" id="btnCandImportAlive" title="把当前筛选里 可用/慢/已修 且没入库的一次收完">入库可用</button>
+        <button class="btn danger" id="btnCandPrune" title="清掉死的候选，已入库的不动">清理死源</button>
+      </div>
+      <div class="wrap"><table>
+        <thead><tr><th>名称</th><th>状态</th><th>原因</th><th>来源</th><th class="c-act">操作</th></tr></thead>
+        <tbody id="candBody" class="tbl"><tr><td colspan="5" class="muted">加载中…</td></tr></tbody>
+      </table></div>
+    </div>
+
+    <details class="panel" id="subPanel">
+      <summary><b>订阅</b> <span class="muted" id="subSummary">每 12 小时自动再拉一次</span></summary>
+        <label class="fld">订阅地址（长期跟踪：每 12 小时自动再拉一次，上游改了就跟着变）</label>
+        <div class="row">
+          <input id="subUrl" placeholder="https://…/shuyuan.json　或　https://…/tvbox.json　或　.js" style="flex:1"/>
+          <input id="subName" placeholder="名称（选填）" style="width:180px"/>
+          <button class="btn primary" id="btnSubAdd">加入订阅</button>
+          <button class="btn" id="btnSubAll">全部刷新</button>
+          <span id="subState" class="hint" style="margin:0"></span>
+      </div>
+        <div class="wrap" style="margin-top:10px"><table>
+          <thead><tr><th>订阅</th><th>类型</th><th>上次同步</th><th>拉到</th><th class="c-act">操作</th></tr></thead>
+          <tbody id="subBody"><tr><td colspan="5" class="muted">加载中…</td></tr></tbody>
+        </table></div>
+        <p class="hint">「导入一次」和「订阅」的区别只有一个字——「再」。贴一次就不再管的是导入，需要它自己跟上的用订阅。</p>
+    </details>
+    </div><!-- /paneRepo -->
+
+  </section>
+
+
+
+
+  <section class="view" id="view-ai">
+    <div id="patrolBar" class="patrolbar" hidden></div>
+    <div class="grid2">
+      <div class="panel" style="margin-top:0">
+        <h3>体检与自动分类 <span class="muted sub">Inspect + classify</span></h3>
+        <p class="hint" style="margin-top:2px">体检抓首屏时顺手判断源类型：有大模型交给模型，没配 Key 就按站名 / 媒体类型 / 首屏分类走本地规则。手改过的源不覆盖，证据不足不写。</p>
+        <div class="row" style="margin-top:10px">
+          <select id="aiHealthScope" style="flex:1;min-width:150px">
+            <option value="all">全部启用的源</option>
+            <option value="read">只看阅读</option>
+            <option value="video">只看影视</option>
+            <option value="untested">只看没体检过的</option>
+            <option value="bad">只看有问题的</option>
+          </select>
+          <label class="row chk" title="体检每批 20 条，抓完首屏就分类；不额外再打一遍站点"><input type="checkbox" id="aiAutoClass" checked/> 体检中自动 AI 分类</label>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn primary" id="btnAiHealth">开始体检</button>
+          <button class="btn" id="btnAiClassify" title="不跑体检，按站名/分类/媒体类型判一轮（有模型走模型，没模型走本地规则）">只跑分类</button>
+          <a class="btn ghost" href="#pool">去源池看结果</a>
+        </div>
+        <div id="aiClassState" class="hint" style="margin-top:8px">等待开始</div>
+        <p class="hint">没配模型也能分类（本地规则）；在 config/sources.json 的 ai.apiKey 填 Key 并重启后，自动升级为模型分类。</p>
+      </div>
+      <div class="panel" style="margin-top:0">
+        <h3>AI 造源</h3>
+        <label class="fld">站点地址（首页或搜索页）</label>
+        <input id="makeUrl" placeholder="https://example.com" style="width:100%"/>
+        <label class="fld">试搜关键词</label>
+        <input id="makeKw" value="测试" style="width:100%"/>
+        <div class="row" style="margin-top:10px"><button class="btn primary" id="btnMake">探测结构并造源</button></div>
+        <p class="hint">造完自动自检，过了才入库；不过会给出失败步骤。</p>
+      </div>
+    </div>
+
+    <div class="grid2 ai-split">
+    <div class="panel" style="margin-top:0">
+      <h3>修复与整理 <span class="muted sub">只处理真的坏源，不碰正常源</span></h3>
+      <div class="row">
+        <button class="btn" id="btnProbeSearch" title="体检说「搜不到」的先别删：一次三词实测，分成 能搜到/规则不对/被站点挡/搜不动，搜到的当场回填">搜不到分流</button>
+        <button class="btn" id="btnFixPaging" title="对翻页失效的源逐个试常见写法，试通了记到源上">修翻页</button>
+        <button class="btn" id="btnFixBatch" title="先诊断挑出真坏的，再逐个重建规则并当场复验；站点本身挂了的只记一笔，不硬修">批量修</button>
+        <span class="spacer"></span>
+        <button class="btn" id="btnClassScan" title="逐个分类拉第一页，找出「分类存在但一条内容都没有」的空壳类，下发时自动去掉（结果存 14 天）">分类体检</button>
+        <button class="btn" id="btnTaxonomy" title="按站点分类表 + 站名重新判题材标签；手改过的不会被覆盖">快速分类</button>
+        <button class="btn" id="btnContentTax" title="真拉每个源的分类与条目，按「里面到底有什么」判题材，慢但准">内容判定</button>
+        <button class="btn danger" id="btnPrune" title="真探一遍全部源：域名/路径已废的直接删（先归档），超时和空内容的只停用">清理失效源</button>
+      </div>
+      <div id="prunePanel" class="prune-panel" hidden style="margin-top:10px"></div>
+      <p class="hint">这些动作用来整理源质量，不再散落在阅读页的工具条里；结果仍回写到同一份源池。</p>
+    </div>
+
+    <div class="panel" style="margin-top:0">
+      <h3>技能与大模型</h3>
+      <div id="aiSkills" class="hint">加载中…</div>
+    </div>
+    </div>
+  </section>
+
+  <section class="view" id="view-tv">
+    <div class="subtabs" id="tvSub">
+      <button class="on" data-sub="src">上游源</button>
+      <button data-sub="ch">频道</button>
+      <button data-sub="out">播放地址</button>
+    </div>
+    <div class="workspace-head">
+      <div class="ws-id">
+        <span class="ws-kicker">04 / LIVE GRID</span>
+        <div class="ws-title"><b>频道矩阵</b></div>
+        <div class="ws-readout"><span id="tvCount" class="muted">加载中…</span><span id="tvState" class="ws-state"></span></div>
+      </div>
+      <div class="ws-actions">
+        <button class="btn primary" id="btnTvProbe">全部测速</button>
+        <button class="btn" id="btnTvRefresh">重拉列表</button>
+        <button class="btn" id="btnTvToggle"><span>添加源</span></button>
+      </div>
+    </div>
+    <div class="bar">
+      <span class="search">
+        <svg class="ic" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"/></svg>
+        <input id="tvQ" placeholder="搜频道 / 分组"/>
+      </span>
+      <span class="spacer"></span>
+      <select id="tvOrder" title="输出顺序">
+        <option value="speed">快者优先</option>
+        <option value="name">按原始台序</option>
+      </select>
+    </div>
+
+    <div class="panel" id="tvAddPanel" style="margin-top:0;display:none">
+      <h3>添加 IPTV 源</h3>
+      <label class="fld">地址（m3u / txt 播放列表，直链）</label>
+      <input id="tvUrl" placeholder="https://…/Tivi.txt" style="width:100%"/>
+      <div class="row" style="margin-top:10px">
+        <input id="tvName" placeholder="名称（留空取文件名）" style="width:200px"/>
+        <button class="btn primary" id="btnTvAdd">拉取并入库</button>
+        <span class="hint" style="margin:0">同一地址重复添加等于刷新</span>
+      </div>
+    </div>
+
+    <div class="subpane on" id="tv-src">
+    <div class="wrap"><table>
+      <thead><tr><th class="c-name">上游</th><th class="c-eng">频道</th><th class="c-type">线路</th><th class="c-status">可用 / 已测</th><th class="c-act">启用 / 操作</th></tr></thead>
+      <tbody id="tvBody" class="tbl"><tr><td colspan="6" class="muted">加载中…</td></tr></tbody>
+    </table></div>
+    <p class="hint">同一地址重复添加等于刷新。上游是「从哪儿拉的」，频道是「拉回来合并后的结果」，两边一对不上就是列表过期了，点「重拉列表」。</p>
+    </div>
+
+    <div class="subpane" id="tv-ch">
+    <div class="panel">
+      <h3>频道 <span class="muted sub">同名多线路已合并，按实测速度排</span>
+        <label class="row chk"><input type="checkbox" id="tvOnlyOk"/> 只看可用</label>
+      </h3>
+      <div class="wrap"><table>
+        <thead><tr><th class="c-name">频道</th><th class="c-eng">分组</th><th class="c-type">可用/线路</th><th class="c-status">最快线路</th><th class="c-act">操作</th></tr></thead>
+        <tbody id="chBody" class="tbl"><tr><td colspan="5" class="muted">加载中…</td></tr></tbody>
+      </table></div>
+      <div class="row" style="margin-top:10px"><span id="chCount" class="muted"></span><span class="spacer"></span><button class="btn" id="btnChMore" style="display:none">再看 80 个</button></div>
+    </div>
+    </div>
+
+    <div class="subpane" id="tv-out">
+    <div class="panel">
+      <h3>给播放器的地址</h3>
+      <div id="tvLinks"></div>
+      <p class="hint">直播不做转换、不走网关代理：txt 给 DIYP / TVBox，m3u 给 Kodi / PotPlayer。加 <code>?order=name</code> 保留原始台序。</p>
+      <p class="hint"><b>DSPlayer 里看不到这条源？</b>配置导入后它挂在「接口」名下，但<strong>手动电视源非空会顶掉接口源</strong>——电视页右上齿轮 → 切源 → 选「万源归一（接口）」即可；或者在「源管理 → 电视源」里导入上面的 <code>/tv/plugin.json</code>。</p>
+    </div>
+    </div>
+  </section>
+
+
+  <section class="view" id="view-tvbox">
+    <div class="subtabs" id="tvboxSub">
+      <button class="on" data-sub="cat">CatVod 猫源</button>
+      <button data-sub="cms">影视站（CMS · drpy）</button>
+    </div>
+
+    <div class="subpane on" id="tvbox-cat">
+
+    <div class="bar">
+      <span class="search">
+        <svg class="ic" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"/></svg>
+        <input id="catQ" placeholder="搜站点 / 猫源"/>
+      </span>
+      <button class="btn primary" id="btnCatProbe">全部探活</button>
+      <button class="btn" id="btnCatImport">导入可用</button>
+      <button class="btn" id="btnCatToggle"><span>添加猫源</span></button>
+      <span class="spacer"></span>
+      <select id="catOrder" title="输出顺序">
+        <option value="speed">快者优先</option>
+        <option value="name">按名字</option>
+        <option value="host">按猫源</option>
+      </select>
+    </div>
+
+    <div class="panel" id="catAddPanel" style="margin-top:0;display:none">
+      <h3>添加猫源</h3>
+      <label class="fld">地址（index.js.md5，可带 user:pass@ 基本认证）</label>
+      <input id="catUrl" placeholder="http://user:pass@example.com/index.js.md5" style="width:100%"/>
+      <div class="row" style="margin-top:10px">
+        <input id="catName" placeholder="名称（留空自动取名）" style="width:220px"/>
+        <button class="btn primary" id="btnCatAdd">拉取并启动</button>
+        <span class="hint" style="margin:0">会校验 md5，本体常伪装成图片，按 JS 落盘</span>
+      </div>
+    </div>
+
+    <div class="panel gwpanel gw-collapsed" id="gwPanel">
+      <div class="gwhead">
+        <div>
+          <h3>外部接口 <span class="muted sub">嗷呜 · CatVod 配置</span></h3>
+          <p class="hint" style="margin:2px 0 0">主接口 / 备用 / 凯速 / 防失联都在这儿；配置不是 index.js，能不能播看 spider 运行时。</p>
+        </div>
+        <div class="gwact">
+          <span id="gwCount" class="muted">加载中…</span>
+          <button class="btn ghost" id="gwToggle" type="button" aria-expanded="false">展开接口</button>
+          <button class="btn" id="btnGwCheck">全部检测</button>
+        </div>
+      </div>
+      <div id="gwList" class="gwlist"><div class="hint">加载中…</div></div>
+      <div id="gwAudit" class="gwaudit" hidden></div>
+    </div>
+
+    <div class="countline">
+      <span id="catCount" class="muted">加载中…</span>
+      <span class="spacer"></span>
+      <span id="catState" class="muted"></span>
+    </div>
+
+    <div class="catgrid" id="catHosts"></div>
+
+    <div class="wrap"><table id="catTable">
+      <thead><tr><th class="c-name">站点</th><th class="c-eng">猫源 / KEY</th><th class="c-status">状态 / 耗时</th></tr></thead>
+      <tbody id="catBody"><tr><td colspan="3" class="muted">加载中…</td></tr></tbody>
+    </table></div>
+    <div class="pager" id="catPager"></div>
+    <p class="hint">猫源是 CatVod/T3 协议：一个 index.js 里挂着几十个站点，跑在本地子进程里。探活只打首页，拿到分类即算可用，耗时快的排前面。</p>
+    </div>
+
+    <div class="subpane" id="tvbox-cms">
+      <div class="subtabs" id="tbEngSub">
+        <button class="on" data-eng="all">全部</button>
+        <button data-eng="json">JSON / XML 配置</button>
+        <button data-eng="js">JS 源（drpy）</button>
+        <button data-eng="py">Python 源</button>
+      </div>
+      <div class="bar">
+        <span class="search">
+          <svg class="ic" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"/></svg>
+          <input id="tbQ" placeholder="搜名称 / ID / 引擎"/>
+        </span>
+        <span class="spacer"></span>
+        <span id="tbCount" class="muted">加载中…</span>
+        <button class="btn" id="btnTbRecheck" title="按当前分类逐条真跑一遍搜索，跑完可以一键删掉死的">批量复检</button>
+        <button class="btn" id="btnTbReload">刷新</button>
+        <button class="btn primary" id="btnImportToggle2">导入影视源</button>
+      </div>
+      <div class="panel" id="tbImpPanel" style="margin-top:0;display:none">
+        <h3>导入影视源</h3>
+        <div class="chips" id="tbImpKind">
+          <button class="on" data-kind="json">JSON / XML 配置</button>
+          <button data-kind="js">JS 源（drpy）</button>
+          <button data-kind="py">Python 源</button>
+        </div>
+        <label class="fld" id="tbImpFld">地址：TVBox 配置（json / xml），一个地址能展开出几十个站点</label>
+        <input id="tbImpUrl" style="width:100%" placeholder="https://…/tvbox.json"/>
+        <label class="fld" style="margin-top:10px">或者直接贴内容<span class="muted" id="tbImpPaste">（JSON）</span></label>
+        <textarea id="tbImpText" rows="4" placeholder='{"sites":[…]'></textarea>
+        <div class="row" style="margin-top:10px">
+          <input id="tbImpName" placeholder="名称（单条源可填，留空自动取名）" style="width:260px"/>
+          <button class="btn primary" id="btnTbImp">导入</button>
+          <span class="hint" style="margin:0" id="tbImpTip"></span>
+        </div>
+      </div>
+      <div class="wrap"><table>
+        <thead><tr><th>名称</th><th>引擎</th><th>类型</th><th>状态</th><th class="c-act">接口</th><th class="c-act">操作</th></tr></thead>
+        <tbody id="tbBody"><tr><td colspan="6" class="muted">加载中…</td></tr></tbody>
+      </table></div>
+      <p class="hint">TVBox 配置（json/xml）、CMS 采集站、drpy2/drpy3、Python 源都归这里。猫影视那套在左边「CatVod 猫源」。导入时不选引擎也行，按后缀和内容自己判：<code>.js</code> → drpy，<code>.py</code> → Python，<code>.json/.xml</code> → 配置展开。</p>
+    </div>
+  </section>
+
+  <section class="view" id="view-api">
+    <div class="panel" style="margin-top:0">
+      <h3>壳子导入地址 <span class="sub">按壳子分，点一下复制</span></h3>
+      <div id="shellLinks"><p class="muted">读取中…</p></div>
+      <h3 style="margin-top:18px">模块控制台 / 壳子接入 <span class="sub">模块自带前端，统一从 7788 出</span></h3>
+      <div id="moduleLinks"><p class="muted">读取中…</p></div>
+      <p class="hint" style="margin-top:8px">所有地址都走同一个端口 7788；模块（聚多多 / 弹幕 / LX 音乐 / 影视源）只在内部回环跑，不额外占端口。</p>
+    </div>
+    <div class="panel">
+      <h3>对壳子 / 播放器</h3>
+      <p><a href="/t4.json">/t4.json</a> · T4 配置（自动带 token）</p>
+      <p><a href="/api.php/provide/vod">/api.php/provide/vod</a> · CMS 兼容入口</p>
+      <p><a href="/tv/all.txt">/tv/all.txt</a> · 直播频道表（DIYP / TVBox）　<a href="/tv/all.m3u">/tv/all.m3u</a> · Kodi / PotPlayer</p>
+      <p><a href="/tv/plugin.json">/tv/plugin.json</a> · DSPlayer 电视源包（装进「源管理 → 电视源」，不依赖配置自带的 lives）</p>
+      <p class="hint">T4 key 与源一一对应，单源调试用 <code>/t4/&lt;key&gt;?wd=关键词</code>。</p>
+      <h3 style="margin-top:18px">对脚本 / 自研前端</h3>
+      <p><a href="/api/v1/sources">/api/v1/sources</a> · 源列表　<a href="/api/v1/health">/api/v1/health</a> · 健康</p>
+      <p><a href="/api/v1/repo">/api/v1/repo</a> · 仓库状态　<a href="/api/v1/ai">/api/v1/ai</a> · AI 状态</p>
+      <p class="hint"><code>POST /api/v1/repo/candidates/reprobe {statuses:["timeout"],limit}</code> · 只重探不重拉　<code>POST /api/v1/repo/candidates/import-alive</code> · 活的一次收完　<code>POST /api/v1/repo/candidates/prune {statuses:["dead"]}</code> · 清死源</p>
+      <p class="hint">所有响应统一 <code>{code,msg,data}</code>；配置了 server.token 时，除首页外都要带 <code>?token=</code>。</p>
+    </div>
+  </section>
+
+
+  <div id="log"><div class="logtop"><span>操作输出</span><a href="javascript:void 0" id="clearLog">清空</a></div><pre id="logBody">就绪。</pre></div>
+    <div class="panel hidden" id="importPanel">
+      <h3>导入源 <a href="javascript:void 0" id="btnImportClose" class="muted" style="float:right;font-weight:400;font-size:12px">收起</a></h3>
+      <div class="grid2">
+        <div>
+          <label class="fld">粘贴 JSON：书源数组 / TVBox 配置 / 单条书源 / 影视源</label>
+          <textarea id="jsonText" rows="6" placeholder='[{"bookSourceName":"…","bookSourceUrl":"…"}]'></textarea>
+          <div class="row" style="margin-top:8px">
+            <button class="btn primary" id="btnJson">导入 JSON</button>
+            <span class="hint">默认按接入点去重</span>
+          </div>
+        </div>
+        <div>
+          <label class="fld">远程地址（.json / .js / .py / .md5 猫源 / TVBox 配置）</label>
+          <div class="row"><input id="urlText" placeholder="https://…/index.js.md5 或 https://…/source.json" style="flex:1"/></div>
+          <div class="row" style="margin-top:8px"><button class="btn" id="btnUrl">从地址导入</button></div>
+          <label class="fld">或选本地文件（.json / .xml / .txt / .js / .py）</label>
+          <input type="file" id="fileInput" accept=".json,.xml,.txt,.js,.py,.m3u,application/json"/>
+        </div>
+      </div>
+      <div style="margin-top:14px">
+        <label class="fld">批量：一行一个地址（可写成「名称 地址」；# 开头是注释），.json / .xml / .js / .py 都认</label>
+        <textarea id="batchText" rows="5" placeholder="红叶书斋 https://…/book.json&#10;http://…/tvbox.xml&#10;# 也可以直接粘一段 JSON 或 js/py 源码"></textarea>
+        <div class="row import-actions" style="margin-top:8px">
+          <button class="btn" id="btnPreview">先预览</button>
+          <button class="btn primary" id="btnCommit" disabled>入库</button>
+          <label class="row chk"><input type="checkbox" id="pvProbe"/> 入库前探活</label>
+          <span id="pvSummary" class="hint"></span>
+        </div>
+        <div class="wrap hidden" id="pvWrap" style="margin-top:10px">
+          <table>
+            <thead><tr><th>名称</th><th>引擎</th><th>类型</th><th>分组</th><th>状态</th></tr></thead>
+            <tbody id="pvBody" class="tbl"></tbody>
+          </table>
+        </div>
+      </div>
+      <p class="hint">导入后在源列表点「测一下」即可验证；站点本身挂了的源会被归因为 site，不会反复重建。</p>
+    </div>
+</main>
+<footer>WanYuan · 数据全部来自你自行配置的源，服务端不内置任何内容源。</footer>
+<button class="cmd-fab" id="cmdOpenMobile" type="button" aria-label="打开指令台">⌘</button>
+</div>
+</div>
+<div class="cmd-mask" id="cmdMask" hidden>
+  <div class="cmd-box" role="dialog" aria-modal="true" aria-labelledby="cmdTitle">
+    <div class="cmd-box-head">
+      <span class="cmd-box-kicker">COMMAND DECK</span>
+      <b id="cmdTitle">全局指令</b>
+      <button class="cmd-close" id="cmdClose" type="button" aria-label="关闭指令台">ESC</button>
+    </div>
+    <div class="cmd-input">
+      <span>⌘</span>
+      <input id="cmdInput" autocomplete="off" spellcheck="false" placeholder="搜索功能：导入 / 体检 / 测速 / 重启模块…"/>
+    </div>
+    <div class="cmd-list" id="cmdList" role="listbox"></div>
+    <div class="cmd-box-foot"><span>↑ ↓ 选择</span><span>ENTER 执行</span><span>ESC 关闭</span></div>
+  </div>
+</div>
+<div class="confirm-mask" id="credMask" hidden>
+  <div class="confirm-box" role="dialog" aria-modal="true" aria-labelledby="credTitle">
+    <div class="confirm-head"><span class="confirm-dot" aria-hidden="true">@</span><b id="credTitle">源登录</b></div>
+    <p class="hint" id="credSub"></p>
+    <label class="cred-field" id="credEmailField">邮箱<input id="credEmail" type="email" inputmode="email" autocomplete="username" placeholder="源站注册邮箱"></label>
+    <label class="cred-field" id="credPasswordField">密码<input id="credPassword" type="password" autocomplete="current-password" placeholder="只用于换 token，不保存明文密码"></label>
+    <label class="cred-field" id="credCookieField">Cookie / 请求头（可选）
+      <textarea id="credCookie" rows="2" placeholder="qttoken=...; deviceId=...&#10;或 Cookie: ... / Authorization: Bearer ..."></textarea>
+    </label>
+    <p class="hint" id="credHint">保存后自动登录，并把 qttoken 写进源头；密码加密存在本机。</p>
+    <div class="confirm-acts">
+      <button class="btn" type="button" id="credCancel">取消</button>
+      <button class="btn danger" type="button" id="credDelete" style="display:none">清除凭证</button>
+      <button class="btn primary" type="button" id="credSave">保存并登录</button>
+    </div>
+  </div>
+</div>
+<div class="confirm-mask" id="confirmMask" hidden>
+  <div class="confirm-box" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmMsg">
+    <div class="confirm-head"><span class="confirm-dot" aria-hidden="true">!</span><b id="confirmTitle">确认操作</b></div>
+    <p id="confirmMsg"></p>
+    <div class="confirm-acts">
+      <button class="btn" type="button" id="confirmCancel">取消</button>
+      <button class="btn primary" type="button" id="confirmOk">确认</button>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>

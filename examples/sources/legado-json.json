@@ -1,0 +1,31 @@
+{
+  "bookSourceName": "示例·JSON 书源",
+  "bookSourceGroup": "示例",
+  "bookSourceType": 0,
+  "bookSourceUrl": "__BASE__",
+  "bookSourceComment": "JSONPath 规则 + 相对地址补全",
+  "searchUrl": "__BASE__/api/search?key={{key}}&page={{page}}",
+  "ruleSearch": {
+    "bookList": "$.data.list",
+    "name": "$.title",
+    "author": "$.author",
+    "coverUrl": "$.cover",
+    "bookUrl": "$.url",
+    "lastChapter": "$.last"
+  },
+  "ruleBookInfo": {
+    "name": "$.data.title",
+    "author": "$.data.author",
+    "coverUrl": "$.data.cover",
+    "intro": "$.data.intro",
+    "tocUrl": "$.data.tocUrl"
+  },
+  "ruleToc": {
+    "chapterList": "$.data.chapters",
+    "chapterName": "$.title",
+    "chapterUrl": "$.url"
+  },
+  "ruleContent": {
+    "content": "$.data.content"
+  }
+}

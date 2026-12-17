@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>万源前端</title>
+<link rel="stylesheet" href="/app/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="dot"></span>万源前端</div>
+  <nav class="tabs" id="tabs">
+    <button data-tab="read" class="on">阅读</button>
+    <button data-tab="watch">影视</button>
+    <button data-tab="music">音乐</button>
+  </nav>
+  <div class="spacer"></div>
+  <div class="pill" id="status"><i></i><span>未连接</span></div>
+</header>
+
+<main>
+  <section class="view read-view" id="view-read" data-mode="discover">
+    <aside class="side" id="readSide">
+      <div class="side-h"><span>书源</span><span id="readCount"></span></div>
+      <div class="src-list" id="readSources"></div>
+    </aside>
+    <div class="pane">
+      <div class="read-bar">
+        <div class="seg" id="readSeg" role="tablist" aria-label="阅读模式">
+          <button data-mode="discover" class="on" role="tab">发现</button>
+          <button data-mode="search" role="tab">搜索</button>
+        </div>
+        <div class="searchbar" id="readSearchBar">
+          <input id="readQ" type="search" placeholder="搜书名 / 作者，回车搜索">
+          <button class="btn primary" id="readGo">搜索</button>
+        </div>
+      </div>
+      <div class="body" id="readBody"></div>
+    </div>
+  </section>
+
+  <section class="view hidden" id="view-watch">
+    <aside class="side">
+      <div class="side-h"><span>影视源</span><span id="watchCount"></span></div>
+      <div class="src-list" id="watchSources"></div>
+    </aside>
+    <div class="pane">
+      <div class="searchbar">
+        <input id="watchQ" type="search" placeholder="搜电影 / 剧集，回车搜索">
+        <button class="btn primary" id="watchGo">搜索</button>
+      </div>
+      <div class="body" id="watchBody"></div>
+    </div>
+  </section>
+
+  <section class="view hidden" id="view-music">
+    <div class="music">
+      <div class="music-head">
+        <div class="seg music-seg" id="musicSeg" role="tablist" aria-label="音乐模式">
+          <button data-mode="board" class="on" role="tab">榜单</button>
+          <button data-mode="search" role="tab">搜索</button>
+        </div>
+        <input id="musicQ" type="search" placeholder="搜歌名 / 歌手，回车搜索">
+        <button class="btn primary" id="musicGo">搜索</button>
+        <span class="hint" id="musicTip">LX 同步服务 · 在线曲库</span>
+      </div>
+      <div class="music-body">
+        <div class="music-main">
+          <div id="musicBoard" class="board"></div>
+          <div id="musicList" class="songlist hidden"></div>
+        </div>
+        <div class="now" id="musicNow">
+          <div class="art" id="nowArt">♪</div>
+          <div class="now-meta"><b id="nowTitle">未在播放</b><span id="nowSub">选一首歌开始</span></div>
+          <audio id="nowAudio" controls></audio>
+          <div class="ctrl">
+            <button class="btn sm" id="nowPrev">上一首</button>
+            <button class="btn sm" id="nowFav" type="button" disabled>收藏</button>
+            <button class="btn sm" id="nowNext">下一首</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="reader hidden" id="reader">
+  <div class="rd-progress"><i id="rdProgress"></i></div>
+  <div class="reader-bar">
+    <button class="rd-back" id="rdBack" aria-label="返回">←</button>
+    <div class="rd-head">
+      <div class="t" id="rdTitle"></div>
+      <div class="s" id="rdSub"></div>
+    </div>
+    <div class="rd-actions">
+      <button class="rd-act" id="rdTocBtn" aria-label="目录">目录</button>
+      <button class="rd-act" id="rdWarm" aria-label="切换暖色">暖</button>
+      <button class="rd-act" id="rdSmall" aria-label="缩小字号">A−</button>
+      <button class="rd-act" id="rdBig" aria-label="放大字号">A+</button>
+    </div>
+  </div>
+  <div class="reader-scroll" id="rdScroll"><div class="article" id="rdBody"></div></div>
+  <div class="reader-foot">
+    <button class="rd-nav" id="rdPrev">上一章</button>
+    <div class="rd-page" id="rdPage">0%</div>
+    <button class="rd-nav primary" id="rdNext">下一章</button>
+  </div>
+  <div class="rd-toc-mask hidden" id="rdTocMask">
+    <div class="rd-toc" role="dialog" aria-label="章节目录">
+      <div class="rd-toc-h"><span>章节目录</span><span class="rd-toc-n" id="rdTocN"></span><button class="rd-toc-x" id="rdTocClose" aria-label="关闭">×</button></div>
+      <div class="rd-toc-list" id="rdTocList"></div>
+    </div>
+  </div>
+</div>
+
+<script src="/app/app.js"></script>
+</body>
+</html>

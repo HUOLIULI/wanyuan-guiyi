@@ -1,0 +1,19 @@
+{
+  "id": "suite",
+  "name": "万源套件",
+  "kind": "native",
+  "system": true,
+  "group": "core",
+  "order": 0,
+  "version": "1.0.0",
+  "desc": "把聚多多、圣人源、弹幕、LX 音乐同步与接口集合合并进来的大模块。下面每个子模块各自独立，可单独停用、单独卸载。",
+  "tags": [
+    "大模块",
+    "合并",
+    "模块宿主"
+  ],
+  "autoEnable": true,
+  "actions": [
+    "tree"
+  ]
+}

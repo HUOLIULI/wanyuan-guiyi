@@ -1,0 +1,21 @@
+{
+  "sites": [
+    {
+      "key": "demo-tvbox",
+      "name": "示例·TVBox JSON",
+      "type": 0,
+      "api": "__BASE__/tvbox",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1
+    },
+    {
+      "key": "demo-xml",
+      "name": "示例·TVBox XML",
+      "type": 0,
+      "api": "__BASE__/cms-xml",
+      "ext": "xml",
+      "searchable": 1
+    }
+  ]
+}

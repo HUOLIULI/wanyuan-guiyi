@@ -1,0 +1,566 @@
+/**
+ * T4 协议层（DsPlayer / TVBox / FongMi 通用壳子协议）。
+ *
+ *   GET /t4.json            动态配置，sites[].api 指回 /t4/<key>
+ *   GET /t4/<key>?filter=1  首页：class / filters / list
+ *   GET /t4/<key>?ac=list&t=&pg=&ext=   分类（ext 为 base64(JSON)）
+ *   GET /t4/<key>?wd=&pg=   搜索
+ *   GET /t4/<key>?ac=detail&ids=        详情（含 vod_play_from/vod_play_url）
+ *   GET /t4/<key>?play=&flag=           播放 / 阅读 / 看图
+ *
+ * 阅读类（小说/漫画/订阅）在这里被翻译成壳子原生支持的两种伪协议：
+ *   novel://{"title":"...","content":"..."}     正文一次性内联
+ *   pics://url1&&url2&&...                      整话图片一次性内联
+ * 这样壳子无需改动就能读 Legado 的书与漫画。
+ */
+import crypto from 'node:crypto';
+import { makePlay } from '../core/model.js';
+import { AppError, ErrorCode } from '../core/errors.js';
+import { sniffPlayable } from '../adapters/tvbox/sniff.js';
+import { resolvePlayPage } from '../core/playpage.js';
+
+export const T4_ENGINE = 't4';
+
+/**
+ * 稳定短 key：同一源 id 永远得到同一个 key，壳子收藏/历史不漂移。
+ * 默认 8 位；只有极端情况下两个源撞 key 时，后来者才加长到 10/12 位（见 buildT4Config）。
+ */
+export function t4KeyOf(sourceId, len = 8) {
+  return crypto.createHash('sha1').update(String(sourceId)).digest('hex').slice(0, len);
+}
+
+/**
+ * 壳子靠名称后缀标签归类阅读源（drpy-node 生态约定 + DSPlayer `source_kind.dart`）：
+ *   [书] 小说 / [画][漫] 漫画 / [听] 听书
+ * DSPlayer 的 `resolveSourceKind` 是「`类型` 字段优先，名称标签兜底」，
+ * 所以下面两样都给，任何只认其中一种的壳都能归对书架。
+ */
+const MEDIA_TAG = { novel: '[书]', comic: '[画]', audio: '[听]' };
+const MEDIA_CATEGORY = { novel: '小说', comic: '漫画', audio: '听书', video: '影视', rss: '影视' };
+const TAG_PATTERN = /\[(书|画|漫|听)\]/;
+
+export function tagNameOf(name, mediaType) {
+  const text = String(name || '').trim();
+  const tag = MEDIA_TAG[mediaType];
+  if (!tag || TAG_PATTERN.test(text)) return text;
+  return text + tag;
+}
+
+export function categoryOf(mediaType) {
+  return MEDIA_CATEGORY[mediaType] || '影视';
+}
+
+export function buildT4Config({ registry, baseUrl, token = '', exclude = null, liveUrl = '', channel = '', group = '' }) {
+  const sites = [];
+  const used = new Set();
+  // 按出口过滤：纯净出口永远不含圣人源；圣人出口只含圣人源
+  for (const entry of registry.list({ enabled: true, channel, group: group || undefined })) {
+    if (exclude && exclude.has(entry.id)) continue; // 体检明确失败的源不进配置
+    const caps = guessCapabilities(entry);
+    // 8 位 sha1 在几千个源时存在生日碰撞概率：撞了就逐步加长，保证不串源
+    let key = '';
+    for (let len = 8; len <= 20; len += 2) {
+      key = t4KeyOf(entry.id, len);
+      if (!used.has(key)) break;
+    }
+    used.add(key);
+    sites.push({
+      key,
+      // 名称带 [书]/[画]/[听] 后缀：只看名字归类的壳（TVBox 系）据此进阅读/漫画书架
+      name: tagNameOf(entry.name, entry.mediaType),
+      type: 4,
+      // token 放路径：壳子会在 api 后拼 ?ac=.../&wd=...，用 query 容易被二次拼接弄坏
+      api: token
+        ? `${baseUrl}/t4/${encodeURIComponent(token)}/${t4KeyOf(entry.id)}`
+        : `${baseUrl}/t4/${t4KeyOf(entry.id)}`,
+      searchable: caps.search ? 1 : 0,
+      quickSearch: 0,
+      filterable: caps.category ? 1 : 0,
+      ext: '',
+      icon: entry.icon || '',
+      // 非标准字段，便于自研壳子识别；标准壳子会忽略
+      wanyuanId: entry.id,
+      mediaType: entry.mediaType,
+      // DSPlayer 读 `类型`（T4Site.category），字面优先于名称标签
+      '类型': categoryOf(entry.mediaType)
+    });
+  }
+  // 直播挂 lives：type=0 = txt/DIYP 口径，playerType=1 = 播放器直连。
+  // 不吃 lives 的壳子会忽略这个字段，没有副作用。
+  const lives = liveUrl ? [{ name: '万源归一', type: 0, url: liveUrl, playerType: 1 }] : [];
+  return { spider: '', sites, parses: [], lives, wallpaper: '', flag: ['youku', 'qq', 'iqiyi', 'qiyi', 'letv', 'sohu', 'tudou', 'pptv', 'mgtv', 'wasu', 'bilibili'] };
+}
+
+function guessCapabilities(entry) {
+  if (entry.mediaType === 'video') return { search: true, category: true, home: true };
+  if (entry.engine === 'legado') {
+    const searchable = Boolean(entry.raw?.searchUrl);
+    // 没有 exploreUrl 也能靠「分类词 → 搜索」出内容
+    return { search: searchable, category: Boolean(entry.raw?.exploreUrl) || searchable, home: true };
+  }
+  return { search: true, category: true, home: true };
+}
+
+/** 只改「指向本机回环」的内部链接；上游自己的 localhost 地址不碰。 */
+// vod_play_url 是「第1集$http://…#第2集$http://…」一整串，回环地址不一定在开头
+const SELF_ANY = /https?:\/\/(?:127\.0\.0\.1|localhost|0\.0\.0\.0)(?::\d+)?\/(jdd\/|m\/jdd|t4\/)/gi;
+
+/** 自家桥接播放端点（/jdd/play、/m/jdd/media）：302 直达媒体，壳子不该再嗅探。 */
+export function isSelfBridgePlay(raw) {
+  try {
+    const u = new URL(String(raw || ''));
+    return /^\/(jdd\/(play|media)|m\/jdd\/media)$/.test(u.pathname);
+  } catch {
+    return false;
+  }
+}
+
+export function retargetSelfLinks(value, baseUrl) {
+  if (!baseUrl) return value;
+  if (typeof value === 'string') return value.replace(SELF_ANY, `${baseUrl}/$1`);
+  if (Array.isArray(value)) return value.map((v) => retargetSelfLinks(v, baseUrl));
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) out[k] = retargetSelfLinks(v, baseUrl);
+    return out;
+  }
+  return value;
+}
+
+/**
+ * T4 入口：算完再把「回环地址」的播放/封面链接换成请求用的对外地址。
+ * 否则壳子从局域网地址进来自家源，详情里却是 127.0.0.1:7788，手机上点开就是黑屏。
+ */
+export async function handleT4(ctx, key, query, baseUrl = '') {
+  const out = await handleT4Inner(ctx, key, query, baseUrl);
+  return retargetSelfLinks(out, baseUrl);
+}
+
+async function handleT4Inner(ctx, key, query, baseUrl = '') {
+  const { registry, gateway } = ctx;
+  const entry = findEntryByKey(registry, key);
+  if (!entry) throw new AppError(ErrorCode.SOURCE_NOT_FOUND, `T4 源不存在：${key}`, 404);
+  // 圣人源即便被猜到 key，出口没开也不给数据：闸门必须落在数据出口上，不能只藏配置
+  if (entry.channel === 'adult' && ctx.channels && !ctx.channels.isOpen('adult')) {
+    throw new AppError(ErrorCode.FORBIDDEN, `圣人出口未启用：${ctx.channels.state.adult.reason || ''}`, 403);
+  }
+
+  const sourceId = entry.id;
+  const params = query;
+
+  // 分发优先级对齐 drpyS api.js：play > wd > ids > 分类 ac > home
+  if (params.play !== undefined) return playResponse(ctx, sourceId, params, entry, baseUrl);
+  if (params.wd !== undefined) {
+    const page = Number(params.pg) || 1;
+    const data = await gateway.search({
+      keyword: params.wd,
+      page,
+      sources: [sourceId],
+      mediaType: entry.mediaType,
+      concurrency: 1
+    });
+    return pageResponse({ items: data.items, page, pageCount: page, total: data.total });
+  }
+  // 分类与详情的参数形态是冲突的：TVBox / Koreplay 的分类是 `?ac=detail&t=<type_id>&pg=1`，
+  // 详情才是 `?ac=detail&ids=`。所以必须「先看 ids 有没有值，再看 t」，不能一见到 ac=detail 就要 ids
+  // —— 否则壳子每次点分类都会拿到 400「缺少 ids 参数」。
+  const idsText = String(params.ids ?? params.id ?? '').trim();
+  if (idsText) {
+    const ids = idsText
+      .split(',')
+      .map((x) => x.trim())
+      .filter(Boolean)
+      .slice(0, 20);
+    const list = [];
+    for (const id of ids) {
+      try {
+        const detail = await gateway.detail(sourceId, { id });
+        list.push(await detailVod(ctx, detail, entry, baseUrl, key));
+      } catch (err) {
+        if (ids.length === 1) throw err;
+      }
+    }
+    return { list };
+  }
+
+  const classId = params.t ?? params.type;
+  if (classId !== undefined && classId !== null && String(classId) !== '') {
+    const page = Number(params.pg) || 1;
+    const extend = decodeExt(params.ext);
+    const data = await gateway.category(sourceId, { classId: String(classId), page, extend });
+    return pageResponse(data);
+  }
+
+  // CMS 口径里 ac=detail 不带 ids 就是「取最新一页」（TVBox 系首页会这么打），
+  // 只有带 ids 才是详情；这里退回首页列表，别丢 400 让壳子判断成源坏了。
+  if (params.ac === 'detail' && params.ids) throw new AppError(ErrorCode.BAD_REQUEST, '详情参数异常', 400);
+  if (params.ac === 'list' || params.ac === 'videolist' || params.ac === 'category') {
+    const page = Number(params.pg) || 1;
+    const home = await gateway.home(sourceId);
+    const base = {
+      type: typeNameOf(entry),
+      class: classesOf(home),
+      filters: filtersOf(home)
+    };
+    // 首页/推荐页没有「第二页」：以前不管 pg 是几都把首页那批再回一遍，
+    // 壳子自动加载下一页时拿到同一批内容，表现就是列表卡住不动、一直重复。
+    if (page > 1) {
+      return { ...pageResponse({ items: [], page, pageCount: 1 }), ...base };
+    }
+    return { ...pageResponse({ items: home.items || [], page, pageCount: 1 }), ...base };
+  }
+
+  const home = await gateway.home(sourceId);
+  return {
+    type: typeNameOf(entry), // drpyS 的 home 带 type，壳子按它做书架归类
+    class: classesOf(home),
+    filters: filtersOf(home),
+    list: (home.items || []).map((m) => vodOf(m, entry, baseUrl))
+  };
+}
+
+/**
+ * drpy / TVBox 的 vod_play_url 是「名称$地址」口径，壳子回传 play 参数时可能整串带回来。
+ * 不剥的话，地址会被当相对路径拼到源首页上，拼出一条
+ * `https://site/第1集$http://real.mp3` 的畸形地址——壳子必然播不出来。
+ */
+function splitPlayTarget(raw) {
+  const s = String(raw ?? '');
+  const i = s.indexOf('$');
+  if (i < 0) return s;
+  const tail = s.slice(i + 1);
+  return /^https?:\/\//i.test(tail) ? tail : s;
+}
+
+/**
+ * 旧版详情会把播放页地址提前包装成本服务的 play 端点（`/t4/<key>?play=<真实地址>`）。
+ * 壳子再把它当 play 参数回传时，我们就收到一个指向自己的地址——照原样播就是死循环。
+ * 这里把内层的真实地址和线路名解出来，无论壳子传的是哪一种形态都能走通。
+ */
+function unwrapSelfPlay(raw, baseUrl) {
+  const s = String(raw ?? '');
+  if (!/\/t4\//.test(s) || !/[?&]play=/.test(s)) return { target: s, flag: '' };
+  try {
+    const u = new URL(s, baseUrl || 'http://localhost');
+    const inner = u.searchParams.get('play');
+    if (!inner || inner === s) return { target: s, flag: '' };
+    return { target: inner, flag: u.searchParams.get('flag') || '' };
+  } catch {
+    return { target: s, flag: '' };
+  }
+}
+
+export async function playResponse(ctx, sourceId, params, entry, baseUrl = '') {
+  const { gateway, config } = ctx;
+  const unwrapped = unwrapSelfPlay(params.play, baseUrl);
+  const target = splitPlayTarget(unwrapped.target);
+  const flag = params.flag || unwrapped.flag || '';
+
+  if (entry.mediaType === 'novel' || entry.mediaType === 'comic' || entry.mediaType === 'rss' || entry.mediaType === 'audio') {
+    // mode=txt：不内联正文，给一个 /novel 纯文本地址。有些壳不认 novel://，
+    // 这种形态它当普通文本地址去 GET 就行（参考 legado-node 的 /novel?f=）。
+    const wantsText = /^(txt|text|plain|webview)$/.test(String(params.mode || '').toLowerCase());
+    if (wantsText) {
+      const key = t4KeyOf(sourceId);
+      const prefix = config.token ? `/novel/${encodeURIComponent(config.token)}/${key}` : `/novel/${key}`;
+      const qs = new URLSearchParams({ f: String(target), flag: String(flag) });
+      return { parse: 0, url: `${baseUrl}${prefix}?${qs.toString()}`, header: {}, flag };
+    }
+
+    const content = await gateway.content(sourceId, { id: target, chapterUrl: target });
+    const headers = content.headers || {};
+    if (content.type === 'image') {
+      const direct = content.imageMode === 'direct';
+      const images = (content.images || []).filter(Boolean).map((u) => absUrl(baseUrl, u));
+      const urls = direct ? images.map((u) => withPicHeader(u, headers)) : images;
+      // 直链时只把取图真正要用的两个头交给壳子，Cookie 之类不外发
+      const picHeaders = direct ? pickPicHeaders(headers) : headers;
+      return { parse: 0, url: `pics://${urls.join('&&')}`, header: picHeaders, flag };
+    }
+    if (content.type === 'audio') {
+      // 听书：`music://` 是壳子的「这条产物是音频」显式声明（剥离前缀后仍是 direct）。
+      // 有了它，地址是不是 .mp3 结尾都无所谓（php 中转、B 站 DASH 音轨都没有后缀），
+      // 壳子会直接交给音乐播放器整季懒解析，不会掉进视频内核播成黑屏。
+      const u = absUrl(baseUrl, content.proxyUrl || content.url || '');
+      return { parse: 0, url: u.startsWith('music://') ? u : `music://${u}`, header: headers, flag };
+    }
+    if (content.type === 'video') {
+      // 短剧/影视订阅源：直出 m3u8/mp4，壳子自己播
+      return { parse: 0, url: absUrl(baseUrl, content.url || ''), header: headers, flag };
+    }
+    return {
+      parse: 0,
+      url: `novel://${JSON.stringify({ title: content.title || flag || '', content: content.text || '' })}`,
+      header: headers,
+      flag
+    };
+  }
+
+  const play = await gateway.play(sourceId, { id: target, flag });
+  let playUrl = play.url || '';
+  let playParse = Number(play.parse) || 0;
+  const headers = { ...(play.headers || {}) };
+
+  // 出口层兜底：适配器没解析、地址又不像媒体流（无 .m3u8/.mp4 后缀）的，在这里再试一次
+  // 抠播放页里的直链。抠到就直接播（少一跳），抠不到才交给壳子的解析器。
+  // 注意只碰视频：小说给的是 novel://、漫画给 pics://、听书给 music://，都不该被改写。
+  if (
+    entry.mediaType === 'video' &&
+    playParse === 0 &&
+    /^https?:\/\//i.test(playUrl) &&
+    !/\.(m3u8|mp4|flv|mkv|ts|m4v)(\?|$)/i.test(playUrl)
+  ) {
+    const direct = await resolvePlayPage(playUrl, { timeout: 6000 });
+    if (direct && direct !== playUrl) {
+      headers.Referer = headers.Referer || headers.referer || playUrl;
+      playUrl = direct;
+    } else {
+      playParse = 1;
+    }
+  }
+
+  const body = {
+    parse: playParse,
+    url: playUrl,
+    header: headers
+  };
+  // 自家 /jdd/play 是 302 到 CDN 的端点：302 播放器自己会跟，不能标成「需要嗅探」，
+  // 否则壳子拿这个地址去嗅探，探到的是 302 响应，最后就是黑屏。
+  if (isSelfBridgePlay(playUrl)) {
+    body.parse = 0;
+    body.header = {};
+  }
+  if (play.jx) body.jx = play.jx;
+  if (play.danmaku) body.danmaku = play.danmaku;
+  return body;
+}
+
+/**
+ * 直链取图：给地址挂 `@Referer=…` 尾缀（壳子按第一个 `@` 拆，尾缀里的 `=` 是键值分隔）。
+ * 地址里已经有 `@` 就不挂，免得壳子从错误的位置切开。
+ */
+export function withPicHeader(url, headers = {}) {
+  const referer = headers.Referer || headers.referer || '';
+  const u = String(url || '');
+  if (!referer || u.includes('@')) return u;
+  return `${u}@Referer=${referer}`;
+}
+
+/** 直链模式只带 Referer / UA：Cookie 之类的会话凭据留在网关，不外发给壳子。 */
+export function pickPicHeaders(headers = {}) {
+  const out = {};
+  const ua = headers['User-Agent'] || headers['user-agent'];
+  const ref = headers.Referer || headers.referer;
+  if (ref) out.Referer = ref;
+  if (ua) out['User-Agent'] = ua;
+  return out;
+}
+
+/** 把相对地址补成绝对地址：壳子拿到 `/proxy?...` 往往不去拼 host，图片就裂了。 */
+function absUrl(baseUrl, u) {
+  const s = String(u || '');
+  if (!s || /^[a-z][a-z0-9+.-]*:\/\//i.test(s)) return s;
+  if (!baseUrl) return s;
+  return `${baseUrl}${s.startsWith('/') ? '' : '/'}${s}`;
+}
+
+/** 统一 Media / Detail → T4 vod_* */
+export function vodOf(media, entry, baseUrl = '') {
+  const detail = media;
+  const inline = buildPlayStrings(detail, entry);
+  return {
+    vod_id: String(detail.id || ''),
+    vod_name: detail.title || '',
+    vod_pic: absUrl(baseUrl, detail.coverProxy || detail.cover || ''),
+    vod_remarks: detail.remarks || detail.lastChapter || countRemark(detail, entry),
+    vod_content: detail.intro || '',
+    vod_year: detail.year || '',
+    vod_area: detail.area || '',
+    vod_lang: '',
+    vod_actor: '',
+    vod_director: '',
+    vod_class: detail.kind || '',
+    vod_score: detail.score || '',
+    vod_play_from: inline.from,
+    vod_play_url: inline.url,
+    vod_tag: ''
+  };
+}
+
+/**
+ * 详情页专用：修苹果 CMS 上游两种常见的脏数据。
+ *
+ *  1. `vod_play_from` 报了 2 条线路，`vod_play_url` 却只给 1 组，拆出来一条空线路，
+ *     壳子里会出现一个点进去什么都沒有线路名。这里只保留真有集数的线路。
+ *  2. 同一线路里 m3u8 直链和站点自己的播放页混着放。直链给壳子直接播最省事，
+ *     但播放页当直链播就是黑屏——这类集改写成走本服务的 play 接口，壳子拿到 parse=1
+ *     才会去调解析器。直链线路一个字节都不动，保持少一跳。
+ */
+export async function detailVod(ctx, detail, entry, baseUrl, key, { sniff = sniffPlayable } = {}) {
+  const vod = vodOf(detail, entry, baseUrl);
+  const lines = (detail.lines || []).filter((l) => (l.episodes || []).length);
+  if (!lines.length) return vod;
+
+  const render = (perLine) => lines.map((l) => l.episodes.map(perLine ?? ((e) => `${sanitizeName(e.name)}$${e.url}`)).join('#')).join('$$$');
+
+  // 先去空线路
+  vod.vod_play_from = lines.map((l) => l.name).join('$$$');
+  vod.vod_play_url = render();
+
+  if (entry.mediaType !== 'video') return vod;
+
+  // 猫源（CatVod/T3）：播放地址是网盘分享的 base64 token，不是能直接播的媒体地址。
+  // 壳子拿到 token 当直链播只会黑屏，所以详情必须把这串地址包成走本服务 play 端点，
+  // 由 /play 去换出真正的直链（或带 parse 的播放页）。
+  if (entry.engine === 'catvod') {
+    const token = ctx.config?.token || '';
+    const prefix = token
+      ? `${baseUrl}/t4/${encodeURIComponent(token)}/${key}`
+      : `${baseUrl}/t4/${key}`;
+    vod.vod_play_url = lines
+      .map((l) =>
+        l.episodes
+          .map((e) => {
+            const qs = new URLSearchParams({ play: String(e.url || ''), flag: l.name });
+            return `${sanitizeName(e.name)}$${prefix}?${qs.toString()}`;
+          })
+          .join('#')
+      )
+      .join('$$$');
+    return vod;
+  }
+
+  // 默认不把播放页包装成本服务的 play 端点。真机日志（DSPlayer v1.3.4）里，这种
+  // `/t4/<key>?play=…` 的地址被壳子直接当直链塞给 exo，报 `t20 Source error`；
+  // 正确口径是详情给上游原始播放页地址，壳子播放时再带 `?play=<该地址>&flag=<线路>`
+  // 回传，由 playResponse 决定 parse。想退回旧行为可设 WANYUAN_T4_PLAY_VIA_API=1。
+  if (String(process.env.WANYUAN_T4_PLAY_VIA_API || '0') !== '1') return vod;
+
+  // 每条线路嗅探第一集就够（结果有 5 分钟缓存），判错也只错一条线路
+  const kinds = await Promise.all(
+    lines.map((l) => (l.episodes[0]?.url ? sniff(l.episodes[0].url) : Promise.resolve('unknown')))
+  );
+  if (!kinds.includes('page')) return vod;
+
+  const token = ctx.config?.token || '';
+  const prefix = token
+    ? `${baseUrl}/t4/${encodeURIComponent(token)}/${key}`
+    : `${baseUrl}/t4/${key}`;
+
+  vod.vod_play_url = lines
+    .map((l, i) =>
+      l.episodes
+        .map((e) => {
+          const raw = String(e.url || '');
+          const via =
+            kinds[i] === 'page' && /^https?:\/\//i.test(raw)
+              ? `${prefix}?play=${encodeURIComponent(raw)}&flag=${encodeURIComponent(l.name)}`
+              : raw;
+          return `${sanitizeName(e.name)}$${via}`;
+        })
+        .join('#')
+    )
+    .join('$$$');
+  return vod;
+}
+
+/**
+ * 站点不给「最新章节」时，至少告诉用户这本有多少章——列表上光秃秃一行字
+ * 和「共 278 章」在壳子里是两种观感。
+ */
+function countRemark(detail, entry) {
+  const n = detail.lines?.[0]?.episodes?.length || detail.chapters?.length || 0;
+  if (!n) return '';
+  const unit = entry?.mediaType === 'comic' ? '话' : entry?.mediaType === 'rss' ? '条' : '章';
+  return `共 ${n} ${unit}`;
+}
+
+function buildPlayStrings(detail, entry) {
+  if (detail.lines?.length) {
+    return {
+      from: detail.lines.map((l) => l.name).join('$$$'),
+      url: detail.lines
+        .map((l) => l.episodes.map((e) => `${sanitizeName(e.name)}$${e.url}`).join('#'))
+        .join('$$$')
+    };
+  }
+  if (detail.chapters?.length) {
+    return {
+      from: '正文',
+      url: detail.chapters.map((c) => `${sanitizeName(c.title)}$${c.url || c.id}`).join('#')
+    };
+  }
+  return { from: '', url: '' };
+}
+
+function sanitizeName(name) {
+  return String(name || '').replace(/[#$]/g, ' ').trim();
+}
+
+const TYPE_NAMES = { novel: '小说', comic: '漫画', audio: '听书', rss: '资讯', video: '影视' };
+
+export function typeNameOf(entry = {}) {
+  return TYPE_NAMES[entry.mediaType] || '影视';
+}
+
+export function pageResponse({ items = [], page = 1, pageCount = 1, limit, total }) {
+  const p = Number(page) || 1;
+  const rows = Array.isArray(items) ? items : [];
+  // 空页要把页码退回去：搜索类源没有真分页，壳子按 pagecount 翻到第 2 页却拿到空，
+  // 会一直往下翻（表现为"列表空了但还能点下一页"）。pagecount = 上一页即可停住。
+  const pc = rows.length === 0 && p > 1 ? Math.max(1, p - 1) : Number(pageCount) || p;
+  return {
+    list: rows.map((m) => vodOf(m)),
+    page: p,
+    pagecount: pc,
+    limit: Number(limit) || rows.length,
+    total: Number(total) || 0
+  };
+}
+
+export function classesOf(home) {
+  return (home.classes || []).map((c) => ({ type_id: String(c.id), type_name: String(c.name) }));
+}
+
+/** 统一 filters（扁平）→ T4 filters（按分类分组）。 */
+export function filtersOf(home) {
+  const list = home.filters || [];
+  if (!list.length) return {};
+  const out = {};
+  const classIds = (home.classes || []).map((c) => String(c.id));
+  const ids = classIds.length ? classIds : [''];
+  for (const id of ids) {
+    out[id] = list.map((f) => ({
+      key: String(f.id || f.name),
+      name: String(f.name || f.id),
+      value: (f.values || []).map((v) => ({ v: String(v.id ?? v.name), n: String(v.name ?? v.id) }))
+    }));
+  }
+  return out;
+}
+
+export function decodeExt(ext) {
+  if (!ext) return undefined;
+  try {
+    const json = Buffer.from(String(ext), 'base64').toString('utf8');
+    return JSON.parse(json);
+  } catch {
+    return undefined;
+  }
+}
+
+export function findEntryByKey(registry, key) {
+  const raw = String(key || '').trim();
+  const target = raw.toLowerCase();
+  const isShortKey = /^[0-9a-f]{8,20}$/.test(target);
+  for (const entry of registry.list({ enabled: true })) {
+    if (entry.id === raw || entry.id === target) return entry;
+    if (isShortKey && t4KeyOf(entry.id, target.length) === target) return entry;
+  }
+  // 按源名找：drpy-node 的路径习惯就是 /api/<源名>，照抄地址的人不该 404
+  for (const entry of registry.list({ enabled: true })) {
+    const name = String(entry.name || '').trim();
+    if (name && (name === raw || tagNameOf(name, entry.mediaType) === raw)) return entry;
+  }
+  return null;
+}

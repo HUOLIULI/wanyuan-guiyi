@@ -1,0 +1,269 @@
+/**
+ * AI 修源：
+ *   诊断（探活深检，定位坏在哪一步）
+ *   → 重建/补丁（结构启发式为主，可选叠加 LLM）
+ *   → 回归验证（新规则必须真跑通，否则不写回）
+ *   → 落盘入库（registry + gateway 失效重建）
+ *   → 沉淀技能（SkillBook 记录本次补丁，供同站/同类站点复用）
+ */
+import { hostLabel } from '../core/http.js';
+import { AppError, ErrorCode } from '../core/errors.js';
+import { probeEntry } from '../repo/probe.js';
+import { generateSource, verifySource } from './generator.js';
+import { chatJson, aiSettings, AI_SYSTEM_PROMPT } from './provider.js';
+import { triageFailure, Cause } from './triage.js';
+
+const RULE_KEYS = ['ruleSearch', 'ruleBookInfo', 'ruleToc', 'ruleContent'];
+
+/** 深检一个源，并推断坏在哪个能力上。 */
+export async function diagnoseSource(entry, { config = {}, keyword = '测试', logger = null, deep = true } = {}) {
+  const probe = await probeEntry(entry, { config, keyword, deep, logger });
+  const failing = [];
+  if (probe.status !== 'alive' && probe.status !== 'slow') {
+    failing.push(probe.stage === 'init' ? 'init' : 'search');
+  } else if (probe.detail) {
+    const caps = probe.caps || {};
+    if (caps.detail && !(probe.detail.chapters > 0 || probe.detail.lines > 0)) failing.push('detail');
+    if (caps.content && probe.detail.chapters > 0 && !probe.detail.contentLength) failing.push('content');
+    if (caps.play && probe.detail.lines > 0 && !probe.detail.playUrl) failing.push('play');
+  }
+  return { ...probe, failing };
+}
+
+/**
+ * 修一个源。
+ * @param {object} opts {entry, registry, gateway, skills, config, keyword, dryRun, logger, client}
+ */
+export async function fixSource({
+  entry,
+  registry = null,
+  gateway = null,
+  skills = null,
+  config = {},
+  keyword = '测试',
+  dryRun = false,
+  logger = null,
+  client = null
+} = {}) {
+  if (!entry) throw new AppError(ErrorCode.BAD_REQUEST, '缺少源', 400);
+  const engine = String(entry.engine || '');
+  if (!engine.startsWith('legado')) {
+    throw new AppError(ErrorCode.UNSUPPORTED, `当前只支持修复 Legado 书源/订阅源，收到 ${engine || '未知引擎'}`, 400);
+  }
+
+  const raw = entry.raw || {};
+  const before = await diagnoseSource(entry, { config, keyword, logger });
+  if (!before.failing.length) {
+    return { ok: true, changed: false, reason: '源当前可用，无需修复', before, patch: null };
+  }
+
+  // 先分清「站点坏了」还是「我们的规则坏了」：站点坏就只报告，不做重建
+  const triage = await triageFailure({
+    entry,
+    probe: before,
+    failing: before.failing,
+    keyword,
+    config,
+    client,
+    logger
+  });
+  if (triage.cause === Cause.SITE) {
+    logger?.warn?.('站点侧故障，跳过重建', { id: entry.id, note: triage.note });
+    return {
+      ok: false,
+      changed: false,
+      cause: Cause.SITE,
+      reason: triage.note,
+      before,
+      triage,
+      patch: null
+    };
+  }
+
+  const siteUrl = raw.bookSourceUrl || raw.rssSourceUrl || entry.url || entry.file || '';
+  if (!siteUrl) throw new AppError(ErrorCode.BAD_REQUEST, '源缺少站点地址，无法重建', 400);
+
+  let rebuilt;
+  try {
+    rebuilt = await generateSource({
+      url: siteUrl,
+      searchUrl: usableSearchUrl(raw.searchUrl) ? raw.searchUrl : '',
+      name: raw.bookSourceName || entry.name || '',
+      mediaType: entry.mediaType || 'novel',
+      keyword,
+      verify: false,
+      client,
+      logger,
+      skills
+    });
+  } catch (err) {
+    return {
+      ok: false,
+      changed: false,
+      reason: `重建规则失败：${err.message}`,
+      before,
+      triage,
+      error: err.message
+    };
+  }
+
+  let merged = mergeRules(raw, rebuilt.source);
+  let verify = await verifySource(merged, { keyword });
+
+  // 启发式仍不过，交给 LLM 兜底改一版（配了 key 才生效）
+  let usedAI = false;
+  if (!verify.ok && aiSettings(config).enabled) {
+    const patched = await aiPatch(merged, { before, rebuilt: rebuilt.source, config, keyword });
+    if (patched) {
+      const candidate = mergeRules(merged, patched);
+      const second = await verifySource(candidate, { keyword });
+      if (second.ok) {
+        merged = candidate;
+        verify = second;
+        usedAI = true;
+      }
+    }
+  }
+
+  if (!verify.ok) {
+    if (skills) {
+      await skills.learn({
+        kind: 'source',
+        host: hostLabel(siteUrl),
+        patch: pickRules(rebuilt.source),
+        ok: false,
+        note: `重建未通过：${verify.reason || '验证失败'}`,
+        sourceId: entry.id || ''
+      });
+    }
+    return {
+      ok: false,
+      changed: false,
+      cause: Cause.SOURCE,
+      reason: `站点正常，但重建后仍未通过验证：${verify.reason || '验证失败'}`,
+      before,
+      triage,
+      verify,
+      patch: null
+    };
+  }
+
+  const patch = diffRules(raw, merged);
+  if (!dryRun && registry) {
+    await registry.register({
+      ...entry,
+      name: merged.bookSourceName || entry.name,
+      raw: merged,
+      origin: entry.origin || 'ai-fix'
+    });
+    gateway?.invalidate?.(entry.id);
+  }
+
+  if (skills) {
+    await skills.learn({
+      kind: 'source',
+      host: hostLabel(siteUrl),
+      patch: pickRules(merged),
+      ok: true,
+      note: usedAI ? 'AI 补丁后通过验证' : '结构重建通过验证',
+      sourceId: entry.id || ''
+    });
+  }
+
+  return {
+    ok: true,
+    changed: Object.keys(patch).length > 0,
+    dryRun,
+    usedAI,
+    reason: usedAI ? 'AI 补丁修复成功' : '规则重建修复成功',
+    cause: Cause.SOURCE,
+    triage,
+    before,
+    after: verify,
+    patch,
+    source: merged
+  };
+}
+
+/**
+ * 合并规则块：新块整段替换旧块。
+ * 逐字段合并会把源里失效的 <js> 规则留在空字段上，验证时照样超时——重建就该整块换掉。
+ */
+export function mergeRules(base, patch) {
+  const out = { ...base };
+  const source = patch || {};
+  for (const key of RULE_KEYS) {
+    const next = pruneEmpty(source[key]);
+    if (next && Object.keys(next).length) out[key] = next;
+  }
+  if (source.searchUrl && !usableSearchUrl(base.searchUrl)) out.searchUrl = source.searchUrl;
+  if (!out.bookSourceName && source.bookSourceName) out.bookSourceName = source.bookSourceName;
+  return out;
+}
+
+/** 只保留变化的顶层键，便于前端展示“本次改了什么”。 */
+export function diffRules(before, after) {
+  const patch = {};
+  for (const key of ['searchUrl', ...RULE_KEYS]) {
+    const a = JSON.stringify(before?.[key] ?? null);
+    const b = JSON.stringify(after?.[key] ?? null);
+    if (a !== b) patch[key] = after[key];
+  }
+  return patch;
+}
+
+function pickRules(source) {
+  const out = {};
+  for (const key of RULE_KEYS) {
+    const value = pruneEmpty(source?.[key]);
+    if (value && Object.keys(value).length) out[key] = value;
+  }
+  if (source?.searchUrl) out.searchUrl = source.searchUrl;
+  return out;
+}
+
+function pruneEmpty(obj) {
+  if (!obj || typeof obj !== 'object') return null;
+  const out = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v === null || v === undefined) continue;
+    if (typeof v === 'string' && !v.trim()) continue;
+    out[k] = v;
+  }
+  return out;
+}
+
+function usableSearchUrl(url) {
+  return Boolean(url && /\{\{\s*key\s*\}\}|\{key\}/.test(String(url)));
+}
+
+
+
+/** LLM 兜底：给它失败点 + 现规则 + 一版参考规则，只让它输出改写后的规则块。 */
+async function aiPatch(rules, { before, rebuilt, config }) {
+  const payload = {
+    failing: before.failing,
+    stage: before.stage,
+    error: before.error || '',
+    current: pickRules(rules),
+    reference: pickRules(rebuilt),
+    sampleHtml: String(before.htmlSample || '').slice(0, 1500)
+  };
+  const res = await chatJson(
+    [
+      { role: 'system', content: AI_SYSTEM_PROMPT },
+      {
+        role: 'user',
+        content: `这个 Legado 书源跑不通，请修正规则。输入 JSON：\n${JSON.stringify(payload)}\n只输出 {"ruleSearch":{}, "ruleBookInfo":{}, "ruleToc":{}, "ruleContent":{}, "searchUrl":""} 这样的 JSON。`
+      }
+    ],
+    { config }
+  );
+  if (!res || typeof res !== 'object') return null;
+  const picked = {};
+  for (const key of RULE_KEYS) {
+    if (res[key] && typeof res[key] === 'object') picked[key] = res[key];
+  }
+  if (typeof res.searchUrl === 'string' && res.searchUrl.trim()) picked.searchUrl = res.searchUrl.trim();
+  return Object.keys(picked).length ? picked : null;
+}

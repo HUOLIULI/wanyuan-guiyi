@@ -1,0 +1,55 @@
+{
+  "id": "music",
+  "name": "LX 音乐（网页版 + 同步）",
+  "desc": "原 lx-music-sync-server：LX Music 的同步后端（歌单/收藏/自定义源），自带网页版可搜索、播放、管理歌单。原包启动，只监听回环，出口 /m/music/。",
+  "dir": "../../../vendor/projects/lx-music-sync-server",
+  "entry": "index.js",
+  "healthPath": "/",
+  "startMs": 60000,
+  "order": 50,
+  "version": "1.0.0",
+  "tags": [
+    "音乐",
+    "同步"
+  ],
+  "env": {
+    "BIND_IP": "127.0.0.1",
+    "LX_USER_wanyuan": "wanyuan",
+    "SUBSONIC_PUBLIC_LEADERBOARDS": "true",
+    "SUBSONIC_LEADERBOARD_SOURCE": "tx"
+  },
+  "infoRoot": false,
+  "bridgeRewrite": true,
+  "outlets": [
+    {
+      "label": "LX 网页版",
+      "path": "/m/music/",
+      "desc": "浏览器打开：搜索、播放、歌单与文件管理（账号 wanyuan / wanyuan）"
+    },
+    {
+      "label": "LX 同步地址",
+      "path": "/m/music",
+      "desc": "LX Music 客户端填这里（账号 wanyuan / wanyuan）"
+    }
+  ],
+  "apiIndex": [
+    {
+      "path": "/api/user/login",
+      "desc": "用户登录换 token（POST {username,password}，账号 wanyuan / wanyuan）"
+    },
+    {
+      "path": "/api/status",
+      "desc": "同步服务状态（GET，请求头 x-frontend-auth: 123456）"
+    },
+    {
+      "path": "/rest/ping.view?u=wanyuan&p=wanyuan&v=1.16.1&c=wanyuan&f=json",
+      "desc": "Subsonic 探活；同前缀 /rest/search3.view、/rest/stream.view 供网页播放器使用"
+    },
+    {
+      "path": "/",
+      "desc": "LX Music 同步根路径，客户端填 http://<主机>:7788/m/music/（账号 wanyuan / wanyuan）"
+    }
+  ],
+  "web": false,
+  "webEntry": "/m/music/"
+}

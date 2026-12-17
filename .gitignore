@@ -1,0 +1,53 @@
+# 运行数据、构建产物、缓存都不进 Git。
+# 源码、测试、脚本、文档和示例配置应当可重建；用户导入的源与凭证只留在本机。
+
+node_modules/
+vendor/
+dist/
+.verify/
+.runtime/
+.backups/
+.backup-*/
+data/
+
+# 日志与临时文件
+*.log
+.run.log
+.shell.html
+*.tmp
+*.tmp.*
+.DS_Store
+
+# 运行态配置：每条源都可能带用户的站点、cookie 或播放地址
+config/sources.runtime.json
+config/sources.runtime.json.*
+config/health.json
+config/health.json.*
+config/credentials.json
+config/credentials.json.*
+config/repo.json
+config/repo.json.*
+config/iptv.json
+config/iptv.json.*
+config/subscriptions.json
+config/subscriptions.json.*
+config/endpoints.json
+config/endpoints.json.*
+config/vars.json
+config/vars.json.*
+config/catvod/
+config/catvod-sites.json
+config/backups/
+
+# 本地环境
+.env
+.env.local
+
+# Python / 解析缓存
+.cache/
+__pycache__/
+*.pyc
+config/.credentials.key
+config/automation.json
+config/catvod*.json
+config/*.bak

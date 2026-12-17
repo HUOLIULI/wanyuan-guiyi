@@ -1,0 +1,10 @@
+{
+  "id": "demo-app",
+  "name": "演示应用",
+  "entry": "server.cjs",
+  "healthPath": "/",
+  "startMs": 8000,
+  "env": {
+    "DEMO": "1"
+  }
+}

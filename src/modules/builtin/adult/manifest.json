@@ -1,0 +1,80 @@
+{
+  "id": "adult",
+  "name": "圣人源（HentaiPark）",
+  "parent": "suite",
+  "kind": "service",
+  "group": "adult",
+  "order": 60,
+  "version": "1.0.0",
+  "channel": "adult",
+  "desc": "原 hentai-node 项目 + 「影视/H版」源包。它同时是圣人出口的闸门：这个模块没启用，圣人出口整体 403。",
+  "tags": [
+    "圣人",
+    "频道闸门"
+  ],
+  "autoEnable": false,
+  "service": {
+    "cwd": "../../../../vendor/projects/hentai-node",
+    "entry": "index.js",
+    "args": [
+      "--port",
+      "{port}"
+    ],
+    "port": 0,
+    "healthPath": "/sub",
+    "startMs": 35000,
+    "sources": [
+      {
+        "name": "HentaiPark 圣人源库",
+        "engine": "tvbox-json",
+        "api": "http://127.0.0.1:{port}/api.php/provide/vod",
+        "mediaType": "video",
+        "channel": "adult",
+        "group": "圣人"
+      }
+    ],
+    "env": {
+      "HOST": "127.0.0.1"
+    }
+  },
+  "packs": [
+    {
+      "id": "hban",
+      "label": "影视 · H版",
+      "path": "../../../../vendor/collections/影视/H版",
+      "kind": "sources",
+      "channel": "adult",
+      "mediaType": "video",
+      "auto": false
+    }
+  ],
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/sites",
+      "action": "sites",
+      "desc": "圣人源库站点清单（走托管服务）"
+    }
+  ],
+  "actions": [
+    "status",
+    "logs",
+    "sites",
+    "import-pack"
+  ],
+  "infoRoot": true,
+  "bridgeRewrite": true,
+  "apiIndex": [
+    {
+      "path": "/",
+      "desc": "圣人源站接口根路径（仅圣人出口开放时可达）"
+    }
+  ],
+  "outlets": [
+    {
+      "label": "圣人 T4",
+      "path": "/t4-adult.json",
+      "desc": "圣人壳子配置地址，只在圣人模块运行时可用"
+    }
+  ]
+}

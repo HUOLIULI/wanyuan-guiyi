@@ -1,0 +1,32 @@
+{
+  "server": {
+    "port": 7788,
+    "host": "0.0.0.0",
+    "token": "",
+    "publicBase": "",
+    "timeout": 15000,
+    "searchConcurrency": 6,
+    "sourceConcurrency": 2,
+    "proxyMedia": true,
+    "persist": true
+  },
+  "sources": [],
+  "iptv": {
+    "enabled": true
+  },
+  "repo": {
+    "enabled": true,
+    "concurrency": 4,
+    "probeTimeout": 8000,
+    "autoSyncMinutes": 0,
+    "autoRepair": true
+  },
+  "ai": {
+    "enabled": true,
+    "baseUrl": "https://api.openai.com/v1",
+    "apiKey": "",
+    "model": "gpt-4o-mini",
+    "timeout": 60000,
+    "temperature": 0.2
+  }
+}

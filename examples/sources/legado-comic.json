@@ -1,0 +1,24 @@
+{
+  "bookSourceName": "示例·漫画源",
+  "bookSourceGroup": "示例",
+  "bookSourceType": 2,
+  "bookSourceUrl": "__BASE__",
+  "bookSourceComment": "bookSourceType=2：正文输出图片数组，壳子用 pics:// 直接看图",
+  "searchUrl": "__BASE__/book/search?q={{key}}",
+  "ruleSearch": {
+    "bookList": "@css:table.grid tr:nth-child(n+2)",
+    "name": "class.odd.0@tag.a@text",
+    "bookUrl": "class.odd.0@tag.a@href"
+  },
+  "ruleBookInfo": {
+    "name": "@css:meta[property=\"og:novel:book_name\"]@content"
+  },
+  "ruleToc": {
+    "chapterList": "@css:#list ul li",
+    "chapterName": "tag.a@text",
+    "chapterUrl": "tag.a@href"
+  },
+  "ruleContent": {
+    "content": "@css:.chapter img"
+  }
+}

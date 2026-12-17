@@ -1,0 +1,32 @@
+{
+  "bookSourceName": "示例·CSS 书源",
+  "bookSourceGroup": "示例",
+  "bookSourceType": 0,
+  "bookSourceUrl": "__BASE__",
+  "bookSourceComment": "指向 examples/mock-site.mjs 的演示书源：搜索 → 详情 → 目录 → 正文",
+  "enabled": true,
+  "searchUrl": "__BASE__/book/search?q={{key}}&page={{page}}",
+  "ruleSearch": {
+    "bookList": "@css:table.grid tr:nth-child(n+2)",
+    "name": "class.odd.0@tag.a@text",
+    "author": "class.odd.1@text",
+    "kind": "class.even.0@text",
+    "bookUrl": "class.odd.0@tag.a@href",
+    "lastChapter": "class.even.1@tag.a@text"
+  },
+  "ruleBookInfo": {
+    "name": "@css:meta[property=\"og:novel:book_name\"]@content",
+    "author": "@css:meta[property=\"og:novel:author\"]@content",
+    "kind": "@css:meta[property=\"og:novel:category\"]@content",
+    "coverUrl": "@css:meta[property=\"og:image\"]@content",
+    "intro": "@css:#intro@html"
+  },
+  "ruleToc": {
+    "chapterList": "@css:#list dl dd",
+    "chapterName": "tag.a@text",
+    "chapterUrl": "tag.a@href"
+  },
+  "ruleContent": {
+    "content": "@css:#content@html##<script[\\s\\S]*?</script>"
+  }
+}

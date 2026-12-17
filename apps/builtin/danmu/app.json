@@ -1,0 +1,50 @@
+{
+  "id": "danmu",
+  "name": "弹幕（danmu-api）",
+  "desc": "原 danmu-api 项目：把弹弹play / 平台弹幕聚合成一个接口给播放器用。原包启动，出口 /m/danmu/ 与 /danmu。",
+  "dir": "../../../vendor/projects/danmu-api",
+  "entry": "danmu_api/server.js",
+  "healthPath": "/",
+  "startMs": 40000,
+  "order": 40,
+  "version": "1.0.0",
+  "tags": [
+    "弹幕",
+    "播放增强"
+  ],
+  "env": {
+    "DANMU_API_PORT": "{port}",
+    "DANMU_API_HOST": "127.0.0.1"
+  },
+  "requireDeps": [
+    "dotenv",
+    "node-fetch",
+    "brotli",
+    "fast-xml-parser",
+    "opencc-js",
+    "https-proxy-agent"
+  ],
+  "bridgeRewrite": true,
+  "infoRoot": true,
+  "outlets": [
+    {
+      "label": "弹幕接口",
+      "path": "/danmu",
+      "desc": "DSPlayer / dandanplay 壳：填独立地址，卸载模块不影响地址"
+    }
+  ],
+  "apiIndex": [
+    {
+      "path": "/api/v2/search/episodes?anime=关键词",
+      "desc": "按番剧名搜弹幕库（dandanplay v2 协议）"
+    },
+    {
+      "path": "/api/v2/match",
+      "desc": "按文件名匹配弹幕库（POST）"
+    },
+    {
+      "path": "/api/v2/comment/{episodeId}",
+      "desc": "取某一集的弹幕"
+    }
+  ]
+}

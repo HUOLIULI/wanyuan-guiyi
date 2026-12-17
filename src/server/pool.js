@@ -1,0 +1,341 @@
+/**
+ * 总源池：把 Legado、TVBox、直播源、猫源包拉到同一张清单里。
+ *
+ * 为什么不在注册表里再存一份：
+ *   - 注册表只管“能跑 T4 的源”；
+ *   - 直播源和猫源包各有自己的 store 和生命周期；
+ *   - 源池是读模型，聚合展示、统一启停、统一体检入口，不复制数据。
+ *
+ * key 用 `reg:` / `live:` / `cat:` 前缀。注册表和直播源的 id 都可能带中文，
+ * 不能只靠 id 判断归属。
+ */
+import { readJsonBody } from './http.js';
+import { AppError, ErrorCode } from '../core/errors.js';
+import { boardOf } from '../core/registry.js';
+import { CATEGORIES, categoryFromMedia, categoryLabel, categoryShort } from '../core/taxonomy.js';
+import { bulkPatch, normalizeBulkPatch } from './bulk.js';
+import { loadHealth } from './health.js';
+import { CredentialStore } from '../core/credentials.js';
+import { supportsPasswordLogin } from '../adapters/legado/login.js';
+import { qualityLabel, qualityOf, qualityOfStatus, qualityRank } from '../core/quality.js';
+
+const CAT_IDS = new Set(CATEGORIES.map((c) => c.id));
+const ENGINE_LABEL = {
+  legado: 'Legado',
+  tvbox: 'TVBox',
+  drpy: 'Drpy',
+  python: 'Python',
+  spider: 'Spider',
+  catvod: '猫源',
+  jvm: 'JVM',
+  'builtin-cms': '内置 CMS'
+};
+
+export function kindOf(entry) {
+  // 「圣人」是频道，不是内容类型：圣人源的真实类型仍按 mediaType/group 归到
+  // 书籍/漫画/影视，避免把频道和内容形态放在同一维度里互相抢筛选。
+  const g = String(entry.group || '');
+  if (g !== 'adult' && CAT_IDS.has(g)) return g;
+  return categoryFromMedia(entry.mediaType) || 'web';
+}
+
+export function channelOf(entry) {
+  return entry.channel === 'adult' ? 'adult' : 'pure';
+}
+
+const CHANNEL_LABEL = { pure: '纯净', adult: '圣人' };
+
+function boardKey(entry) {
+  return boardOf(entry.engine) === 'legado' ? 'read' : 'video';
+}
+
+function statusOf(entry, healthRow) {
+  if (entry.enabled === false) return 'off';
+  if (!healthRow) return 'untested';
+  return healthRow.ok ? 'ok' : 'bad';
+}
+
+function healthDetail(row) {
+  if (!row) return '还没体检';
+  if (row.ok) return `${row.ms == null ? '通过' : row.ms + 'ms'}${row.items ? ' · 首屏 ' + row.items : ''}`;
+  const fail = Array.isArray(row.fail) ? row.fail.filter(Boolean).slice(0, 3) : [];
+  if (fail.length) return '未过：' + fail.join(' / ');
+  return row.error ? String(row.error).slice(0, 80) : '未通过';
+}
+
+function liveStatus(src) {
+  if (src.enabled === false) return 'off';
+  if (src.error) return 'bad';
+  if (src.alive > 0) return 'ok';
+  return src.probed > 0 ? 'warn' : 'untested';
+}
+
+function catStatus(host) {
+  if (host.enabled === false) return 'off';
+  if (host.lastError) return 'bad';
+  if (host.running) return 'ok';
+  return host.sites > 0 ? 'warn' : 'untested';
+}
+
+function statusText(status) {
+  return { ok: '可用', bad: '异常', warn: '待观察', off: '已停用', untested: '未体检' }[status] || status;
+}
+
+function itemCommon(item) {
+  const quality = item.quality || qualityOfStatus(item.status);
+  return {
+    ...item,
+    quality,
+    qualityLabel: qualityLabel(quality),
+    qualityRank: qualityRank(quality),
+    statusText: statusText(item.status),
+    manageable: item.scope === 'reg'
+  };
+}
+
+function sortItems(a, b) {
+  const rank = { bad: 0, untested: 1, warn: 2, ok: 3, off: 4 };
+  return (rank[a.status] ?? 9) - (rank[b.status] ?? 9) || String(a.name).localeCompare(String(b.name), 'zh');
+}
+
+export function registerPool(router, ctx) {
+  const { registry } = ctx;
+
+  router.get('/api/v1/pool', async () => {
+    const health = await loadHealth(ctx).catch(() => ({ sources: {} }));
+    const healthRows = health.sources || {};
+    const credentials = ctx.config?.configDir ? CredentialStore.for(ctx.config.configDir).listMeta() : {};
+    const items = [];
+
+    for (const entry of registry.list()) {
+      const row = healthRows[entry.id];
+      const kind = kindOf(entry);
+      const board = boardKey(entry);
+      items.push(
+        itemCommon({
+          key: `reg:${entry.id}`,
+          scope: 'reg',
+          id: entry.id,
+          name: entry.name,
+          subtitle: entry.id,
+          board,
+          kind,
+          kindLabel: categoryShort(kind),
+          group: entry.group || '',
+          groupLabel: categoryLabel(entry.group),
+          groupSource: entry.groupSource || '',
+          aiClass: entry.aiClass || null,
+          engine: entry.engine,
+          engineLabel: ENGINE_LABEL[entry.engine] || entry.engine,
+          enabled: entry.enabled !== false,
+          status: statusOf(entry, row),
+          quality: qualityOf(entry, row),
+          channel: channelOf(entry),
+          channelLabel: CHANNEL_LABEL[channelOf(entry)],
+          detail: healthDetail(row),
+          healthAt: row?.at || 0,
+          sourceGroup: entry.userGroup || '',
+          loginReady: Boolean(entry.raw?.loginUrl),
+          passwordLogin: Boolean(entry.raw?.loginUrl && supportsPasswordLogin(entry.raw)),
+          credential: credentials[entry.id] || null,
+          tab: board === 'read' ? 'sources' : 'tvbox',
+          sub: board === 'read' ? (kind === 'comic' ? 'comic' : kind === 'audio' ? 'audio' : kind === 'web' ? 'rss' : 'novel') : ''
+        })
+      );
+    }
+
+    if (ctx.iptv) {
+      for (const src of ctx.iptv.listSources()) {
+        const status = liveStatus(src);
+        items.push(
+          itemCommon({
+            key: `live:${src.id}`,
+            scope: 'live',
+            id: src.id,
+            name: src.name,
+            subtitle: src.url,
+            board: 'live',
+            kind: 'live',
+            kindLabel: '直播',
+            channel: 'pure',
+            channelLabel: CHANNEL_LABEL.pure,
+            group: 'live',
+            groupLabel: '直播源',
+            engine: 'iptv',
+            engineLabel: 'IPTV',
+            enabled: src.enabled !== false,
+            status,
+            detail: `${src.channels || 0} 频道 · ${src.alive || 0}/${src.lines || 0} 线路可用`,
+            healthAt: src.lastSync ? Date.parse(src.lastSync) || 0 : 0,
+            tab: 'tv',
+            sub: ''
+          })
+        );
+      }
+    }
+
+    if (ctx.catvod) {
+      for (const host of ctx.catvod.status()) {
+        const status = catStatus(host);
+        items.push(
+          itemCommon({
+            key: `cat:${host.id}`,
+            scope: 'cat',
+            id: host.id,
+            name: host.name,
+            subtitle: host.url,
+            // 猫源包不是和影视并列的板块，它只是影视下的一种接入方式；
+            // 源池按用户脑子里的分类收进「影视」，子页仍回影视的猫源页。
+            board: 'video',
+            kind: 'cat',
+            kindLabel: '猫源',
+            channel: 'pure',
+            channelLabel: CHANNEL_LABEL.pure,
+            group: 'cat',
+            groupLabel: '猫源包',
+            engine: 'catvod',
+            engineLabel: 'CatVod',
+            enabled: host.enabled !== false,
+            status,
+            detail: `${host.sites || 0} 站点 · ${host.running ? '运行中' : host.lastError ? '启动失败' : '未运行'}`,
+            healthAt: host.uptime ? Date.now() - host.uptime : 0,
+            tab: 'tvbox',
+            sub: 'cat'
+          })
+        );
+      }
+    }
+
+    items.sort(sortItems);
+    const stats = {
+      total: items.length,
+      enabled: items.filter((x) => x.enabled).length,
+      ok: items.filter((x) => x.status === 'ok').length,
+      bad: items.filter((x) => x.status === 'bad').length,
+      warn: items.filter((x) => x.status === 'warn').length,
+      off: items.filter((x) => x.status === 'off').length,
+      untested: items.filter((x) => x.status === 'untested').length,
+      registry: items.filter((x) => x.scope === 'reg').length,
+      live: items.filter((x) => x.scope === 'live').length,
+      cat: items.filter((x) => x.scope === 'cat').length
+    };
+    const byKind = {};
+    const byBoard = {};
+    const byQuality = {};
+    const byChannel = {};
+    for (const item of items) {
+      byKind[item.kind] = (byKind[item.kind] || 0) + 1;
+      byBoard[item.board] = (byBoard[item.board] || 0) + 1;
+      byQuality[item.quality] = (byQuality[item.quality] || 0) + 1;
+      byChannel[item.channel] = (byChannel[item.channel] || 0) + 1;
+    }
+
+    // 体检覆盖：只统计注册源，直播/猫源有各自探活，不能混进百分比。
+    const registryItems = items.filter((x) => x.scope === 'reg');
+    const covered = registryItems.filter((x) => x.status !== 'untested').length;
+    const healthCoverage = {
+      at: Number(health.at || 0),
+      covered,
+      total: registryItems.length,
+      pct: registryItems.length ? Math.round((covered / registryItems.length) * 100) : 0,
+      stale: !health.at || Date.now() - Number(health.at) > 6 * 3600_000
+    };
+
+    // AI 状态只给“能不能用 + 模型名”，不回传 key / baseUrl：
+    // 源池页需要在点按钮之前就告诉用户“分类为什么是灰的”。
+    const llm = ctx.ai?.status?.().llm || {};
+    stats.ai = {
+      ready: true,
+      local: !llm.enabled,
+      model: llm.enabled ? llm.model || '' : '本地规则',
+      label: llm.enabled ? 'AI 模型分类' : '本地规则分类'
+    };
+
+    return {
+      at: Date.now(),
+      stats: { ...stats, byKind, byBoard, byQuality, byChannel, health: healthCoverage },
+      items
+    };
+  });
+
+  /**
+   * 批量启停 / 改分类。keys 带前缀，避免注册表和直播源 id 撞车。
+   * 分类只对注册表生效；直播源和猫源包的“分类”由各自类型决定，不硬改。
+   */
+  router.post('/api/v1/pool/bulk', async (req) => {
+    const body = await readJsonBody(req);
+    const keys = Array.isArray(body.keys) ? body.keys.map(String).filter(Boolean).slice(0, 2000) : [];
+    if (!keys.length) throw new AppError(ErrorCode.BAD_REQUEST, '需要 keys（源池条目 key 列表）', 400);
+    if (keys.length > 2000) throw new AppError(ErrorCode.BAD_REQUEST, '一次最多改 2000 条', 400);
+
+    const regIds = [];
+    const liveIds = [];
+    const catIds = [];
+    for (const key of keys) {
+      if (key.startsWith('reg:')) regIds.push(key.slice(4));
+      else if (key.startsWith('live:')) liveIds.push(key.slice(5));
+      else if (key.startsWith('cat:')) catIds.push(key.slice(4));
+    }
+
+    const patch = normalizeBulkPatch(body.patch || {});
+    const result = {
+      updated: 0,
+      sources: 0,
+      live: 0,
+      cat: 0,
+      skipped: [],
+      missing: []
+    };
+
+    if ('group' in patch && !regIds.length) {
+      throw new AppError(ErrorCode.BAD_REQUEST, '改分类只支持普通源；直播源和猫源包按类型固定', 400);
+    }
+    if ('group' in patch) {
+      const r = bulkPatch(registry, { ids: regIds, patch: { group: patch.group } });
+      result.sources += r.updated;
+      result.updated += r.updated;
+      result.missing.push(...r.missing);
+      result.skipped.push(...liveIds.map((id) => `live:${id}`), ...catIds.map((id) => `cat:${id}`));
+    }
+
+    if ('enabled' in patch) {
+      for (const id of regIds) {
+        const entry = registry.setEnabled(id, patch.enabled);
+        if (!entry) {
+          result.missing.push(`reg:${id}`);
+          continue;
+        }
+        await ctx.gateway?.invalidate?.(id);
+        result.sources++;
+        result.updated++;
+      }
+      if (ctx.iptv) {
+        for (const id of liveIds) {
+          const src = await ctx.iptv.setEnabled(id, patch.enabled).catch(() => null);
+          if (!src) {
+            result.missing.push(`live:${id}`);
+            continue;
+          }
+          result.live++;
+          result.updated++;
+        }
+      }
+      if (ctx.catvod) {
+        for (const id of catIds) {
+          const host = ctx.catvod.store.host(id);
+          if (!host) {
+            result.missing.push(`cat:${id}`);
+            continue;
+          }
+          host.enabled = patch.enabled !== false;
+          await ctx.catvod.store.save();
+          if (!host.enabled) await ctx.catvod.host(id)?.stop({ quiet: true });
+          result.cat++;
+          result.updated++;
+        }
+      }
+    }
+
+    return { ...result, patch };
+  });
+}

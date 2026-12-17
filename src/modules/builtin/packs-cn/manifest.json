@@ -1,0 +1,109 @@
+{
+  "id": "packs-cn",
+  "name": "中文源包（接口集合）",
+  "parent": "suite",
+  "kind": "native",
+  "group": "sources",
+  "order": 20,
+  "version": "1.0.0",
+  "desc": "原「接口」集合，按一级分类收成 9 个包：听书 / 电台（听书·电台）、漫画、短剧 / 影视·常规（影视·短剧）、直播、网页、音源，外加影视·H版（圣人出口，永不自动导入）。按包导入，每个源都带分类与包归属，卸载时一次摘净。",
+  "tags": [
+    "源包",
+    "接口集合"
+  ],
+  "entry": "index.js",
+  "packs": [
+    {
+      "id": "tingshu",
+      "label": "听书",
+      "path": "../../../../vendor/collections/听书",
+      "kind": "sources",
+      "mediaType": "audio",
+      "auto": true,
+      "category": "audio"
+    },
+    {
+      "id": "manhua",
+      "label": "漫画",
+      "path": "../../../../vendor/collections/漫画",
+      "kind": "sources",
+      "mediaType": "comic",
+      "auto": true,
+      "category": "comic"
+    },
+    {
+      "id": "duanju",
+      "label": "短剧",
+      "path": "../../../../vendor/collections/短剧",
+      "kind": "sources",
+      "mediaType": "video",
+      "auto": true,
+      "category": "film"
+    },
+    {
+      "id": "diantai",
+      "label": "电台",
+      "path": "../../../../vendor/collections/电台",
+      "kind": "sources",
+      "mediaType": "audio",
+      "auto": true,
+      "category": "audio"
+    },
+    {
+      "id": "yingshi",
+      "label": "影视·常规",
+      "path": "../../../../vendor/collections/影视/常规",
+      "kind": "sources",
+      "mediaType": "video",
+      "auto": true,
+      "category": "film"
+    },
+    {
+      "id": "zhibo",
+      "label": "直播",
+      "path": "../../../../vendor/collections/直播",
+      "kind": "live",
+      "auto": false,
+      "category": "live"
+    },
+    {
+      "id": "wangye",
+      "label": "网页",
+      "path": "../../../../vendor/collections/网页",
+      "kind": "web",
+      "auto": false,
+      "category": "web"
+    },
+    {
+      "id": "yinyuan",
+      "label": "音源",
+      "path": "../../../../vendor/collections/音源",
+      "kind": "music",
+      "auto": false,
+      "category": "music"
+    },
+    {
+      "id": "yingshi-h",
+      "label": "影视·H版",
+      "path": "../../../../vendor/collections/影视/H版",
+      "kind": "sources",
+      "mediaType": "video",
+      "channel": "adult",
+      "auto": false,
+      "category": "adult"
+    }
+  ],
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/packs",
+      "action": "packs",
+      "desc": "源包清单与文件数"
+    }
+  ],
+  "actions": [
+    "packs",
+    "import-pack",
+    "list-pack"
+  ]
+}

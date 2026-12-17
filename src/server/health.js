@@ -1,0 +1,794 @@
+/**
+ * 诊断与体检：给「壳子里点进去是空的」这类问题一个能自己查的入口。
+ *
+ *   GET /diag?t=<key|源id>   单源五步冒烟（home → category → detail → 正文），带每步耗时
+ *   GET /health-report        所有源的最近体检结果（缓存）
+ *   GET /health-report?refresh=1  现场跑一遍（并发 4，写盘 .runtime/health.json）
+ *
+ * /t4.json?only_working=1 会按这份结果过滤：体检明确的失败源不出现在配置里，
+ * 免得壳子里一堆点进去空白的源。
+ */
+import fs from 'node:fs/promises';
+import { writeJsonAtomic } from '../core/atomic.js';
+import path from 'node:path';
+import { t4KeyOf } from './t4.js';
+import { pMap, probeEntry } from '../repo/probe.js';
+import { boardOf } from '../core/registry.js';
+import { readJsonBody } from './http.js';
+
+const STEP_TIMEOUT = 12_000;
+
+function withTimeout(task, ms = STEP_TIMEOUT) {
+  let timer = null;
+  return Promise.race([
+    Promise.resolve().then(task),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`超时 ${ms}ms`)), ms);
+      timer.unref?.();
+    })
+  ]).finally(() => timer && clearTimeout(timer));
+}
+
+function findEntry(registry, raw) {
+  const text = String(raw || '');
+  if (!text) return null;
+  const list = registry.list({ enabled: true });
+  return (
+    list.find((e) => e.id === text) ||
+    list.find((e) => t4KeyOf(e.id) === text) ||
+    list.find((e) => t4KeyOf(e.id, 10) === text) ||
+    null
+  );
+}
+
+/** 单源五步冒烟：任何一步失败都不中断，按顺序把问题定位到具体环节。 */
+export async function diagSource(ctx, entry) {
+  const { gateway } = ctx;
+  const id = entry.id;
+  const steps = [];
+
+  const step = async (name, fn, summary, isValid) => {
+    const started = Date.now();
+    try {
+      const value = await withTimeout(fn);
+      const text = summary ? summary(value) : '';
+      // 有分类却一条都取不到，就是「点进去空白」本身，不能算通过
+      const bad = isValid && !isValid(value);
+      steps.push({
+        name,
+        ok: !bad,
+        ms: Date.now() - started,
+        summary: text,
+        ...(bad ? { error: `${text}（空结果）` } : {})
+      });
+      return value;
+    } catch (err) {
+      steps.push({ name, ok: false, ms: Date.now() - started, error: err.message });
+      return null;
+    }
+  };
+
+  const home = await step(
+    'home',
+    () => gateway.home(id, { skipCache: true }),
+    (h) => `分类 ${h.classes?.length || 0} · 首屏 ${h.items?.length || 0} 条`,
+    // 分类和条目全都没有，等于这个源打不开内容，不能算通过
+    (h) => (h.classes?.length || 0) + (h.items?.length || 0) > 0
+  );
+
+  // 搜索单独一步：它能回答「这个源到底搜不搜得到东西」，
+  // 而这恰恰是用户最容易感觉到、也最难自己判断的一项
+  if (String(entry.raw?.searchUrl || '').trim() && home?.items?.length) {
+    const t = String(home.items[0].title || '').replace(/[\s《》\[\]【】()（）]/g, '');
+    const kws = [...new Set([t.slice(0, 2), '斗罗'].filter((x) => x && x.length >= 2))];
+    await step(
+      'search',
+      async () => {
+        const tried = [];
+        for (const kw of kws) {
+          const r = await gateway.search({ keyword: kw, sources: [id], limit: 5 });
+          tried.push({ kw, total: r.total, err: (r.sources || [])[0]?.error || '' });
+          if (r.total > 0) return { kw, total: r.total, tried };
+        }
+        return { kw: kws[kws.length - 1], total: 0, tried };
+      },
+      (r) => (r.total ? `「${r.kw}」→ ${r.total} 条` : `「${r.kw}」→ 0 条${r.tried.map((x) => x.err).filter(Boolean).slice(0, 1).join('') ? '（' + r.tried.map((x) => x.err).filter(Boolean)[0] + '）' : ''}`),
+      (r) => r.total > 0
+    );
+  }
+
+  const classId = home?.classes?.[0]?.id;
+  const category = classId
+    ? await step(
+        'category',
+        () => gateway.category(id, { classId, page: 1 }),
+        (d) => `分类「${home.classes[0].name}」→ ${d.items?.length || 0} 条`,
+        (d) => (d.items?.length || 0) > 0
+      )
+    : (steps.push({ name: 'category', ok: false, skipped: true, ms: 0, error: '源没有分类，跳过' }), null);
+
+  // 翻页是不是真的能翻：壳子里「点第二页还是第一页」是最常见的一类反馈，
+  // 一半以上是站点本身不支持（静态页、域名迁到首页），得让用户看得见
+  if (classId && (category?.items?.length || 0) > 0) {
+    await step(
+      'paging',
+      async () => {
+        const p2 = await gateway.category(id, { classId, page: 2 });
+        const a = new Set((category.items || []).map((x) => String(x.id)));
+        const b = (p2.items || []).map((x) => String(x.id));
+        const dup = b.filter((x) => a.has(x)).length;
+        return { got: b.length, dup };
+      },
+      (r) => (r.got === 0 ? '第二页空（站点可能只有一页）' : r.dup === r.got ? `第二页与首页相同 ${r.got} 条（站点侧）` : `第二页 ${r.got} 条，新内容 ${r.got - r.dup} 条`),
+      (r) => r.got > 0
+    );
+  }
+
+  const first = (category?.items || home?.items || [])[0];
+  const detail = first
+    ? await step(
+        'detail',
+        () => gateway.detail(id, { id: first.id }),
+        (d) => {
+          const n = d.chapters?.length || 0;
+          if (n) return `《${d.title || first.title || ''}》${n} 章/集`;
+          // 0 章要说清是谁的锅：站上本来没目录（修不动）还是我们没解析出来（能修）
+          const why = d.tocDiag?.kind === 'site' ? ' · 站上无目录' : d.tocDiag?.kind === 'rule' ? ' · 目录规则待修' : '';
+          return `《${d.title || first.title || ''}》0 章/集${why}`;
+        }
+      )
+    : (steps.push({ name: 'detail', ok: false, skipped: true, ms: 0, error: '没有条目可取，跳过' }), null);
+
+  const chapter = detail?.chapters?.[0];
+  if (chapter) {
+    await step(
+      'content',
+      () => gateway.content(id, { id: chapter.url || chapter.id, chapterUrl: chapter.url || chapter.id }),
+      (c) => {
+        if (c.type === 'image') return `图片 ${c.images?.length || 0} 张`;
+        if (c.type === 'audio') return '音频地址';
+        return `正文 ${(c.text || '').length} 字`;
+      }
+    );
+  } else {
+    steps.push({ name: 'content', ok: false, skipped: true, error: '没有章节可取，跳过' });
+  }
+
+  const failed = steps.filter((s) => !s.ok && !s.skipped);
+  return {
+    source: { id, name: entry.name, mediaType: entry.mediaType, engine: entry.engine, key: t4KeyOf(id) },
+    ok: failed.length === 0,
+    totalMs: steps.reduce((n, s) => n + (s.ms || 0), 0),
+    steps
+  };
+}
+
+/**
+ * 体检结果落在 config 目录旁边，不再依赖 process.cwd()。
+ * 绿色包可能从任意目录启动，旧实现用 cwd 拼路径，换个目录启动就「体检结果全没了」，
+ * 定时停源这类自动化也就会拿着空数据做判断。
+ */
+function healthFile(ctx = null) {
+  const dir = ctx?.configDir || path.resolve(process.cwd(), '.runtime');
+  return path.join(dir, 'health.json');
+}
+
+/** 老位置（cwd/.runtime/health.json）：只读一次做迁移，之后以新位置为准。 */
+function legacyHealthFile() {
+  return path.resolve(process.cwd(), '.runtime', 'health.json');
+}
+
+function pickEntry(entry) {
+  return {
+    name: entry.name,
+    mediaType: entry.mediaType,
+    engine: entry.engine,
+    key: t4KeyOf(entry.id)
+  };
+}
+
+// 这类源的 home 是脚本里写死的分类表，不发请求也算「有分类」，
+// 只看 home 会把过期源全判成绿的。它们必须走 probeEntry 真跑到搜索。
+const SCRIPT_ENGINES = new Set(['drpy2', 'drpy3', 'tvbox-py']);
+
+async function checkOne(ctx, entry, deep = false) {
+  const started = Date.now();
+  if (SCRIPT_ENGINES.has(entry.engine)) return checkScript(ctx, entry, deep);
+  // 需要 WebView 的源（@webjs:）先记一笔，正文那步失败时按「跑不了」处理，不算「能修的坏」
+  const needsWebview = Boolean(entry.needsWebview);
+  try {
+    // skipCache：体检要的是「现在还行不行」。不跳过 TTL 缓存的话，刚打开过的源
+    // 3ms 就「通过」，报告上看着一片绿，壳子里点进去还是空白
+    const home = await withTimeout(() => ctx.gateway.home(entry.id, { skipCache: true }), 15_000);
+    const classes = home.classes?.length || 0;
+    const items = home.items?.length || 0;
+    const row = {
+      id: entry.id,
+      ...pickEntry(entry),
+      ok: classes + items > 0,
+      ms: Date.now() - started,
+      classes,
+      items,
+      at: Date.now(),
+      // 首屏样本给 AI 分类用：只靠站名很难分清「听书站」和「小说站」
+      samples: (home.items || []).slice(0, 8).map((x) => String(x?.title || '').trim()).filter(Boolean),
+      sampleClasses: (home.classes || []).slice(0, 10).map((x) => String(x?.name || x?.title || '').trim()).filter(Boolean),
+      // 传给深检，正文那步据此区分「跑不了」与「规则坏」
+      needsWebview
+    };
+    if (deep && row.ok) {
+      await deepFill(ctx, entry, home, row);
+      // 深检拿到的是真实结论，ok 必须跟着改：以前深检结果只进 steps 给报告看，
+      // 不回到 ok 上，于是「分类空 / 目录解析失败」的源照样显示绿的
+      settleRow(row);
+    }
+    return row;
+  } catch (err) {
+    return { id: entry.id, ...pickEntry(entry), ok: false, ms: Date.now() - started, error: err.message, at: Date.now() };
+  }
+}
+
+/**
+ * 脚本类源的体检：不复用 gateway.home，直接跑 probeEntry（init/home/category/search）。
+ * 慢一些，但「3ms 通过」那种假绿不会再出现。
+ */
+async function checkScript(ctx, entry, deep = false) {
+  const report = await probeEntry(entry, { config: ctx.config, logger: ctx.logger, deep });
+  return {
+    id: entry.id,
+    ...pickEntry(entry),
+    // 只有 alive 算通过。empty（能跑但一条不出）和 dead 一样是「现在用不了」，
+    // 以前把它算绿，报告好看、壳子里点进去空白。
+    ok: report.status === 'alive',
+    fail: report.status === 'alive' ? [] : [report.stage || 'probe'],
+    ms: report.ms,
+    classes: report.caps?.category ? 1 : 0,
+    items: report.count,
+    stage: report.stage,
+    status: report.status,
+    error: report.error || '',
+    checked: deep ? 'probe' : 'probe-lite',
+    at: Date.now()
+  };
+}
+
+/**
+ * 深度体检：首屏能出东西只是及格线，真正决定体验的是「第二页能不能翻、
+ * 搜得到搜不到、点进去有没有正文」。四项各 12 秒超时，任何一项挂掉都不影响
+ * 其它项——体检报告要的是全貌，不是第一个报错。
+ */
+async function deepFill(ctx, entry, home, row) {
+  const tryDo = (fn, ms = 20_000) => withTimeout(fn, ms).catch(() => null);
+
+  const first = (home.items || [])[0];
+
+  // 先搜再翻页，顺序不能反：翻页要连发两次分类请求，有些站随后会
+  // 把同一 IP 的搜索请求挡掉，于是「源明明能搜」却被记为搜不到。
+  // 搜索是最能代表可用性的一项，让它先跑，拿到的才是源本身的水平
+  if (!first) {
+    row.search = -1;
+  } else if (String(entry.raw?.searchUrl || '').trim()) {
+    // 关键词别只取首页标题的前三个字：书源搜的是书名或作者，
+    // 拿「斗罗武」这种半截词十有八九搜不到，结果把好源误判成「搜不到东西」
+    // （实测红叶书斋用「斗罗」搜 20 条，用标题前三个字搜 0 条）。
+    // 先用前两个字，不中再退一个通用高频词
+    const title = String(first.title || '').replace(/[\s《》\[\]【】()（）]/g, '');
+    const cands = [...new Set([title.slice(0, 2), '斗罗'].filter((x) => x && x.length >= 2))];
+    row.search = 0;
+    row.searchTried = [];
+    for (const kw of cands) {
+      const s = await tryDo(() => ctx.gateway.search({ keyword: kw, sources: [entry.id], limit: 5 }));
+      // 记下每次试的词和条数：搜 0 条时这是唯一的证据，
+      // 有了它才能区分「站里确实没这本书」和「这个词本身就不该有结果」
+      row.searchTried.push({ kw, total: s?.total ?? null, ms: s?.sources?.[0]?.ms ?? null });
+      if (s?.total) {
+        row.search = s.total;
+        row.searchKw = kw;
+        break;
+      }
+    }
+  } else {
+    row.search = -1; // 源本身没写 searchUrl，不是质量差，是没这能力
+  }
+  // 0 条不等于源坏：实测同一批源，新进程首次能搜到、连续请求几次后
+  // 站点回一张 994 字节的空页（反爬/限流）。结论里要说清这层不确定，
+  // 否则用户会把好源当坏的删掉
+  if (row.search === 0) row.searchNote = '搜不到：可能是站点限流，也可能确实没有这几个词的书';
+
+  const classId = home.classes?.[0]?.id;
+  if (classId === undefined || classId === null || String(classId) === '') {
+    // 源本身不带分类页（很多订阅源、聚合源如此），不是毛病
+    row.paging = 'noclass';
+  } else {
+    // 分类第一页也会抽：先是站点 503、再是超时，重试一次再判，
+    // 不然同一批源每跑一次「分类取不到」的数量都不一样
+    let p1 = await tryDo(() => ctx.gateway.category(entry.id, { classId, page: 1 }));
+    if (!(p1?.items || []).length) {
+      await new Promise((r) => setTimeout(r, 500));
+      const again = await tryDo(() => ctx.gateway.category(entry.id, { classId, page: 1 }));
+      if ((again?.items || []).length) p1 = again;
+    }
+    const first1 = p1?.items || [];
+    if (!first1.length) {
+      // 请求本身失败（超时/5xx）和「请求成功但页面没条目」要分开：前者等会儿再看，后者是站点没内容
+      row.paging = p1 ? 'empty' : 'nofetch';
+    } else {
+      // 第二页也会抖：同一条源这次回空、下次回第一页。空就跟一次重试再判，
+      // 不然「翻页重复 / 单页 / 正常」三种结论每次体检都在变，谁也看不懂
+      let p2 = await tryDo(() => ctx.gateway.category(entry.id, { classId, page: 2 }));
+      if (!(p2?.items || []).length) {
+        await new Promise((r) => setTimeout(r, 500));
+        const again = await tryDo(() => ctx.gateway.category(entry.id, { classId, page: 2 }));
+        if ((again?.items || []).length) p2 = again;
+      }
+      const a = new Set(first1.map((x) => String(x.id)));
+      const b = (p2?.items || []).map((x) => String(x.id));
+      // 第二页的请求地址和第一页一模一样，说明页码压根没拼进去（我们的模板问题，能修）；
+      // 地址不同但内容一样，才是站点不认页码（修不动）
+      const sameUrl = Boolean(p1?.url && p2?.url && p1.url === p2.url);
+      row.paging = !b.length
+        ? 'single'
+        : b.filter((x) => a.has(x)).length === b.length
+          ? sameUrl
+            ? 'param'
+            : 'dup'
+          : 'ok';
+      if (row.paging === 'param' || row.paging === 'dup') row.pagingUrl = p2?.url || '';
+    }
+  }
+
+  if (!first) return;
+
+  const d = await tryDo(() => ctx.gateway.detail(entry.id, { id: first.id }));
+  // 详情挂了不能留空：留空在前端既不算 0 也不算 >0，会被当成「已体检」，
+  // 215 条里就有几条这样假绿。用 -1 明确表示「没测到」。
+  if (!d) {
+    row.detailFail = 1;
+    row.chapters = -1;
+    return;
+  }
+  // 影视/听书源的「集」在 lines[].episodes，不在 chapters；只看第一条 line 会漏掉多线路源
+  const episodes = Array.isArray(d.lines)
+    ? d.lines.reduce((n, line) => n + (Array.isArray(line?.episodes) ? line.episodes.length : 0), 0)
+    : 0;
+  row.chapters = d.chapters?.length || episodes || 0;
+  // 0 章时记一下归因：site=站上没目录（修不动），rule=规则没解析出来（能修）
+  if (!row.chapters && d.tocDiag?.kind) row.tocWhy = d.tocDiag.kind;
+  row.cover = d.cover ? 1 : 0;
+  row.intro = d.intro ? 1 : 0;
+  row.remark = d.remarks || d.lastChapter ? 1 : 0;
+  const ch = d.chapters?.[0];
+  if (!ch) return;
+  const target = ch.url || ch.id;
+  const c = await tryDo(() => ctx.gateway.content(entry.id, { id: target, chapterUrl: target }));
+  if (!c) return;
+  // 不能一律用「文字长度」衡量：听书返回的是音频直链（text 天然为空），
+  // 漫画返回图片列表，影视返回播放地址。按类型各看各的产物，
+  // 否则 B 站听书这种「地址真能播」的源会被判成正文 0 字，红标假警报。
+  if (c.type === 'image') row.body = c.images?.length || 0;
+  else if (c.type === 'audio' || c.type === 'video') row.body = c.url || c.proxyUrl ? 1 : 0;
+  else row.body = (c.text || '').length;
+  row.bodyKind = c.type === 'image' ? 'pics' : c.type;
+  // 正文规则是 @webjs: 的源，Node 侧永远取不到字：这是能力边界，不是可修的坏
+  if (row.body === 0 && row.needsWebview) {
+    row.unsupported = 'webjs';
+    row.bodyNote = '正文规则用 @webjs:（WebView 里的 DOM 脚本），Node 侧跑不了';
+  }
+}
+
+/**
+ * 按实际跑完的步骤重算「这条源现在到底行不行」。
+ *
+ * 以前的 ok 只看首屏有没有分类或条目：源首页挂着分类、点进去全是空，
+ * 照样是绿的。deep 体检明明跑了搜索/分类/翻页/详情/正文，失败结果却只进
+ * steps 给报告看，不回到 ok 上——绿标和实际可用性脱钩，等于假绿。
+ * 现在有一步真失败（不是 skipped）就是红，并把失败的步骤名记在 fail 里，
+ * 前端能直接显示「哪一步挂的」。
+ */
+export function settleRow(row) {
+  if (!row) return row;
+  const fail = [];
+  // 首屏和分类都没条目：源打不开内容
+  if (!(row.items > 0) && !(row.classes > 0)) fail.push('home');
+  // 分类页：空 / 取不到 / 第二页和第一页一模一样（前者站点没内容，后者地址没拼页码）
+  if (['empty', 'nofetch', 'dup', 'param'].includes(row.paging)) fail.push('paging');
+  if (row.detailFail) fail.push('detail');
+  // 有章节链接却解析不出来才算我们的问题；站上本来没目录（site）不背这个锅
+  if (row.chapters === 0 && row.tocWhy === 'rule') fail.push('toc');
+  if (row.body === 0 && row.unsupported !== 'webjs') fail.push('content');
+  row.ok = fail.length === 0;
+  row.fail = fail;
+  return row;
+}
+
+/**
+ * 「搜不到」到底是哪种搜不到——纯函数，方便测。
+ *
+ * 一开始我按「页面多大」分了四类（能搜到/规则不对/被挡/搜不动），实测发现分不开：
+ * 小海苔的搜索页是 3KB 的「搜索结果 1/1」空壳，说什么词都这样；这种页面跟「规则写错」
+ * 在字节层面长得一模一样，硬判成「规则不对」会误导人去删源。
+ *
+ * 改成拿首页当基准——首页有条目说明源本身能用，那搜索不通就是搜索这一条链路的事：
+ *   works       搜到了，原来的 0 是误判（关键词选错、或重试报错）
+ *   searchOnly  首页正常、搜索 0 条：源能看书，只是这站搜不出东西，别删
+ *   down        首页也拿不到，站点大概率挂了
+ *   unsupported 这个源根本没配搜索
+ */
+export function classifySearchProbe(rows = [], { homeCount = null } = {}) {
+  const list = rows.filter(Boolean);
+  const hit = list.find((r) => Number(r.total) > 0);
+  if (hit) return { verdict: 'works', hit, homeCount };
+
+  const biggest = list.reduce((m, r) => Math.max(m, Number(r.rawLen) || 0), 0);
+  if (list.length && list.every((r) => r.error)) {
+    // 「不支持搜索」是引擎明说没这个能力（订阅源、部分影视源），不是站点挂了
+    const allUnsupported = list.every((r) => /不支持|unsupported/i.test(String(r.error)));
+    return {
+      verdict: allUnsupported ? 'unsupported' : 'down',
+      hit: null,
+      biggest,
+      homeCount,
+      error: list[0].error
+    };
+  }
+  if (homeCount === null) return { verdict: 'none', hit: null, biggest, homeCount };
+  if (homeCount > 0) return { verdict: 'searchOnly', hit: null, biggest, homeCount };
+  return { verdict: 'down', hit: null, biggest, homeCount };
+}
+
+/**
+ * 搜索实测：换几个词当场搜一遍，告诉用户「这站真没这本书」还是「它把我挡了」。
+ * 光看体检的 0 条没法分辨，而这两种情况的处置正好相反（一个留着，一个修）。
+ */
+export async function probeSearch(ctx, entry, { keywords = [], limit = 5 } = {}) {
+  const id = entry.id;
+  if (!String(entry.raw?.searchUrl || '').trim()) {
+    return { id, name: entry.name, verdict: 'unsupported', note: '这个源没有搜索能力', rows: [] };
+  }
+  // 首页顺手拿两样：第一个书名当搜索词，条目数当「源本身还能不能用」的基准。
+  // 这一步本来就要走（不然没词可搜），所以判定 searchOnly 不多花请求
+  // 首页也会抖：同一个源刚才回 12 条，连着再请求一次可能就空。
+  // 一次空不算数，等一下重试一次，不然会把好源标成「站点挂了」
+  let home = await ctx.gateway.home(id).catch(() => null);
+  if (!Array.isArray(home?.items) || !home.items.length) {
+    await new Promise((r) => setTimeout(r, 600));
+    home = (await ctx.gateway.home(id).catch(() => null)) || home;
+  }
+  const homeCount = Array.isArray(home?.items) ? home.items.length : 0;
+
+  let kws = keywords.map((k) => String(k || '').trim()).filter(Boolean);
+  if (!kws.length) {
+    // 关键词优先用首页第一本书的完整书名：首页能解析出这本书，说明站点确实有它，
+    // 拿它去搜还搜不到，就不是「没这本书」，而是站点搜索这条链路的事。
+    // 取前两个字当备选（有些站的书名带长注释），再补一个大众词兜底
+    const t = String(home?.items?.[0]?.title || '')
+      .replace(/[\s《》\[\]【】()（）]/g, '')
+      .replace(/[（(\[【].*$/, '');
+    kws = [...new Set([t.slice(0, 12), t.slice(0, 2), '斗罗'].filter((x) => x && x.length >= 2))].slice(0, 3);
+  }
+  if (!kws.length) kws = ['斗罗'];
+
+  const rows = [];
+  for (const kw of kws) {
+    const started = Date.now();
+    const r = await ctx.gateway
+      .search({ keyword: kw, sources: [id], limit })
+      .catch((err) => ({ total: 0, sources: [{ error: err.message }] }));
+    const src = (r.sources || [])[0] || {};
+    rows.push({
+      kw,
+      total: Number(r.total) || 0,
+      rawLen: Number(src.rawLen) || 0,
+      ms: Date.now() - started,
+      error: src.error || ''
+    });
+  }
+
+  const { verdict, hit, biggest, error } = classifySearchProbe(rows, { homeCount });
+  // 同样是 0 条，回 1KB 的是空结果页，回 20KB+ 的是回了一整页却没有条目；
+  // 这个只用来描述现象，不拿它推断「谁的规则坏了」——页面里没条目，两种原因分不开
+  const hint = verdict === 'searchOnly' ? (biggest >= 8000 ? 'bulk' : 'empty') : '';
+  const kb = biggest ? `${Math.round(biggest / 1024)}KB` : '';
+  let note;
+  if (verdict === 'works') {
+    note = `能搜到：「${hit.kw}」${hit.total} 条`;
+  } else if (verdict === 'searchOnly' || verdict === 'none') {
+    // 关键词取自首页书名（站点自己展示的书），连它都搜不到，就该怪站点搜索链路，不该怪解析规则
+    note = `首页正常（${homeCount} 条），拿首页那本书的书名也搜不到，搜索回了 ${kb || '空'}：这站搜索链路本身不通，别删`;
+  } else if (verdict === 'unsupported') {
+    note = `这个源没有搜索能力${error ? '：' + error : ''}`;
+  } else {
+    note = `首页也拿不到东西${error ? '：' + error : ''}，站点大概率挂了`;
+  }
+  return { id, name: entry.name, verdict, hint, note, keywords: kws, rows, hit: hit || null, biggest, homeCount };
+}
+
+export async function probeSearchBatch(ctx, entries = [], { limit = 40, concurrency = 4 } = {}) {
+  const batch = entries.slice(0, Math.max(1, Number(limit) || 40));
+  const rows = await pMap(
+    batch,
+    async (entry) => {
+      try {
+        return await probeSearch(ctx, entry, {});
+      } catch (err) {
+        return { id: entry.id, name: entry.name, verdict: 'down', note: err.message, rows: [] };
+      }
+    },
+    Math.min(6, Math.max(1, Number(concurrency) || 4))
+  );
+
+  const buckets = { works: [], searchOnly: [], down: [], unsupported: [], none: [] };
+  for (const r of rows) (buckets[r.verdict] || buckets.down).push(r);
+
+  // 分完就地写回体检报告，列表刷新后还认得这次结论——
+  // 搜到的把条数改对（不再挂个红让人误删），没搜到的也记下原因，别只留一个「搜不到?」
+  const health = await loadHealth(ctx);
+  let wrote = false;
+  for (const r of rows) {
+    const row = health.sources?.[r.id];
+    if (!row) continue;
+    // down 可能只是这一次没连上，不往报告里写死；下次实测会更新
+    if (r.verdict === 'down') continue;
+    row.searchProbe = r.verdict;
+    row.searchNote = r.note;
+    if (r.verdict === 'works') {
+      row.search = Math.max(Number(row.search) || 0, Number(r.hit?.total) || 1);
+      row.searchKw = r.hit?.kw || row.searchKw;
+      row.searchNote = `实测能搜到：「${r.hit?.kw}」${r.hit?.total} 条`;
+    }
+    wrote = true;
+  }
+  if (wrote) {
+    health.at = health.at || Date.now();
+    await saveHealth(ctx, health);
+  }
+
+  return {
+    checked: rows.length,
+    buckets: Object.fromEntries(Object.entries(buckets).map(([k, v]) => [k, v.length])),
+    rows: rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      verdict: r.verdict,
+      hint: r.hint || '',
+      note: r.note,
+      kw: r.hit?.kw || '',
+      total: r.hit?.total || 0
+    }))
+  };
+}
+
+export async function loadHealth(ctx) {
+  for (const file of [healthFile(ctx), legacyHealthFile()]) {
+    try {
+      const data = JSON.parse(await fs.readFile(file, 'utf8'));
+      if (data && typeof data.sources === 'object') return data;
+    } catch {
+      /* 换下一个位置 */
+    }
+  }
+  return { at: 0, sources: {} };
+}
+
+async function saveHealth(ctx, data) {
+  const file = healthFile(ctx);
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await writeJsonAtomic(file, data);
+}
+
+export async function runHealthCheck(ctx, { deep = false, offset = 0, limit = 0, ids = null, aiClassify = false } = {}) {
+  const all = ctx.registry.list({ enabled: true });
+  const start = Math.max(0, Number(offset) || 0);
+  let entries = Number(limit) > 0 ? all.slice(start, start + Number(limit)) : all.slice(start);
+  // ids：体检按板块跑。在 Legado 页点体检却去请求 67 个影视站，等的是别人的时间
+  if (Array.isArray(ids) && ids.length) {
+    const want = new Set(ids.map(String));
+    entries = all.filter((e) => want.has(e.id));
+  }
+  const rows = await pMap(entries, (entry) => checkOne(ctx, entry, deep), deep ? 6 : 4);
+
+  // 体检顺手分类：用刚抓到的首屏标题/分类名做证据，不再为分类单独再打一遍站点。
+  // 失败不影响体检结果，报告里单独带 aiClass，前端能把「没接模型」说清楚。
+  let aiClass = null;
+  if (aiClassify && rows.length) {
+    const samples = {};
+    for (const row of rows) {
+      samples[row.id] = { titles: row.samples || [], classes: row.sampleClasses || [] };
+    }
+    if (typeof ctx.ai?.classifySources === 'function') {
+      aiClass = await ctx.ai
+        .classifySources({ ids: rows.map((r) => r.id), samples, limit: rows.length })
+        .catch((err) => ({ enabled: false, error: err?.message || String(err), checked: 0, applied: 0, changed: 0, skipped: 0, failed: rows.length, rows: [] }));
+    } else {
+      aiClass = {
+        enabled: false,
+        checked: 0,
+        applied: 0,
+        changed: 0,
+        skipped: rows.length,
+        failed: 0,
+        rows: [],
+        reason: 'AI 服务未启用'
+      };
+    }
+  }
+
+  const prev = await loadHealth(ctx);
+  const sources = { ...(prev.sources || {}) };
+  // 分批体检时只覆盖这一批，别把上一批的结果冲掉
+  for (const row of rows) sources[row.id] = row;
+  const involved = all.filter((e) => sources[e.id]);
+  const data = {
+    at: Date.now(),
+    deep: Boolean(deep),
+    total: involved.length,
+    okCount: involved.filter((e) => sources[e.id].ok).length,
+    range: { offset: start, limit: entries.length },
+    sources,
+    ...(aiClass ? { aiClass } : {})
+  };
+  await saveHealth(ctx, data);
+  return data;
+}
+
+/**
+ * 批量复检：把「导入一堆 .js/.py，一条条点测一下」变成一次调用。
+ *
+ * 挑源按 ids / board / engine 三选一，跑的是和体检同一套 checkOne（home 通不通），
+ * 单条几秒、并发 6，100 条大概半分钟。dropDead=true 时顺手把死的删掉——
+ * 源库最怕的不是死源，是死源混在活源里让人以为「这软件不准」。
+ */
+export async function runRecheck(ctx, { ids = null, board = '', engine = '', dropDead = false, concurrency = 6, deep = false, keyword = '测试' } = {}) {
+  let all = ctx.registry.list();
+  if (Array.isArray(ids) && ids.length) {
+    const want = new Set(ids.map(String));
+    all = all.filter((e) => want.has(e.id));
+  }
+  if (board) all = all.filter((e) => boardOf(e.engine) === board);
+  if (engine) all = all.filter((e) => e.engine === engine);
+  if (!all.length) return { total: 0, ok: 0, dead: 0, dropDead: !!dropDead, rows: [], dropped: [] };
+
+  const t0 = Date.now();
+  // 用 probeEntry 而不是 checkOne：checkOne 只看 home，而 drpy / Python 这类源的 home
+  // 是写死的分类表，不发请求也「通过」——18 个过期 drpy 源会全绿，一个都挑不出来。
+  // probeEntry 走 init → home → category → search，跟「测一下」同一套。
+  const rows = await pMap(all, async (entry) => {
+    const report = await probeEntry(entry, { keyword, config: ctx.config, logger: ctx.logger, deep });
+    const ok = report.status === 'alive' || report.status === 'empty';
+    return {
+      id: entry.id,
+      name: entry.name,
+      engine: entry.engine,
+      ok,
+      // 能连上但搜不到，是「留着还能用」和「删了不心疼」中间那档，得单独标出来
+      degraded: report.status === 'empty',
+      status: report.status,
+      stage: report.stage,
+      ms: report.ms,
+      count: report.count || 0,
+      error: report.error || ''
+    };
+  }, Math.max(1, Math.min(12, Number(concurrency) || 6)));
+
+  // 复检结果落盘：清理失效源要在 30 分钟内复用「刚测过且正常」的结论，
+  // 不落盘就只能每次全量重探，手机上点两下要等好几分钟。
+  try {
+    const prev = await loadHealth(ctx);
+    const sources = { ...(prev.sources || {}) };
+    const at = Date.now();
+    for (const row of rows) sources[row.id] = { ...row, at };
+    await saveHealth(ctx, { at, sources });
+  } catch (err) {
+    ctx.logger?.warn?.('体检结果写不出去', { err: err?.message || String(err) });
+  }
+
+  const deadRows = rows.filter((r) => !r.ok);
+  const dropped = [];
+  if (dropDead) {
+    for (const r of deadRows) {
+      const removed = ctx.registry.remove(r.id);
+      if (removed) {
+        ctx.gateway?.invalidate?.(r.id);
+        dropped.push(r.id);
+      }
+    }
+  }
+  return {
+    total: rows.length,
+    ok: rows.length - deadRows.length,
+    dead: deadRows.length,
+    ms: Date.now() - t0,
+    dropDead: !!dropDead,
+    dropped,
+    rows
+  };
+}
+
+export function registerHealth(router, ctx) {
+  router.get('/diag', async (req, url) => {
+    const raw = url.searchParams.get('t') || url.searchParams.get('key') || url.searchParams.get('id') || '';
+    const entry = findEntry(ctx.registry, raw);
+    if (!entry) {
+      return { ok: false, error: `找不到源：${raw}`, hint: '传 t=<t4 key> 或 t=<源 id>，列表见 /t4.json 的 wanyuanId' };
+    }
+    return diagSource(ctx, entry);
+  });
+
+  // 批量复检：POST 因为可能删源，不能挂在 GET 上等人误点
+  router.post('/health-recheck', async (req) => {
+    const body = await readJsonBody(req).catch(() => ({}));
+    return runRecheck(ctx, {
+      ids: Array.isArray(body.ids) ? body.ids : null,
+      board: body.board || '',
+      engine: body.engine || '',
+      dropDead: body.dropDead === true,
+      deep: body.deep === true,
+      keyword: String(body.keyword || '测试').trim() || '测试',
+      concurrency: Number(body.concurrency) || 6
+    });
+  });
+
+  // 搜索实测：体检说「搜不到」之后，点一下当场换三个词搜一遍，
+  // 分清是「站里真没这本书」还是「它把我挡了」—— 前者留着，后者别删
+  router.post('/api/v1/sources/:id/probe-search', async (req, url, params) => {
+    const entry = ctx.registry.get(params.id);
+    if (!entry) return { ok: false, error: `源不存在：${params.id}` };
+    const body = await readJsonBody(req).catch(() => ({}));
+    return probeSearch(ctx, entry, {
+      keywords: Array.isArray(body.keywords) ? body.keywords : [],
+      limit: Math.min(20, Math.max(1, Number(body.limit) || 5))
+    });
+  });
+
+  // 一键分流：把体检标「搜不到」的那批一次实测完，分成 能搜到/规则不对/被挡/搜不动
+  router.post('/api/v1/sources/probe-search-batch', async (req, url) => {
+    const body = await readJsonBody(req).catch(() => ({}));
+    const all = ctx.registry.list({ enabled: true });
+    let entries = all;
+    if (Array.isArray(body.ids) && body.ids.length) {
+      const want = new Set(body.ids.map(String));
+      entries = all.filter((e) => want.has(e.id));
+    } else if (body.board) {
+      entries = all.filter((e) => boardOf(e) === body.board);
+    } else {
+      // 不给 ids 就按体检报告自己挑：搜不到的先修
+      const health = await loadHealth(ctx);
+      entries = all.filter((e) => health.sources?.[e.id]?.search === 0);
+    }
+    return probeSearchBatch(ctx, entries, {
+      limit: Math.min(80, Math.max(1, Number(body.limit) || 40)),
+      concurrency: body.concurrency
+    });
+  });
+
+  router.get('/health-report', async (req, url) => {
+    const refresh = url.searchParams.get('refresh');
+    if (refresh === '1' || refresh === 'true') {
+      const data = await runHealthCheck(ctx, {
+        deep: /^(1|true|yes)$/.test(String(url.searchParams.get('deep') || '')),
+        offset: Number(url.searchParams.get('offset')) || 0,
+        limit: Number(url.searchParams.get('limit')) || 0,
+        ids: (url.searchParams.get('ids') || '').split(',').map((x) => x.trim()).filter(Boolean),
+        aiClassify: /^(1|true|yes)$/.test(String(url.searchParams.get('aiClassify') || ''))
+      });
+      return { ...data, refreshed: true };
+    }
+    const data = await loadHealth(ctx);
+    return {
+      ...data,
+      refreshed: false,
+      stale: !data.at || Date.now() - data.at > 6 * 3600_000,
+      hint: '快体检：?refresh=1（只查首屏）；深度体检：?refresh=1&deep=1（再加翻页/搜索/详情/正文，可配 offset+limit 分批）；/t4.json?only_working=1 会按这份结果过滤'
+    };
+  });
+}
+
+/** /t4.json?only_working=1 用：返回明确的失败源 id 集合（没体检记录的不动）。 */
+export async function failingSourceIds(ctx) {
+  const data = await loadHealth(ctx);
+  const out = new Set();
+  for (const [id, row] of Object.entries(data.sources || {})) {
+    if (row && row.ok === false && !row.error?.includes('超时')) out.add(id);
+  }
+  return out;
+}

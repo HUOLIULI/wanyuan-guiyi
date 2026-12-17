@@ -1,0 +1,76 @@
+/** 内容查询接口：首页、分类、搜索、详情、目录、正文、播放。 */
+import { parseQuery } from '../http.js';
+import { requireSource } from './shared.js';
+import { AppError, ErrorCode } from '../../core/errors.js';
+
+export function registerQueryRoutes(router, ctx) {
+  const { gateway } = ctx;
+
+  router.get('/api/v1/home', async (req, url) => {
+    const q = parseQuery(url);
+    return gateway.home(requireSource(q));
+  });
+
+  // 发现页：不指定源，由网关按口碑源聚一组书架；?refresh=1 强制重拉
+  router.get('/api/v1/discover', async (req, url) => {
+    const q = parseQuery(url);
+    return gateway.discover({
+      limit: Number(q.limit) || 14,
+      refresh: String(q.refresh || '') === '1'
+    });
+  });
+
+  router.get('/api/v1/category', async (req, url) => {
+    const q = parseQuery(url);
+    return gateway.category(requireSource(q), {
+      classId: q.class || q.classId || q.t || '',
+      page: Number(q.page || q.pg) || 1,
+      extend: q.extend
+    });
+  });
+
+  router.get('/api/v1/search', async (req, url) => {
+    const q = parseQuery(url);
+    const page = Number(q.page || q.pg) || 1;
+    // 聚合搜索默认只搜纯净源。要看成人结果必须显式 channel=adult，且成人出口已开。
+    const channel = String(q.channel || 'pure').toLowerCase();
+    if (channel === 'adult') ctx.channels?.assertOpen('adult');
+    return gateway.search({
+      keyword: q.wd || q.keyword || '',
+      page,
+      mediaType: q.mediaType,
+      engine: q.engine,
+      channel,
+      sources: q.source ? String(q.source).split(',') : undefined,
+      limit: Number(q.limit) || 20,
+      concurrency: Number(q.concurrency) || undefined
+    });
+  });
+
+  router.get('/api/v1/detail', async (req, url) => {
+    const q = parseQuery(url);
+    return gateway.detail(requireSource(q), { id: q.id || q.url || '' });
+  });
+
+  router.get('/api/v1/toc', async (req, url) => {
+    const q = parseQuery(url);
+    return gateway.toc(requireSource(q), { id: q.id || q.url || '' });
+  });
+
+  router.get('/api/v1/content', async (req, url) => {
+    const q = parseQuery(url);
+    return gateway.content(requireSource(q), {
+      id: q.id || q.chapterUrl || '',
+      chapterUrl: q.chapterUrl || q.id || '',
+      index: Number(q.index) || 0,
+      title: q.title || ''
+    });
+  });
+
+  router.get('/api/v1/play', async (req, url) => {
+    const q = parseQuery(url);
+    return gateway.play(requireSource(q), { id: q.id || q.url || '', flag: q.flag || '' });
+  });
+}
+
+

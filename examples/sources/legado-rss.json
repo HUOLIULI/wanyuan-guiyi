@@ -1,0 +1,11 @@
+{
+  "rssSourceName": "示例·订阅源",
+  "rssSourceUrl": "__BASE__/rss/",
+  "rssSourceGroup": "示例",
+  "ruleArticles": "@css:.article",
+  "ruleTitle": "tag.h2@text",
+  "ruleLink": "tag.h2@tag.a@href",
+  "rulePubDate": "class.date@text",
+  "ruleDescription": "class.desc@text",
+  "ruleContent": "@css:.content@html"
+}

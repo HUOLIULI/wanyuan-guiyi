@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "modules": {
+    "sources-core": {
+      "enabled": true,
+      "installed": true,
+      "enabledAt": 1797395865558
+    },
+    "suite": {
+      "enabled": true,
+      "installed": true,
+      "enabledAt": 1797395865576
+    },
+    "packs-cn": {
+      "installed": true,
+      "enabled": true,
+      "dir": "/home/user/Doubao/chats/38460667841380098/wanyuan/src/modules/builtin/packs-cn",
+      "origin": "builtin",
+      "packs": {
+        "tingshu": {
+          "importedAt": 1797396544987,
+          "imported": 5,
+          "failed": 0
+        },
+        "manhua": {
+          "importedAt": 1797396545070,
+          "imported": 3,
+          "failed": 0
+        },
+        "duanju": {
+          "importedAt": 1797396545210,
+          "imported": 9,
+          "failed": 15
+        },
+        "diantai": {
+          "importedAt": 1797396545295,
+          "imported": 2,
+          "failed": 0
+        },
+        "yingshi": {
+          "importedAt": 1797396545686,
+          "imported": 103,
+          "failed": 4
+        }
+      },
+      "enabledAt": 1797396506110
+    },
+    "theme": {
+      "enabled": true,
+      "installed": true,
+      "enabledAt": 1797395866484
+    },
+    "jdd": {
+      "enabled": true,
+      "installed": true,
+      "enabledAt": 1797395866916
+    },
+    "danmu": {
+      "enabled": true,
+      "installed": true,
+      "enabledAt": 1797395866987
+    },
+    "music": {
+      "enabled": true,
+      "installed": true,
+      "enabledAt": 1797395867379
+    },
+    "adult": {
+      "enabled": false,
+      "installed": true,
+      "enabledAt": 1797396268023
+    },
+    "demo-node": {
+      "enabled": true,
+      "installed": true,
+      "enabledAt": 1797427103227
+    },
+    "hghubx": {
+      "enabled": true,
+      "installed": true,
+      "enabledAt": 1797428770675
+    }
+  }
+}

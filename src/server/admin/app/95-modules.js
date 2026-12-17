@@ -1,0 +1,457 @@
+  // ---------------- 模块 ----------------
+  // 合并进来的项目全都挂在这里：一个大模块套若干子模块，每个子模块能单独停、单独卸。
+  // 这一页只做三件事：看清谁在跑、把它启停、不要了就卸掉。
+  var modState = { data: null, filter: '', busy: false, open: {}, sig: '' };
+
+  function modBadge(status){
+    var map = {
+      running: ['ok', '运行中'],
+      ready: ['muted', '已就绪'],
+      starting: ['warn', '启动中'],
+      disabled: ['muted', '未启用'],
+      'need-deps': ['warn', '缺依赖'],
+      unsupported: ['warn', '当前设备不支持'],
+      missing: ['bad', '缺文件'],
+      error: ['bad', '出错']
+    };
+    var m = map[status] || ['muted', status || '未知'];
+    return el('span', { class: 'badge ' + m[0], text: m[1] });
+  }
+
+  function modKindTag(kind){
+    var t = { native: '内置', service: '子服务', binary: '二进制' }[kind] || kind || '';
+    return el('span', { class: 'tag', text: t });
+  }
+
+  /** 状态签名：只有会影响卡片内容的东西变了才重画，日志/展开不丢。 */
+  function modSig(d){
+    var out = [];
+    (d.modules || []).forEach(function(root){
+      out.push(root.id + ':' + root.status);
+      (root.children || []).forEach(function(m){
+        out.push(m.id + ':' + m.status + ':' + (m.sourceCount || 0) + ':' + (m.error || '') + ':' + (m.webEntry || ''));
+      });
+    });
+    return out.join('|');
+  }
+
+  /** 轮询前把用户正在看的日志/展开状态摘下来，换完数据再挂回去。 */
+  function modUiState(d){
+    var keep = {};
+    (d && d.modules || []).forEach(function(root){
+      (root.children || []).forEach(function(m){
+        if (m._logsOpen || m._logs) keep[m.id] = { open: m._logsOpen, logs: m._logs };
+      });
+    });
+    return keep;
+  }
+
+  function loadModules(opts){
+    var host = $('#modTree');
+    if (modState.busy) return Promise.resolve();
+    modState.busy = true;
+    if (host) host.setAttribute('data-loading', '1');
+    var ui = modUiState(modState.data);
+    return api('/api/v1/modules').then(function(data){
+      var sig = modSig(data);
+      Object.keys(ui).forEach(function(id){
+        (data.modules || []).forEach(function(root){
+          (root.children || []).forEach(function(m){
+            if (m.id === id) { m._logsOpen = ui[id].open; m._logs = ui[id].logs; }
+          });
+        });
+      });
+      var changed = sig !== modState.sig;
+      modState.data = data;
+      modState.sig = sig;
+      // 轮询时状态没变就不重画，避免每 10 秒把用户展开的卡片和日志合上
+      if (changed || (opts && opts.force)) {
+        renderModules();
+        renderOutlets();
+        renderLaunch();
+      } else {
+        renderOutlets();
+      }
+    }).catch(function(err){
+      if (host) host.textContent = '模块系统没有启动：' + (err.message || err);
+    }).finally(function(){
+      modState.busy = false;
+      if (host) host.removeAttribute('data-loading');
+    });
+  }
+
+  /** 出口开关：圣人出口由模块存活决定，页面上只暴露「开/关」这一个动作。 */
+  function renderOutlets(){
+    var d = modState.data;
+    if (!d) return;
+    var st = d.channels || {};
+    var pure = st.pure || { enabled: true };
+    var adult = st.adult || { enabled: false };
+    var stats = (d.summary || {}).channels || {};
+    var sw = $('#adultSw');
+    if (sw) sw.checked = !!adult.enabled;
+    var hint = $('#adultHint');
+    if (hint) {
+      hint.textContent = adult.enabled ? '已开放 · 仅圣人出口可见' : '默认关闭';
+      hint.title = adult.enabled ? '' : (adult.reason || '需启用圣人模块');
+    }
+    var pc = $('#pureCount'); if (pc) pc.textContent = stats.pure != null ? stats.pure + ' 个源' : '';
+    var ac = $('#adultCount'); if (ac) ac.textContent = stats.adult != null ? stats.adult + ' 个源' : '';
+    var pe = $('#outletPure'); if (pe) pe.classList.toggle('off', !pure.enabled);
+    var ae = $('#outletAdult'); if (ae) ae.classList.toggle('off', !adult.enabled);
+    var s = $('#modSummary');
+    if (s) {
+      var sum = d.summary || {};
+      s.textContent = '共 ' + sum.total + ' 个模块 · 启用 ' + sum.enabled + ' · 运行 ' + sum.running +
+        (sum.error ? ' · 异常 ' + sum.error : '') + ' · 10 秒自动刷新';
+    }
+  }
+
+  // 启动台图标：Phosphor regular，24 视框以内联 SVG 放，不额外拉图标字体
+  var LC_ICONS = {
+    book: '<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M232,48H160a40,40,0,0,0-32,16A40,40,0,0,0,96,48H24a8,8,0,0,0-8,8V200a8,8,0,0,0,8,8H96a24,24,0,0,1,24,24,8,8,0,0,0,16,0,24,24,0,0,1,24-24h72a8,8,0,0,0,8-8V56A8,8,0,0,0,232,48ZM96,192H32V64H96a24,24,0,0,1,24,24V200A39.81,39.81,0,0,0,96,192Zm128,0H160a39.81,39.81,0,0,0-24,8V88a24,24,0,0,1,24-24h64Z"/></svg>',
+    play: '<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M232.4,114.49,88.32,26.35a16,16,0,0,0-16.2-.3A15.86,15.86,0,0,0,64,39.87V216.13A15.94,15.94,0,0,0,80,232a16.07,16.07,0,0,0,8.36-2.35L232.4,141.51a15.81,15.81,0,0,0,0-27ZM80,215.94V40l143.83,88Z"/></svg>',
+    film: '<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M232,216H183.36A103.95,103.95,0,1,0,128,232H232a8,8,0,0,0,0-16ZM40,128a88,88,0,1,1,88,88A88.1,88.1,0,0,1,40,128Zm88-24a24,24,0,1,0-24-24A24,24,0,0,0,128,104Zm0-32a8,8,0,1,1-8,8A8,8,0,0,1,128,72Zm24,104a24,24,0,1,0-24,24A24,24,0,0,0,152,176Zm-32,0a8,8,0,1,1,8,8A8,8,0,0,1,120,176Zm56-24a24,24,0,1,0-24-24A24,24,0,0,0,176,152Zm0-32a8,8,0,1,1-8,8A8,8,0,0,1,176,120ZM80,104a24,24,0,1,0,24,24A24,24,0,0,0,80,104Zm0,32a8,8,0,1,1,8-8A8,8,0,0,1,80,136Z"/></svg>',
+    music: '<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M210.3,56.34l-80-24A8,8,0,0,0,120,40V148.26A48,48,0,1,0,136,184V98.75l69.7,20.91A8,8,0,0,0,216,112V64A8,8,0,0,0,210.3,56.34ZM88,216a32,32,0,1,1,32-32A32,32,0,0,1,88,216ZM200,101.25l-64-19.2V50.75L200,70Z"/></svg>'
+  };
+
+  /** 已就绪的前端做成启动台：不用展开卡片，也不用量端口，点一下就到。 */
+  function renderLaunch(){
+    var host = $('#modLaunch');
+    var d = modState.data;
+    if (!host || !d) return;
+    var items = [{ name: '统一网页前端', path: '/app/', desc: '阅读 / 影视 / 音乐', icon: 'book' }];
+    (d.modules || []).forEach(function(root){
+      (root.children || []).forEach(function(m){
+        if (m.installed && isLive(m) && m.webEntry) items.push({ name: m.name, path: m.webEntry, desc: m.id, icon: m.id === 'music' ? 'music' : (m.id === 'jdd' ? 'play' : (m.id === 'hghubx' ? 'film' : 'book')) });
+      });
+    });
+    host.replaceChildren();
+    host.hidden = !items.length;
+    items.forEach(function(it){
+      var dot = el('span', { class: 'lc-dot' });
+      dot.innerHTML = LC_ICONS[it.icon] || LC_ICONS.book;
+      host.append(el('a', {
+        class: 'launchcard', href: withToken(it.path), target: '_blank', rel: 'noopener',
+        title: it.name + ' · ' + it.path
+      }, [
+        dot,
+        el('span', { class: 'lc-txt' }, [
+          el('b', { text: it.name }),
+          el('em', { text: it.desc })
+        ]),
+        el('span', { class: 'lc-arrow', text: '›' })
+      ]));
+    });
+  }
+
+  function modMatches(m){
+    var kw = modState.filter.trim().toLowerCase();
+    if (!kw) return true;
+    return ((m.id || '') + ' ' + (m.name || '') + ' ' + (m.tags || []).join(' ')).toLowerCase().indexOf(kw) >= 0;
+  }
+
+  function modToggle(m){
+    if (m.status === 'starting') { toast('正在启动，稍等一下'); return; }
+    var on = isLive(m);
+    var path = '/api/v1/modules/' + encodeURIComponent(m.id) + (on ? '/disable' : '/enable');
+    return api(path, { method: 'POST', body: {} })
+      .then(function(){ toast((on ? '已停用 ' : '已启用 ') + m.name); return loadModules(); })
+      .catch(fail);
+  }
+
+  /** 动作里的 logs 不再只是清单上的一个词：点开就在卡片里看，出问题不用去翻服务器终端。 */
+  function modLogs(m, btn){
+    if (m._logsOpen) {
+      m._logsOpen = false;
+      renderModules();
+      return;
+    }
+    busy(btn, true);
+    api('/api/v1/modules/' + encodeURIComponent(m.id) + '/actions/logs', { method: 'POST', body: {} })
+      .then(function(r){
+        m._logs = (r && r.logs) || [];
+        m._logsOpen = true;
+        renderModules();
+      })
+      .catch(fail)
+      .finally(function(){ busy(btn, false); });
+  }
+
+  /** 重拉子服务的源清单：上游加了/删了源，不用停启模块。 */
+  function modResync(m, btn){
+    busy(btn, true);
+    api('/api/v1/modules/' + encodeURIComponent(m.id) + '/actions/resync-sources', { method: 'POST', body: {} })
+      .then(function(r){
+        toast('已重并入：' + r.total + ' 条（纯净 ' + r.pure + ' · 圣人 ' + r.adult + '）');
+        return loadModules();
+      })
+      .catch(fail)
+      .finally(function(){ busy(btn, false); });
+  }
+
+  function modUninstall(m){
+    var extra = m.channel === 'adult' ? '\n圣人出口会一起关掉。' : '';
+    var n = m.sourceCount || 0;
+    if (!confirm('卸载「' + m.name + '」？\n\n会停掉它的服务，并从源表摘掉 ' + n + ' 条源，模块包移入回收站（可重装）。' + extra)) return;
+    api('/api/v1/modules/' + encodeURIComponent(m.id), { method: 'DELETE' })
+      .then(function(r){ toast('已卸载 ' + m.name + '，摘掉 ' + ((r && r.sources) || []).length + ' 个源'); return loadModules(); })
+      .catch(fail);
+  }
+
+  /** 单个包直接导入：包清单已经列在面板里，不需要再弹 prompt 让人背 id。 */
+  function modImportOne(m, pack){
+    toast('导入中：' + (pack.label || pack.id));
+    return api('/api/v1/modules/' + encodeURIComponent(m.id) + '/actions/import-pack', { method: 'POST', body: { pack: pack.id } })
+      .then(function(r){
+        toast((pack.label || pack.id) + '：新增 ' + r.imported + ' 条，重复 ' + (r.duplicated || 0));
+        log('导入源包 ' + pack.id, r);
+        return loadModules();
+      })
+      .catch(fail);
+  }
+
+  function modImportPack(m){
+    var packs = m.packs || [];
+    if (!packs.length) { toast('这个模块没有源包可导入', true); return; }
+    var labels = packs.map(function(p, i){ return (i + 1) + '. ' + (p.label || p.id) + ' (' + p.id + ')'; }).join('\n');
+    var pick = prompt('要导入哪个源包？填序号或 id：\n\n' + labels, packs.length === 1 ? packs[0].id : '');
+    if (!pick) return;
+    var pack = /^\d+$/.test(pick) ? (packs[Number(pick) - 1] || {}).id : pick;
+    if (!pack) return;
+    toast('导入中：' + pack);
+    api('/api/v1/modules/' + encodeURIComponent(m.id) + '/actions/import-pack', { method: 'POST', body: { pack: pack } })
+      .then(function(r){
+        toast('导入完成：' + r.imported + ' 个源，重复 ' + (r.duplicated || 0));
+        log('导入源包 ' + pack, r);
+        return loadModules();
+      })
+      .catch(fail);
+  }
+
+  function modRow(m){
+    var actions = el('div', { class: 'modacts' });
+    // supported === false 是主服务按 requireArch 算出来的硬结论，不是某次启动失败：
+    // 这种模块不给「启用」按钮，避免用户点了只收获一句 unsupported。
+    var notSupported = m.supported === false || m.status === 'unsupported';
+    if (m.installed && !m.system) {
+      var st = m.status;
+      if (notSupported) {
+        actions.append(el('span', { class: 'tag', text: '仅 ' + ((m.requireArch || []).join('/') || '指定架构'), title: m.supportReason || '' }));
+      } else {
+        actions.append(el('button', {
+          class: 'btn mini',
+          text: st === 'starting' ? '启动中' : (isLive(m) ? '停用' : '启用'),
+          disabled: st === 'starting' ? 'disabled' : null,
+          onclick: function(){ modToggle(m); }
+        }));
+      }
+    }
+    if (m.packs && m.packs.length) {
+      actions.append(el('button', { class: 'btn mini', text: '导入源包', onclick: function(){ modImportPack(m); } }));
+    }
+    if ((m.kind === 'service' || m.kind === 'binary') && m.installed && isLive(m)) {
+      // 有 webEntry 的项目（聚多多 / LX / hghubx）直接打开它自己的网页；
+      // 没有网页界面的（弹幕）才落到接口索引，别把「有前端」的也标成「接口」。
+      // 没跑起来的模块不给「打开」：点进去只有 503，真正该点的是左边的「启用」。
+      var entry = m.webEntry || '';
+      actions.append(el('a', {
+        class: 'btn mini',
+        href: withToken(entry || ('/m/' + m.id + '/')),
+        target: '_blank',
+        rel: 'noopener',
+        text: entry || !m.infoRoot ? '打开' : '接口',
+        title: entry ? '打开项目自带网页' : (m.infoRoot ? '这个服务没有网页界面，按钮打开的是接口索引' : '打开模块页面')
+      }));
+    }
+    // 子服务的 logs 由内核统一实现，不依赖各项目在清单里声明；声明了的（圣人/插件）也照旧给。
+    if (m.installed && m.sourceExport && isLive(m)) {
+      actions.append(el('button', { class: 'btn mini', text: '重并入', title: '重新拉取这个子服务的源清单，新增的进来、删掉的摘掉',
+        onclick: function(){ modResync(m, this); } }));
+    }
+    if (m.installed && (m.kind === 'service' || (m.actions || []).indexOf('logs') >= 0)) {
+      actions.append(el('button', { class: 'btn mini', text: m._logsOpen ? '收起日志' : '日志',
+        onclick: function(){ modLogs(m, this); } }));
+    }
+    if (m.installed && !m.system) {
+      actions.append(el('button', { class: 'btn mini', text: '卸载', onclick: function(){ modUninstall(m); } }));
+    }
+
+    var head = el('div', { class: 'modhead' }, [
+      el('button', { class: 'modname', onclick: function(){
+        modState.open[m.id] = !modState.open[m.id];
+        renderModules();
+      } }, [
+        el('span', { class: 'caret' + (modState.open[m.id] ? ' open' : ''), text: '›' }),
+        el('b', { text: m.name }),
+        el('span', { class: 'mono muted', text: m.id })
+      ]),
+      modKindTag(m.kind),
+      m.channel === 'adult' ? el('span', { class: 'tag', text: '圣人' }) : null,
+      modBadge(m.status),
+      el('span', { class: 'spacer' }),
+      actions
+    ]);
+
+    var meta = [];
+    // 子服务只在回环上随机取端口，对外统一走 7788：卡片上只给路径，不给数字。
+    if (m.service) meta.push('入口 /m/' + m.id + ' · 仅 7788 对外');
+    if (m.sourceCount) {
+      var sc = m.sourceChannels || {};
+      meta.push('源 ' + m.sourceCount + ' 条' + (m.sourceExport ? '（纯净 ' + (sc.pure || 0) + ' · 圣人 ' + (sc.adult || 0) + '）' : ''));
+    }
+    // 平台不兼容的模块先说清楚，省得当成故障排查
+    if (m.supported === false) meta.push(m.supportReason || '本机架构不支持，请放到 arm64 设备运行');
+    if (m.error) meta.push(m.error);
+    var sub = el('div', { class: 'modmeta muted', text: meta.join(' · ') });
+
+    var kids = [head, sub];
+    if (modState.open[m.id]) {
+      kids.push(el('p', { class: 'hint', text: m.desc || '' }));
+      if ((m.requires || []).length) kids.push(el('p', { class: 'hint', text: '依赖：' + m.requires.join(', ') }));
+      if ((m.packs || []).length) {
+        var list = el('div', { class: 'packlist' });
+        m.packs.forEach(function(p){
+          var imp = p.imported || 0;
+          var btn = el('button', { class: 'btn mini', text: imp ? '再导一次' : '导入', title: p.path || '',
+            onclick: function(){ busy(btn, true); modImportOne(m, p).finally(function(){ busy(btn, false); }); } });
+          // 包名和分类名撞车时不重复写一遍（「听书」包里再标一个「听书 · 电台」纯属噪音）
+          var catShort = String(p.categoryLabel || '').split(' · ')[0];
+          var showCat = p.category && catShort && catShort !== String(p.label || '').split(' · ')[0];
+          list.append(el('div', { class: 'packrow' }, [
+            el('div', { class: 'packname' }, [
+              el('b', { text: p.label || p.id }),
+              showCat ? el('span', { class: 'tag', text: p.categoryLabel }) : null,
+              p.channel === 'adult' ? el('span', { class: 'tag danger', text: '圣人' }) : null,
+              p.auto ? el('span', { class: 'tag', text: '自动' }) : null
+            ]),
+            el('div', { class: 'packmeta', text: imp ? '已导入 ' + imp + ' 条' : '未导入' }),
+            btn
+          ]));
+        });
+        kids.push(list);
+      }
+      if (m._logsOpen) {
+        var lines = (m._logs || []).slice(-120).join('\n');
+        kids.push(el('pre', { class: 'modlogs', text: lines || '（还没有日志）' }));
+      }
+      if (m.actions && m.actions.length) {
+        kids.push(el('p', { class: 'hint', text: '动作：' + m.actions.join(' / ') }));
+      }
+    }
+    return el('div', { class: 'modrow' + (m.status === 'error' ? ' err' : '') }, kids);
+  }
+
+  function renderModules(){
+    var host = $('#modTree');
+    var d = modState.data;
+    if (!host || !d) return;
+    host.replaceChildren();
+    (d.modules || []).forEach(function(root){
+      if (!modMatches(root)) return;
+      var box = el('div', { class: 'modcard' }, [
+        el('div', { class: 'modcardhead' }, [
+          el('div', {}, [
+            el('b', { text: root.name }),
+            el('span', { class: 'mono muted', text: ' ' + root.id })
+          ]),
+          modBadge(root.status),
+          el('span', { class: 'spacer' }),
+          el('span', { class: 'muted', text: (root.children || []).length + ' 个子模块' })
+        ]),
+        el('p', { class: 'hint', text: root.desc || '' })
+      ]);
+      // 按分组分块：内核 / 内容源 / 增强服务 / 设备插件 / 圣人专区。
+      // 多个模块平铺时，「源包」和「子服务」混在一起看不出层次，这就是「分类很杂」的由来。
+      var rows = el('div', { class: 'modrows' });
+      var groups = (d.groups || []);
+      var buckets = new Map();
+      (root.children || []).forEach(function(m){
+        if (!modMatches(m)) return;
+        var g = m.group || '';
+        if (!buckets.has(g)) buckets.set(g, []);
+        buckets.get(g).push(m);
+      });
+      var order = groups.map(function(g){ return g.id; });
+      var keys = [...buckets.keys()].sort(function(a, b){
+        var ia = order.indexOf(a), ib = order.indexOf(b);
+        return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib);
+      });
+      keys.forEach(function(key){
+        var meta = groups.filter(function(g){ return g.id === key; })[0] || { label: key || '其他', desc: '' };
+        rows.append(el('div', { class: 'modgroup', title: meta.desc || '' }, [
+          el('b', { text: meta.label }),
+          el('span', { text: buckets.get(key).length + ' 个' })
+        ]));
+        buckets.get(key).forEach(function(m){ rows.append(modRow(m)); });
+      });
+      box.append(rows);
+      host.append(box);
+    });
+    if (!host.childNodes.length) {
+      host.append(el('div', { class: 'muted', text: '没有匹配的模块' }));
+    }
+  }
+
+  (function bindModules(){
+    var q = $('#modQ');
+    if (q) q.addEventListener('input', function(){ modState.filter = q.value; renderModules(); });
+    var r = $('#btnModReload');
+    if (r) r.addEventListener('click', function(){ busy(r, true); loadModules().finally(function(){ busy(r, false); }); });
+    var scan = $('#btnModScan');
+    if (scan) scan.addEventListener('click', function(){
+      busy(scan, true);
+      api('/api/v1/modules/scan', { method: 'POST', body: {} })
+        .then(function(out){
+          var n = (out.added || []).length;
+          if (n) {
+            toast('发现 ' + n + ' 个新项目，已登记；确认无误后点「启用」');
+            log('扫描新项目', out);
+          } else {
+            toast('没有发现新项目；把 Node 项目目录放进 apps/local 后再试');
+          }
+          return loadModules();
+        })
+        .catch(fail)
+        .finally(function(){ busy(scan, false); });
+    });
+    var all = $('#btnModStartAll');
+    if (all) all.addEventListener('click', function(){
+      var list = [];
+      (modState.data && modState.data.modules || []).forEach(function(root){
+        (root.children || []).forEach(function(m){
+          // 「全部启动」只拉起常规服务：圣人模块要单独开（它同时是出口闸门），
+          if (m.channel === 'adult' || m.kind === 'binary' || m.supported === false) return;
+          if (m.installed && (m.status === 'disabled' || m.status === 'error')) list.push(m);
+        });
+      });
+      if (!list.length) { toast('没有需要启动的模块'); return; }
+      busy(all, true);
+      Promise.all(list.map(function(m){
+        return api('/api/v1/modules/' + encodeURIComponent(m.id) + '/enable', { method: 'POST', body: {} }).catch(function(){ return null; });
+      })).then(function(){ toast('已发起启动 ' + list.length + ' 个模块'); return loadModules(); })
+        .finally(function(){ busy(all, false); });
+    });
+
+    var sw = $('#adultSw');
+    if (sw) sw.addEventListener('change', function(){
+      var on = sw.checked;
+      if (on && !confirm('打开圣人出口？\n\n只有在圣人模块正常运行后才会生效；关闭时出口直接 403。')) {
+        sw.checked = false;
+        return;
+      }
+      api('/api/v1/channels/adult', { method: 'POST', body: { enabled: on } })
+        .then(function(){ toast(on ? '正在启用圣人出口…' : '已关闭圣人出口'); return loadModules(); })
+        .catch(function(err){ sw.checked = !on; fail(err); });
+    });
+
+    // 只在这一页、页面可见、没有展开菜单时轮询：模块进程会在后台自己重启，
+    // 用户切回来看到的应该是最新状态，而不是十分钟前的「运行中」。
+    setInterval(function(){
+      var view = $('#view-modules');
+      if (!view || !view.classList.contains('on')) return;
+      if (document.visibilityState !== 'visible') return;
+      if (modState.busy || document.querySelector('details.advmenu[open]')) return;
+      loadModules();
+    }, 10000);
+  })();

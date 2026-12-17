@@ -1,0 +1,36 @@
+{
+  "id": "sources-core",
+  "name": "源管理 · 双出口",
+  "parent": "suite",
+  "kind": "native",
+  "system": true,
+  "group": "core",
+  "order": 10,
+  "version": "1.0.0",
+  "desc": "源注册表本体。对外只开两个出口：纯净(pure) 与 圣人(adult)；圣人出口默认关闭，未启用时直接 403，不返回空列表。系统模块不可卸载。",
+  "tags": [
+    "系统",
+    "源管理",
+    "双出口"
+  ],
+  "entry": "index.js",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/outlets",
+      "action": "outlets",
+      "desc": "两个出口的地址、开关、源数量"
+    },
+    {
+      "method": "GET",
+      "path": "/channels",
+      "action": "channels",
+      "desc": "频道统计（纯净/圣人/启用状态）"
+    }
+  ],
+  "actions": [
+    "outlets",
+    "channels",
+    "classify"
+  ]
+}

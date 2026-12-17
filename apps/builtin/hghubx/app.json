@@ -1,0 +1,61 @@
+{
+  "id": "hghubx",
+  "name": "影视源本地服务（115 源合并版）",
+  "desc": "原 hghubx 影视源服务：115 个源合并去重，只有源状态页（无浏览/播放前端），启动后按纯净/成人自动并入 T4；原包启动，端口收口，出口 /m/hghubx/。",
+  "dir": "../../../vendor/projects/hghubx",
+  "entry": "hghubx.js",
+  "args": [
+    "--port",
+    "{port}"
+  ],
+  "healthPath": "/",
+  "startMs": 30000,
+  "order": 35,
+  "version": "1.0.0",
+  "tags": [
+    "影视",
+    "源服务",
+    "115源"
+  ],
+  "bridgeRewrite": true,
+  "infoRoot": false,
+  "webEntry": "/m/hghubx/",
+  "outlets": [
+    {
+      "label": "影视源网页版",
+      "path": "/m/hghubx/",
+      "desc": "115 个源的状态页：列表 / CMS / 自检"
+    }
+  ],
+  "apiIndex": [
+    {
+      "path": "/",
+      "desc": "源列表与状态"
+    },
+    {
+      "path": "/api/home?src=源id",
+      "desc": "首页列表"
+    },
+    {
+      "path": "/api/search?src=源id&wd=关键词",
+      "desc": "搜索"
+    },
+    {
+      "path": "/api/detail?src=源id&id=条目id",
+      "desc": "详情"
+    },
+    {
+      "path": "/api/play?src=源id&id=条目id&ep=1",
+      "desc": "播放地址"
+    },
+    {
+      "path": "/cms/源id?ac=list",
+      "desc": "TVBox CMS 兼容接口"
+    }
+  ],
+  "rewriteUrls": true,
+  "sourceExport": {
+    "path": "/config",
+    "timeout": 20000
+  }
+}
