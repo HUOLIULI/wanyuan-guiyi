@@ -64,6 +64,8 @@ if [ -d vendor/projects ]; then
            "$APP/vendor/projects/$name/.github" \
            "$APP/vendor/projects/$name/node_modules/.cache" \
            "$APP/vendor/projects/$name/node_modules/.vitest-cache"
+    # 子项目可能自带 .env / 凭证 / 私钥；安装包只允许带 .env.example，绝不能再把开发机密钥发出去。
+    find "$APP/vendor/projects/$name" -type f \( -name '.env' -o -name '.env.*' -o -name 'credentials.json' -o -name '*.pem' -o -name '*.key' \) ! -name '*.example' -delete 2>/dev/null || true
     echo "   子项目 $name $(du -sh "$APP/vendor/projects/$name" | cut -f1)"
   done
 fi
