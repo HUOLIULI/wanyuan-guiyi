@@ -4071,3 +4071,151 @@ code,kbd,pre,.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
   .quality-gate{align-items:flex-start;padding:10px 12px}
   .quality-gate .btn{margin-left:0;width:100%;justify-content:center}
 }
+
+/* ═══════════════════════════════════════════════════════════════════════
+   v2.9.0 · Liquid Glass 光学层
+   - 背景不是静态渐变：两团低饱和光斑缓慢漂移，玻璃才有东西可折射
+   - 指针位置作为高光中心，卡片边缘保留 1px 镜面高光
+   - 只在首屏和源清单外框使用重模糊；表格正文仍是深底，保证可读性
+   ═══════════════════════════════════════════════════════════════════════ */
+body[data-skin]{
+  --mx:18%; --my:6%;
+  background-image:
+    radial-gradient(52% 42% at var(--mx) var(--my),var(--sk-glow),transparent 64%),
+    radial-gradient(46% 38% at 88% 4%,var(--sk-glow2),transparent 66%),
+    radial-gradient(58% 48% at 46% 108%,var(--sk-glow),transparent 70%),
+    linear-gradient(180deg,var(--sk-bg) 0%,var(--sk-bg2) 52%,var(--sk-bg) 100%);
+  background-size:160% 160%,150% 150%,170% 170%,auto;
+  animation:wy-liquid-bg 24s ease-in-out infinite alternate;
+}
+@keyframes wy-liquid-bg{
+  0%{background-position:0% 0%,100% 0%,30% 100%,0 0}
+  50%{background-position:18% 10%,78% 12%,58% 84%,0 0}
+  100%{background-position:42% 4%,54% 22%,42% 72%,0 0}
+}
+.app-shell::before{
+  content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
+  background:radial-gradient(520px circle at var(--mx) var(--my),var(--sk-glow),transparent 68%);
+  opacity:.36;filter:blur(18px);mix-blend-mode:screen;
+}
+.pool-bento::before{
+  animation:wy-liquid-drift 20s ease-in-out infinite alternate;
+  will-change:transform;
+}
+@keyframes wy-liquid-drift{
+  0%{transform:translate3d(-2%,0,0) scale(1)}
+  50%{transform:translate3d(2%,-2%,0) scale(1.05)}
+  100%{transform:translate3d(-1%,2%,0) scale(.98)}
+}
+.bento-main,.bento-types,.bento-mini{
+  border-color:color-mix(in srgb,var(--sk-acc) 24%,var(--sk-rim));
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.30),
+    inset 0 -1px 0 rgba(255,255,255,.045),
+    inset 0 0 0 1px rgba(255,255,255,.035),
+    0 24px 60px -34px #000,
+    0 0 34px -16px var(--sk-halo);
+}
+.bento-main::before,.bento-types::before,.bento-mini::before{
+  background:
+    radial-gradient(100% 86% at 8% -24%,rgba(255,255,255,.20),transparent 44%),
+    radial-gradient(74% 70% at 100% 0%,var(--sk-glow2),transparent 62%);
+}
+.bento-main > *,.bento-types > *,.bento-mini > *{position:relative;z-index:1}
+.bento-main::after{
+  content:"";position:absolute;inset:-2px;border-radius:inherit;pointer-events:none;z-index:0;
+  background:
+    radial-gradient(38% 70% at 88% 4%,rgba(255,255,255,.20),transparent 60%),
+    linear-gradient(112deg,transparent 34%,rgba(255,255,255,.13) 46%,transparent 58%);
+  background-size:auto,260% 100%;
+  opacity:.55;mix-blend-mode:screen;
+  animation:wy-specular 9s ease-in-out infinite;
+}
+@keyframes wy-specular{
+  0%,62%{background-position:0 0,-120% 0;opacity:.30}
+  82%{background-position:0 0,120% 0;opacity:.62}
+  100%{background-position:0 0,180% 0;opacity:.30}
+}
+.data-shell{
+  box-shadow:
+    inset 0 1px 0 var(--sk-rim2),
+    inset 0 0 76px -48px var(--sk-glow),
+    0 28px 70px -48px #000;
+}
+.data-shell::after{
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:0;
+  background:
+    linear-gradient(118deg,rgba(255,255,255,.075),transparent 18%,transparent 82%,rgba(255,255,255,.035)),
+    radial-gradient(70% 30% at 50% -12%,var(--sk-glow),transparent 70%);
+  opacity:.55;mix-blend-mode:screen;
+}
+.data-shell > *{position:relative;z-index:1}
+.data-shell > .wrap{
+  background:
+    radial-gradient(100% 70% at 50% -20%,rgba(255,255,255,.04),transparent 62%),
+    rgba(3,6,15,.48);
+}
+.data-shell .wrap tbody tr{
+  background-image:linear-gradient(90deg,rgba(255,255,255,.018),transparent 22%,transparent 78%,rgba(255,255,255,.012));
+}
+.data-shell .wrap tbody tr:hover{
+  background-image:linear-gradient(90deg,var(--sk-acc-soft),transparent 34%,transparent 78%,var(--sk-acc-soft));
+}
+@media (max-width:560px){
+  body[data-skin]{animation:none;background-size:auto}
+  .app-shell::before{display:none}
+  .pool-bento::before{animation:none}
+  .bento-main::after{animation:none;opacity:.35}
+  .bento-main,.bento-types,.bento-mini{-webkit-backdrop-filter:blur(18px) saturate(1.2);backdrop-filter:blur(18px) saturate(1.2)}
+}
+@media (prefers-reduced-motion:reduce){
+  body[data-skin],.pool-bento::before,.bento-main::after{animation:none}
+}
+
+/* 玻璃再推一档：让卡片内部有可见的冷光云，而不是一整块深色渐变 */
+.bento-main,.bento-types,.bento-mini{
+  overflow:hidden;
+  border-top-color:rgba(255,255,255,.34);
+  border-left-color:color-mix(in srgb,var(--sk-acc) 30%,var(--sk-rim));
+  background:
+    linear-gradient(158deg,rgba(255,255,255,.17),transparent 21%,transparent 72%,rgba(255,255,255,.035)),
+    radial-gradient(80% 130% at 0% 0%,color-mix(in srgb,var(--sk-acc) 22%,transparent),transparent 62%),
+    radial-gradient(86% 116% at 100% 100%,color-mix(in srgb,var(--sk-acc2) 18%,transparent),transparent 66%),
+    linear-gradient(180deg,var(--sk-glass1),var(--sk-glass2));
+  -webkit-backdrop-filter:blur(38px) saturate(1.65) brightness(1.05);
+  backdrop-filter:blur(38px) saturate(1.65) brightness(1.05);
+}
+.bento-main::before,.bento-types::before,.bento-mini::before{
+  inset:-18%;
+  background:
+    conic-gradient(from 155deg at 18% 12%,var(--sk-glow),transparent 26%,var(--sk-glow2) 48%,transparent 72%,var(--sk-glow)),
+    radial-gradient(70% 60% at 18% 0%,rgba(255,255,255,.16),transparent 58%);
+  filter:blur(26px);
+  opacity:.55;
+  transform:scale(1.08);
+}
+.bento-main::after{
+  inset:0;border-radius:inherit;
+  background:
+    linear-gradient(180deg,rgba(255,255,255,.20),transparent 16%),
+    radial-gradient(38% 70% at 88% 4%,rgba(255,255,255,.25),transparent 60%),
+    linear-gradient(112deg,transparent 32%,rgba(255,255,255,.16) 47%,transparent 60%);
+  background-size:auto,auto,260% 100%;
+  opacity:.60;
+}
+@media (max-width:900px){
+  .bento-main,.bento-types,.bento-mini{-webkit-backdrop-filter:blur(24px) saturate(1.35);backdrop-filter:blur(24px) saturate(1.35)}
+}
+
+/* 手机源池：状态不再被挤成 56px 的一列，改为名称 → 状态 → 操作的卡片流 */
+@media (max-width:900px){
+  #poolBody tr{display:block;position:relative}
+  #poolBody td{display:block;width:auto}
+  #poolBody td.l-name{padding-right:46px}
+  #poolBody td.l-status{
+    display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;
+    margin-top:7px;padding:7px 0 0;border-top:1px solid var(--line);
+  }
+  #poolBody td.l-status .sub{margin:0;white-space:normal;overflow:visible;text-overflow:clip}
+  #poolBody td.l-act{margin-top:8px}
+}

@@ -84,7 +84,7 @@
   function renderPoolBoards(){
     var host = $('#poolBoards');
     if (!host) return;
-    var base = poolFacetBase();
+    var base = poolFacetBase().filter(function(x){ return !poolState.channel || x.channel === poolState.channel; });
     var by = {};
     base.forEach(function(x){ by[x.board] = (by[x.board] || 0) + 1; });
     host.replaceChildren();
@@ -163,21 +163,23 @@
     var host = $('#poolKpis');
     if (!host) return;
 
-    // 主卡：源总数 + 启用率。总源不再单独占一个筛选按钮，点主卡等于重置筛选。
+    // 主卡：默认能出到 T4 / DS 的源，而不是“库里有几条”。
+    // 总源数仍然可见，但退到副文案；用户第一眼应该看到可被壳子消费的量。
     var total = s.total || 0;
-    var enabled = s.enabled != null ? s.enabled : Math.max(0, total - (s.off || 0));
-    var pct = total ? Math.round(enabled / total * 100) : 0;
-    var totalEl = $('#poolTotal'); if (totalEl) totalEl.textContent = String(total);
+    var trusted = s.trusted != null ? s.trusted : total;
+    var pct = total ? Math.round(trusted / total * 100) : 0;
+    var totalEl = $('#poolTotal'); if (totalEl) totalEl.textContent = String(trusted);
     var bar = $('#poolEnableBar'); if (bar) bar.style.width = pct + '%';
     var pctEl = $('#poolEnablePct'); if (pctEl) pctEl.textContent = pct + '%';
-    var sub = $('#poolEnableSub'); if (sub) sub.textContent = '启用 ' + enabled + ' · 停用 ' + (s.off || 0);
+    var sub = $('#poolEnableSub'); if (sub) sub.textContent = '默认出源 · 已拦截 ' + (s.bad || 0) + ' 条';
     var ai = s.ai || {};
     var live = s.live || 0;
     var registry = s.registry || 0;
+    var byChannel = s.byChannel || {};
     var meta = $('#poolMeta');
     var hc = s.health || {};
     var healthText = hc.total ? ('体检 ' + (hc.covered || 0) + '/' + hc.total + (hc.stale ? ' 旧' : '')) : '体检 —';
-    if (meta) meta.textContent = '直播 ' + live + ' · 注册 ' + registry + ' · ' + healthText + ' · AI ' + (ai.model || '—');
+    if (meta) meta.textContent = '全池 ' + total + ' · 纯净 ' + (byChannel.pure || 0) + ' / 圣人 ' + (byChannel.adult || 0) + ' · ' + healthText + ' · AI ' + (ai.model || '—');
     var liveEl = $('#poolLive'); if (liveEl) liveEl.textContent = String(live);
     var regEl = $('#poolRegistry'); if (regEl) regEl.textContent = String(registry);
     var regPct = $('#poolRegistryPct'); if (regPct) regPct.textContent = total ? Math.round(registry / total * 100) + '%' : '—';
@@ -423,7 +425,8 @@
           el('div', { class: 'src-meta' }, [
             el('span', { class: 'tag src-engine', text: x.engineLabel || x.engine }),
             el('span', { class: 'tag src-board', text: boardLabel }),
-            x.channel === 'adult' ? el('span', { class: 'tag src-channel', text: x.channelLabel || '圣人' }) : null,
+            // 分类本身已经写「圣人专区」时不再重复一个「圣人」标签；只有频道和分类确实分开时才补。
+            x.channel === 'adult' && x.group !== 'adult' ? el('span', { class: 'tag src-channel', text: x.channelLabel || '圣人' }) : null,
             cat
           ])
         ]),

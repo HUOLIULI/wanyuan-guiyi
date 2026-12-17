@@ -5,7 +5,7 @@
  *   GET /health-report        所有源的最近体检结果（缓存）
  *   GET /health-report?refresh=1  现场跑一遍（并发 4，写盘 .runtime/health.json）
  *
- * /t4.json?only_working=1 会按这份结果过滤：体检明确的失败源不出现在配置里，
+ * /t4.json 默认会按这份结果过滤：体检明确的失败源不出现在配置里；?quality=all 可看全量，
  * 免得壳子里一堆点进去空白的源。
  */
 import fs from 'node:fs/promises';
@@ -778,12 +778,12 @@ export function registerHealth(router, ctx) {
       ...data,
       refreshed: false,
       stale: !data.at || Date.now() - data.at > 6 * 3600_000,
-      hint: '快体检：?refresh=1（只查首屏）；深度体检：?refresh=1&deep=1（再加翻页/搜索/详情/正文，可配 offset+limit 分批）；/t4.json?only_working=1 会按这份结果过滤'
+      hint: '快体检：?refresh=1（只查首屏）；深度体检：?refresh=1&deep=1（再加翻页/搜索/详情/正文，可配 offset+limit 分批）；/t4.json 默认按这份结果过滤失败源，?quality=all 查看全量'
     };
   });
 }
 
-/** /t4.json?only_working=1 用：返回明确的失败源 id 集合（没体检记录的不动）。 */
+/** /t4.json 默认闸门用：返回明确的失败源 id 集合（没体检记录的不动）。 */
 export async function failingSourceIds(ctx) {
   const data = await loadHealth(ctx);
   const out = new Set();

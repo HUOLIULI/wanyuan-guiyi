@@ -29,7 +29,7 @@ import { renderIndex } from './admin.js';
 import { readAdminFont } from './admin-assets.js';
 import { APP_HTML, APP_CSS, APP_JS } from './web.js';
 import { AppError, ErrorCode, toErrorPayload } from '../core/errors.js';
-import { isPrivateHost } from '../core/http.js';
+import { assertPublicUrl } from '../core/http.js';
 import { isPlaylist, rememberBase, recentPlaylistBases, rewritePlaylist } from '../core/hls.js';
 
 // 有频道才下发 lives：空频道表挂进去，壳子里就是一个点开全空的直播源。
@@ -508,9 +508,7 @@ async function proxyRequest(ctx, req, res, url, { prefix = '/proxy', tail = '' }
     throw new AppError(ErrorCode.PROXY_BLOCKED, '只允许代理 http/https 地址', 400);
   }
   const host = new URL(target).hostname;
-  if (isPrivateHost(host)) {
-    throw new AppError(ErrorCode.PROXY_BLOCKED, `拒绝访问内网地址：${host}`, 403);
-  }
+  await assertPublicUrl(target);
 
   const headers = source ? await ctx.gateway.requestHeadersFor(source, target) : {};
 
@@ -618,10 +616,7 @@ async function fetchMediaChecked(target, { method = 'GET', headers = {}, timeout
       if (!/^https?:\/\//i.test(current)) {
         throw new AppError(ErrorCode.PROXY_BLOCKED, `只允许代理 http/https：${current}`, 400);
       }
-      const host = new URL(current).hostname;
-      if (isPrivateHost(host)) {
-        throw new AppError(ErrorCode.PROXY_BLOCKED, `拒绝访问内网地址：${host}`, 403);
-      }
+      await assertPublicUrl(current);
       const res = await fetch(current, { method, headers, redirect: 'manual', signal: ctrl.signal });
       const location = res.headers.get('location');
       if (res.status >= 300 && res.status < 400 && location) {

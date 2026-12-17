@@ -18,6 +18,24 @@
     if (meta) meta.setAttribute('content', name === 'obsidian' ? '#0b0905' : name === 'neon' ? '#030a08' : '#050812');
     if (!silent) toast('主题：' + (SKIN_LABEL[name] || name));
   }
+  // 液态玻璃需要一个真实光源：鼠标位置只写两个 CSS 变量，不碰 DOM 结构。
+  // 用 rAF 合并高频 pointermove，触摸设备直接跳过。
+  function initLiquidPointer(){
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    var raf = 0, x = 18, y = 6;
+    function apply(){
+      raf = 0;
+      document.body.style.setProperty('--mx', x.toFixed(2) + '%');
+      document.body.style.setProperty('--my', y.toFixed(2) + '%');
+    }
+    document.addEventListener('pointermove', function(ev){
+      if (ev.pointerType === 'touch') return;
+      x = Math.max(0, Math.min(100, ev.clientX / Math.max(1, innerWidth) * 100));
+      y = Math.max(0, Math.min(100, ev.clientY / Math.max(1, innerHeight) * 100));
+      if (!raf) raf = requestAnimationFrame(apply);
+    }, { passive: true });
+  }
+
   function initSkins(){
     var saved = '';
     try { saved = localStorage.getItem('wy.skin') || ''; } catch (e) {}
@@ -173,6 +191,7 @@
   }
 
   initSkins();
+  initLiquidPointer();
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', function(){ initCommandDeck(); initMobileFilterDeck(); });
     document.addEventListener('DOMContentLoaded', initCommandDeck);

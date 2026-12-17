@@ -1,4 +1,6 @@
 import iconv from 'iconv-lite';
+import dns from 'node:dns/promises';
+import net from 'node:net';
 import { AppError, ErrorCode } from './errors.js';
 import { proxyFetch } from './proxy.js';
 
@@ -117,14 +119,83 @@ function splitSetCookie(header) {
   return out;
 }
 
-/** 判断内网地址（代理接口防 SSRF）。 */
+/** 判断内网地址（代理接口防 SSRF 的第一道字符串检查，真正出站前还会做 DNS 解析）。 */
 export function isPrivateHost(hostname) {
-  const h = hostname.toLowerCase();
-  if (h === 'localhost' || h.endsWith('.localhost') || h === '0.0.0.0' || h === '[::1]') return true;
+  const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (h === 'localhost' || h.endsWith('.localhost') || h === '0.0.0.0' || h === '::1' || h === '::') return true;
+  if (h.endsWith('.internal') || h.endsWith('.local')) return true;
   if (/^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h)) return true;
   if (/^172\.(1[6-9]|2\d|3[01])\./.test(h)) return true;
   if (/^169\.254\./.test(h)) return true;
   return false;
+}
+
+/** IPv4/IPv6 地址本身是否属于内网、回环、链路本地、保留段。 */
+export function isPrivateAddress(address) {
+  const raw = String(address || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (!net.isIP(raw)) return false;
+  if (net.isIPv4(raw)) {
+    const p = raw.split('.').map(Number);
+    if (p[0] === 0 || p[0] === 10 || p[0] === 127) return true;
+    if (p[0] === 169 && p[1] === 254) return true;
+    if (p[0] === 172 && p[1] >= 16 && p[1] <= 31) return true;
+    if (p[0] === 192 && p[1] === 168) return true;
+    if (p[0] === 100 && p[1] >= 64 && p[1] <= 127) return true; // CGNAT
+    if (p[0] === 198 && (p[1] === 18 || p[1] === 19)) return true;
+    if (p[0] === 192 && p[1] === 0 && p[2] === 0) return true;
+    if (p[0] === 192 && p[1] === 0 && p[2] === 2) return true;
+    if (p[0] === 198 && p[1] === 51 && p[2] === 100) return true;
+    if (p[0] === 203 && p[1] === 0 && p[2] === 113) return true;
+    if (p[0] >= 224) return true;
+    return false;
+  }
+  if (raw === '::1' || raw === '::') return true;
+  if (/^f[cd][0-9a-f]{2}:/.test(raw)) return true; // fc00::/7
+  if (/^fe[89ab][0-9a-f]:/.test(raw)) return true; // fe80::/10
+  if (/^ff[0-9a-f]{2}:/.test(raw)) return true; // ff00::/8
+  if (/^2001:db8:/.test(raw)) return true;
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(raw);
+  if (mapped) return isPrivateAddress(mapped[1]);
+  return false;
+}
+
+/**
+ * 出站前的真实地址校验：域名必须解析到公网 IP，且重定向每一跳都要重查。
+ * 仅靠 isPrivateHost 字符串会被 localtest.me / metadata.google.internal 之类的
+ * DNS 别名绕过；这里把 DNS 结果也拦住。
+ */
+export async function assertPublicUrl(input, { lookup = dns.lookup } = {}) {
+  let u;
+  try {
+    u = new URL(String(input));
+  } catch {
+    throw new AppError(ErrorCode.BAD_REQUEST, `非法 URL：${input}`, 400);
+  }
+  if (!/^https?:$/.test(u.protocol)) {
+    throw new AppError(ErrorCode.PROXY_BLOCKED, '只允许代理 http/https 地址', 400);
+  }
+  if (isPrivateHost(u.hostname) || isPrivateAddress(u.hostname)) {
+    throw new AppError(ErrorCode.PROXY_BLOCKED, `拒绝访问内网地址：${u.hostname}`, 403);
+  }
+  // 纯 IP 已经在上一步校验过；域名必须解析出至少一个公网地址。
+  if (!net.isIP(u.hostname.replace(/^\[|\]$/g, ''))) {
+    let rows;
+    try {
+      rows = await lookup(u.hostname, { all: true, verbatim: true });
+    } catch (err) {
+      throw new AppError(ErrorCode.UPSTREAM_HTTP, `域名解析失败：${u.hostname}（${err?.code || err?.message || 'DNS'}）`, 502);
+    }
+    if (!Array.isArray(rows) || !rows.length) {
+      throw new AppError(ErrorCode.UPSTREAM_HTTP, `域名没有可用地址：${u.hostname}`, 502);
+    }
+    for (const row of rows) {
+      const address = typeof row === 'string' ? row : row.address;
+      if (isPrivateAddress(address)) {
+        throw new AppError(ErrorCode.PROXY_BLOCKED, `拒绝访问内网地址：${u.hostname} -> ${address}`, 403);
+      }
+    }
+  }
+  return u;
 }
 
 export function detectCharset(buffer, contentType = '') {

@@ -217,7 +217,9 @@ export function registerPool(router, ctx) {
       untested: items.filter((x) => x.status === 'untested').length,
       registry: items.filter((x) => x.scope === 'reg').length,
       live: items.filter((x) => x.scope === 'live').length,
-      cat: items.filter((x) => x.scope === 'cat').length
+      cat: items.filter((x) => x.scope === 'cat').length,
+      // 与 T4 默认闸门口径一致：纯净频道 + 启用 + 未被明确判失败。
+      trusted: items.filter((x) => x.scope === 'reg' && x.enabled && x.channel === 'pure' && x.quality !== 'failed').length
     };
     const byKind = {};
     const byBoard = {};
