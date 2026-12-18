@@ -8,7 +8,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { qualityOf, qualityOfStatus, qualityLabel, qualityRank } from '../src/core/quality.js';
+import { qualityOf, qualityOfStatus, qualityLabel, qualityRank, isTrustedQuality } from '../src/core/quality.js';
 import { buildT4Config } from '../src/server/t4.js';
 import { buildDsConfig } from '../src/server/site-api.js';
 import { kindOf, channelOf } from '../src/server/pool.js';
@@ -18,6 +18,12 @@ test('质量：没有体检记录就是未测，启用也不代表可用', () =>
   assert.equal(qualityOf({ enabled: false }, { ok: true, body: 1 }), 'disabled');
   assert.equal(qualityLabel('untested'), '未测');
   assert.ok(qualityRank('playable') > qualityRank('untested'));
+  // 默认出口只认有正向证据的源；untested 不能冒充可信。
+  assert.equal(isTrustedQuality('untested'), false);
+  assert.equal(isTrustedQuality('failed'), false);
+  assert.equal(isTrustedQuality('disabled'), false);
+  assert.equal(isTrustedQuality('degraded'), true);
+  assert.equal(isTrustedQuality('playable'), true);
 });
 
 test('质量：失败、降级、可读、可用分层明确', () => {

@@ -225,7 +225,9 @@ curl "$S/play?source=demo-dr3&id=http%3A%2F%2Fcdn%2F1.m3u8&flag=DR3线路"
 
 ## 5. T4 协议（DsPlayer / TVBox / FongMi）
 
-同一套数据有三种地址形态，挑一种贴进壳子即可：
+同一套数据有三种地址形态，挑一种贴进壳子即可。
+
+> 默认闸门是「有正向体检证据才出源」：`playable / readable / searchable / degraded` 进入默认 T4 / DS 配置，`untested / failed / disabled` 都不进入。排障看全量加 `?quality=all`；刚导入还没体检的源先用这条排障地址验证，再回默认地址。
 
 | 形态 | 地址 | 适合 |
 |---|---|---|

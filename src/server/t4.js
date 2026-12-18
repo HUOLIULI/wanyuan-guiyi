@@ -55,7 +55,7 @@ export function buildT4Config({ registry, baseUrl, token = '', exclude = null, l
   const used = new Set();
   // 按出口过滤：纯净出口永远不含圣人源；圣人出口只含圣人源
   for (const entry of registry.list({ enabled: true, channel, group: group || undefined })) {
-    if (exclude && exclude.has(entry.id)) continue; // 体检明确失败的源不进配置
+    if (exclude && exclude.has(entry.id)) continue; // 未测/失败/停用都进 exclude，不进默认配置
     const caps = guessCapabilities(entry);
     // 8 位 sha1 在几千个源时存在生日碰撞概率：撞了就逐步加长，保证不串源
     let key = '';

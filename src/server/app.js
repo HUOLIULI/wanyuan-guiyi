@@ -9,7 +9,7 @@ import { registerRepo } from './repo.js';
 import { CATEGORIES } from '../core/taxonomy.js';
 import { handleT4, buildT4Config, findEntryByKey } from './t4.js';
 import { registerPool } from './pool.js';
-import { registerHealth, failingSourceIds } from './health.js';
+import { registerHealth, untrustedSourceIds } from './health.js';
 import { registerIptv, handleTv } from './iptv.js';
 import { registerSubs } from './subs.js';
 import { registerCat, handleCat } from './catvod.js';
@@ -220,10 +220,10 @@ export function createServer(ctx) {
 
       // ---- T4 配置 ----
       if (isRead && (pathname === '/t4.json' || pathname === '/t4-adult.json' || pathname === '/api/v1/t4.json' || pathname === '/t4/pure.json' || pathname === '/t4/adult.json' || pathname === '/t4/all.json')) {
-        // 默认就是可信出源：体检明确失败的源不再进入 T4 配置。
+        // 默认就是可信出源：未测、失败、停用的源都不进入 T4 配置。
         // 需要排障时显式加 ?quality=all 才看全量；only_working=1 保留兼容。
         const qualityMode = url.searchParams.get('quality') || 'trusted';
-        const exclude = qualityMode === 'all' ? null : await failingSourceIds(ctx);
+        const exclude = qualityMode === 'all' ? null : await untrustedSourceIds(ctx);
         return sendJson(
           res,
           200,
@@ -254,7 +254,7 @@ export function createServer(ctx) {
           channel: outletChannel,
           group: normalizeCat(url.searchParams.get('cat')),
           // 聚合配置与 T4 同步默认闸门；单源配置不排除，否则用户点名单条会拿到空配置。
-          exclude: aggregate && url.searchParams.get('quality') !== 'all' ? await failingSourceIds(ctx) : null
+          exclude: aggregate && url.searchParams.get('quality') !== 'all' ? await untrustedSourceIds(ctx) : null
         };
         logger?.info('配置拉取', { path: pathname, ua: req.headers['user-agent'] || '' });
         const data = aggregate ? buildDsConfig(opts) : buildSingleConfig(opts, name);

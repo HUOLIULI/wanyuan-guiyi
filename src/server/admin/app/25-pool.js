@@ -158,6 +158,20 @@
     });
   }
 
+  /** 把“未测”变成可执行动作：切到智能页的未测范围，按 20 条一批深检。 */
+  function poolCheckUntested(){
+    var go = function(){
+      if (typeof showTab === 'function') showTab('ai');
+      var scope = $('#aiHealthScope');
+      if (scope) scope.value = 'untested';
+      var btn = $('#btnAiHealth');
+      if (btn) btn.click();
+      else toast('没有找到体检入口', true);
+    };
+    if (state.sources && state.sources.length) return go();
+    loadSources().then(go).catch(fail);
+  }
+
   function renderPoolKpis(){
     var s = poolState.stats || {};
     var host = $('#poolKpis');
@@ -171,7 +185,7 @@
     var totalEl = $('#poolTotal'); if (totalEl) totalEl.textContent = String(trusted);
     var bar = $('#poolEnableBar'); if (bar) bar.style.width = pct + '%';
     var pctEl = $('#poolEnablePct'); if (pctEl) pctEl.textContent = pct + '%';
-    var sub = $('#poolEnableSub'); if (sub) sub.textContent = '默认出源 · 已拦截 ' + (s.bad || 0) + ' 条';
+    var sub = $('#poolEnableSub'); if (sub) sub.textContent = '默认出源 · 拦截 ' + (s.bad || 0) + ' · 未测 ' + (s.untested || 0);
     var ai = s.ai || {};
     var live = s.live || 0;
     var registry = s.registry || 0;
@@ -239,20 +253,35 @@
     var gate = $('#poolGate');
     if (gate) {
       var bad = s.bad || 0;
+      var untested = s.untested || 0;
       var hc2 = s.health || {};
       var stale = Boolean(hc2.stale);
       var incomplete = Number(hc2.pct || 0) < 100;
-      gate.hidden = !(bad || stale || incomplete);
+      gate.hidden = !(bad || untested || stale || incomplete);
       var gateTitle = $('#poolGateTitle');
       var gateText = $('#poolGateText');
       var gateBtn = $('#poolGateAction');
-      if (gateTitle) gateTitle.textContent = bad ? ('可信出源 · 已拦截 ' + bad + ' 条异常') : '可信出源已开启';
+      var gateTest = $('#poolGateTest');
+      if (gateTitle) {
+        gateTitle.textContent = bad
+          ? ('可信出源 · 已拦截 ' + bad + ' 条异常')
+          : untested
+            ? ('可信出源 · 还有 ' + untested + ' 条未测')
+            : '可信出源已开启';
+      }
       if (gateText) {
         var bits = [];
-        if (bad) bits.push('默认不进入 T4 / DS 配置');
+        // untested 也被闸门拦住：默认出口只认“有正向体检证据”的源。
+        if (bad) bits.push('失败源默认不进入 T4 / DS 配置');
+        if (untested) bits.push('未测源补测通过后才进入默认出口');
         if (hc2.total) bits.push('体检覆盖 ' + (hc2.covered || 0) + '/' + hc2.total + '（' + (hc2.pct || 0) + '%）');
         if (stale) bits.push('结果已过期');
         gateText.textContent = bits.join(' · ') || 'T4 默认只出体检通过的源';
+      }
+      if (gateTest) {
+        gateTest.hidden = !untested;
+        gateTest.textContent = '补测 ' + untested + ' 条未测';
+        gateTest.onclick = untested ? poolCheckUntested : null;
       }
       if (gateBtn) {
         gateBtn.textContent = bad ? ('处理 ' + bad + ' 条异常') : '去体检';
@@ -765,4 +794,9 @@
   if ($('#view-pool') && $('#view-pool').classList.contains('on')) {
     showBoardCards('__none__');
     loadPool();
+    // 启动期模块源包还在异步导入，首屏可能先看到 444；4 秒后再对一次账，
+    // 避免“刷新一下数量才变”的错觉。只补一次，不做轮询。
+    setTimeout(function(){
+      if ($('#view-pool') && $('#view-pool').classList.contains('on')) loadPool();
+    }, 4000);
   }

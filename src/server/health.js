@@ -14,6 +14,7 @@ import path from 'node:path';
 import { t4KeyOf } from './t4.js';
 import { pMap, probeEntry } from '../repo/probe.js';
 import { boardOf } from '../core/registry.js';
+import { isTrustedQuality, qualityOf } from '../core/quality.js';
 import { readJsonBody } from './http.js';
 
 const STEP_TIMEOUT = 12_000;
@@ -778,17 +779,37 @@ export function registerHealth(router, ctx) {
       ...data,
       refreshed: false,
       stale: !data.at || Date.now() - data.at > 6 * 3600_000,
-      hint: '快体检：?refresh=1（只查首屏）；深度体检：?refresh=1&deep=1（再加翻页/搜索/详情/正文，可配 offset+limit 分批）；/t4.json 默认按这份结果过滤失败源，?quality=all 查看全量'
+      hint: '快体检：?refresh=1（只查首屏）；深度体检：?refresh=1&deep=1（再加翻页/搜索/详情/正文，可配 offset+limit 分批）；/t4.json 默认只放行有正向证据的源（未测/失败都不出），?quality=all 查看全量'
     };
   });
 }
 
-/** /t4.json 默认闸门用：返回明确的失败源 id 集合（没体检记录的不动）。 */
+/** /t4.json 默认闸门用：返回明确的失败源 id 集合（没体检记录的不动，保留给排障/兼容）。 */
 export async function failingSourceIds(ctx) {
   const data = await loadHealth(ctx);
   const out = new Set();
   for (const [id, row] of Object.entries(data.sources || {})) {
     if (row && row.ok === false && !row.error?.includes('超时')) out.add(id);
+  }
+  return out;
+}
+
+/**
+ * 默认出口的反向集合：没有正向体检证据的源都排除。
+ *
+ * 这里故意和 failingSourceIds 分开：
+ *   - failingSourceIds 只回答“哪些明确坏了”，给排障和兼容用；
+ *   - untrustedSourceIds 回答“哪些还不配进默认出口”，未测也会被排除。
+ *
+ * 没有体检记录时同样全部排除：没有证据就不出源，避免“新装即全量”把未知源
+ * 直接推给壳子。首次使用要么先跑体检，要么显式加 ?quality=all 做排障。
+ */
+export async function untrustedSourceIds(ctx) {
+  const data = await loadHealth(ctx);
+  const rows = data.sources || {};
+  const out = new Set();
+  for (const entry of ctx.registry.list()) {
+    if (!isTrustedQuality(qualityOf(entry, rows[entry.id]))) out.add(entry.id);
   }
   return out;
 }

@@ -4052,7 +4052,8 @@ code,kbd,pre,.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .quality-gate .qg-copy{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
 .quality-gate .qg-copy b{font-size:13px;letter-spacing:-.01em}
 .quality-gate .qg-copy span{font-size:11px;color:var(--muted,#9aa3b2);line-height:1.45}
-.quality-gate .btn{margin-left:auto;flex:none}
+.quality-gate .qg-actions{display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap}
+.quality-gate .qg-actions .btn{margin-left:0;flex:none}
 #poolChannels.hidden{display:none}
 .pool-chip.channel{
   border-color:color-mix(in srgb,var(--accent,#64d8ff) 38%,var(--line,rgba(255,255,255,.12)));
@@ -4069,7 +4070,8 @@ code,kbd,pre,.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
 }
 @media (max-width:560px){
   .quality-gate{align-items:flex-start;padding:10px 12px}
-  .quality-gate .btn{margin-left:0;width:100%;justify-content:center}
+  .quality-gate .qg-actions{width:100%;margin-left:0}
+  .quality-gate .qg-actions .btn{flex:1 1 140px;justify-content:center}
 }
 
 /* ═══════════════════════════════════════════════════════════════════════

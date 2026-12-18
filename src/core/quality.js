@@ -2,8 +2,8 @@
  * 源质量：把「体检记录」翻译成人能理解、机器能排序的质量等级。
  *
  * 注意这里不伪造可用性：没有体检记录的源就是 untested，不会因为
- * enabled=true 就当成可用。T4 默认闸门只排除明确失败的源，降级源仍保留，
- * 但会在管理台里被标出来，避免用户把「能出源」误认为「源都好用」。
+ * enabled=true 就当成可用。T4 默认闸门只放行有正向体检证据的源；降级源保留，
+ * 但会在管理台里标出来，避免用户把「能出源」误认为「源都好用」。
  */
 export const QUALITY = {
   playable: { label: '可用', rank: 6, tone: 'ok' },
@@ -16,6 +16,11 @@ export const QUALITY = {
 };
 
 const FAIL_ONLY_WARN = new Set(['paging', 'search', 'search-miss']);
+
+// 「可信」不是「没被判失败」：至少要有一次正向体检证据（正文/章节/列表/播放），
+// 且没被明确判失败。未测、失败、停用都不进默认 T4 / DS 配置。
+// degraded 仍保留：它至少有一条链路可用，只是翻页/搜索不顺手，管理台会显示原因。
+export const TRUSTED_QUALITIES = new Set(['playable', 'readable', 'searchable', 'degraded']);
 
 function hasContent(row) {
   return Number(row?.body) > 0 ||
@@ -70,6 +75,11 @@ export function qualityRank(id) {
 /** 仅用于生成统计/说明：是否属于「明确失败」。 */
 export function isFailedQuality(id) {
   return id === 'failed';
+}
+
+/** 能否进入默认出口：证据驱动，不把 untested 冒充成可用。 */
+export function isTrustedQuality(id) {
+  return TRUSTED_QUALITIES.has(id);
 }
 
 export { hasContent };

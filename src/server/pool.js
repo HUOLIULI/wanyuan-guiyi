@@ -17,7 +17,7 @@ import { bulkPatch, normalizeBulkPatch } from './bulk.js';
 import { loadHealth } from './health.js';
 import { CredentialStore } from '../core/credentials.js';
 import { supportsPasswordLogin } from '../adapters/legado/login.js';
-import { qualityLabel, qualityOf, qualityOfStatus, qualityRank } from '../core/quality.js';
+import { isTrustedQuality, qualityLabel, qualityOf, qualityOfStatus, qualityRank } from '../core/quality.js';
 
 const CAT_IDS = new Set(CATEGORIES.map((c) => c.id));
 const ENGINE_LABEL = {
@@ -218,8 +218,9 @@ export function registerPool(router, ctx) {
       registry: items.filter((x) => x.scope === 'reg').length,
       live: items.filter((x) => x.scope === 'live').length,
       cat: items.filter((x) => x.scope === 'cat').length,
-      // 与 T4 默认闸门口径一致：纯净频道 + 启用 + 未被明确判失败。
-      trusted: items.filter((x) => x.scope === 'reg' && x.enabled && x.channel === 'pure' && x.quality !== 'failed').length
+      // 与 T4 默认闸门口径一致：纯净频道 + 启用 + 有正向体检证据。
+      // untested 不再算可信；否则“可信出源”会把 249 条没测过的源一起算进去。
+      trusted: items.filter((x) => x.scope === 'reg' && x.enabled && x.channel === 'pure' && isTrustedQuality(x.quality)).length
     };
     const byKind = {};
     const byBoard = {};
