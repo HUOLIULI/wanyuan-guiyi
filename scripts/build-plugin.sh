@@ -94,6 +94,7 @@ if [ "$MOBILE" = "1" ]; then
     rm -f "$LX/public/music/bin/fpcalc-macos"           "$LX/public/music/bin/fpcalc-win-x64.exe"           "$LX/public/music/bin/fpcalc-linux-x64"
     rm -rf "$LX/node_modules/music-tag-native-linux-x64-gnu"
     find "$LX/node_modules" -type d \( -name 'win32-*' -o -name 'darwin-*' -o -name 'linux-x64' \) -prune -exec rm -rf {} + 2>/dev/null || true
+    node "$ROOT/scripts/patch-lx-mobile.mjs" "$LX"
   fi
   echo "   手机裁剪：已去掉 x64/macOS/Windows 二进制与 x64 专用模块"
 fi
