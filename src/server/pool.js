@@ -17,7 +17,7 @@ import { bulkPatch, normalizeBulkPatch } from './bulk.js';
 import { loadHealth } from './health.js';
 import { CredentialStore } from '../core/credentials.js';
 import { supportsPasswordLogin } from '../adapters/legado/login.js';
-import { isTrustedQuality, qualityLabel, qualityOf, qualityOfStatus, qualityRank } from '../core/quality.js';
+import { classifyFailure, failureLabel, isTrustedQuality, qualityLabel, qualityOf, qualityOfStatus, qualityRank } from '../core/quality.js';
 
 const CAT_IDS = new Set(CATEGORIES.map((c) => c.id));
 const ENGINE_LABEL = {
@@ -59,8 +59,8 @@ function healthDetail(row) {
   if (!row) return '还没体检';
   if (row.ok) return `${row.ms == null ? '通过' : row.ms + 'ms'}${row.items ? ' · 首屏 ' + row.items : ''}`;
   const fail = Array.isArray(row.fail) ? row.fail.filter(Boolean).slice(0, 3) : [];
-  if (fail.length) return '未过：' + fail.join(' / ');
-  return row.error ? String(row.error).slice(0, 80) : '未通过';
+  const tail = fail.length ? fail.join(' / ') : row.error ? String(row.error).slice(0, 80) : '未通过';
+  return '未过：' + tail;
 }
 
 function liveStatus(src) {
@@ -111,6 +111,7 @@ export function registerPool(router, ctx) {
       const row = healthRows[entry.id];
       const kind = kindOf(entry);
       const board = boardKey(entry);
+      const failure = row && row.ok === false ? classifyFailure(row) : '';
       items.push(
         itemCommon({
           key: `reg:${entry.id}`,
@@ -133,6 +134,8 @@ export function registerPool(router, ctx) {
           channel: channelOf(entry),
           channelLabel: CHANNEL_LABEL[channelOf(entry)],
           detail: healthDetail(row),
+          failure,
+          failureLabel: failure ? failureLabel(failure) : '',
           healthAt: row?.at || 0,
           sourceGroup: entry.userGroup || '',
           loginReady: Boolean(entry.raw?.loginUrl),
@@ -228,12 +231,22 @@ export function registerPool(router, ctx) {
     const byBoard = {};
     const byQuality = {};
     const byChannel = {};
+    const byFailure = {};
     for (const item of items) {
       byKind[item.kind] = (byKind[item.kind] || 0) + 1;
       byBoard[item.board] = (byBoard[item.board] || 0) + 1;
       byQuality[item.quality] = (byQuality[item.quality] || 0) + 1;
       byChannel[item.channel] = (byChannel[item.channel] || 0) + 1;
+      if (item.status === 'bad') {
+        // 直播/猫源没有统一 health 行，但它们也是源池里的异常；
+        // 单独归到 other，别让「全部异常 295」和原因合计 294 对不上。
+        const fid = item.failure || (item.scope === 'reg' ? 'unknown' : 'other');
+        byFailure[fid] = (byFailure[fid] || 0) + 1;
+      }
     }
+    const failureRows = Object.entries(byFailure)
+      .map(([id, count]) => ({ id, count, label: failureLabel(id) }))
+      .sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
 
     // 体检覆盖：只统计注册源，直播/猫源有各自探活，不能混进百分比。
     const registryItems = items.filter((x) => x.scope === 'reg');
@@ -258,7 +271,7 @@ export function registerPool(router, ctx) {
 
     return {
       at: Date.now(),
-      stats: { ...stats, byKind, byBoard, byQuality, byChannel, health: healthCoverage },
+      stats: { ...stats, byKind, byBoard, byQuality, byChannel, byFailure: failureRows, health: healthCoverage },
       items
     };
   });

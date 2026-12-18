@@ -83,3 +83,83 @@ export function isTrustedQuality(id) {
 }
 
 export { hasContent };
+
+/**
+ * 失败归因：不只告诉用户「这条源红了」，还要说清「红在哪、下一步该做什么」。
+ *
+ * 体检行里同时可能存在 fail 阶段、error 文本、status（脚本探活）和
+ * paging/tocWhy 等细节。分类顺序是「能力边界 → 凭证 → 网络 → 脚本 → 解析」，
+ * 因为一条源可能同时报 401 和正文空，先归到凭证才有可执行动作。
+ */
+export const FAILURE = {
+  auth: { label: '需令牌/登录', tone: 'warn', action: '补凭证或登录源站' },
+  webview: { label: '需 WebView', tone: 'warn', action: '改用支持 WebView 的壳子' },
+  network: { label: '站点/网络异常', tone: 'bad', action: '重试或检查站点状态' },
+  script: { label: '脚本/规则错误', tone: 'warn', action: '修脚本或解析规则' },
+  toc: { label: '目录解析失败', tone: 'warn', action: '修目录规则' },
+  paging_param: { label: '翻页参数未生效', tone: 'warn', action: '修分页参数' },
+  paging_site: { label: '站点翻页不可用', tone: 'muted', action: '只能单页或换源' },
+  content: { label: '正文解析失败', tone: 'warn', action: '修正文规则' },
+  empty: { label: '首屏无内容', tone: 'bad', action: '站点可能已空或改版' },
+  detail: { label: '详情解析失败', tone: 'warn', action: '修详情规则' },
+  unknown: { label: '未归类', tone: 'muted', action: '看原始错误再判断' },
+  other: { label: '直播/猫源异常', tone: 'muted', action: '看直播或猫源探活日志' }
+};
+
+export function failureMeta(id) {
+  return FAILURE[id] || FAILURE.unknown;
+}
+
+export function failureLabel(id) {
+  return failureMeta(id).label;
+}
+
+function failureText(row) {
+  return [
+    row?.error,
+    row?.status,
+    row?.stage,
+    Array.isArray(row?.fail) ? row.fail.join(' ') : row?.fail,
+    row?.bodyNote,
+    row?.tocWhy,
+    row?.paging
+  ].filter(Boolean).join(' ');
+}
+
+/** 纯函数：给一条明确失败的体检行归因。ok 不为 false 时返回空串。 */
+export function classifyFailure(row) {
+  if (!row || row.ok !== false) return '';
+  const text = failureText(row);
+  const fail = Array.isArray(row.fail) ? row.fail.filter(Boolean) : [];
+
+  // 能力边界优先：这类源不是“坏了”，是 Node 侧永远跑不了。
+  if (row.needsWebview || row.unsupported === 'webjs' || /webjs|webview/i.test(text)) return 'webview';
+  // 凭证问题在错误文本里非常明确；先归到这一类，别把人引去修解析规则。
+  if (/令牌|token|unauthor|401|403|登录|cookie|认证|鉴权|凭证|会员|vip/i.test(text)) return 'auth';
+  // 站点/网络：超时、5xx、连接被关、非法 URL 都属于“不是解析规则能救”的。
+  if (/超时|timeout|timed?\s*out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|503|502|504|429|closed|请求失败|非法 URL|DNS/i.test(text)) return 'network';
+  // 脚本/规则：Python 执行失败、drpy 脚本异常、变量未定义、JSON 解析失败。
+  if (/Python 源执行失败|脚本无法执行|is not defined|SyntaxError|JSONDecodeError|TypeError|AttributeError|未找到html_match|规则/i.test(text)) return 'script';
+  if (fail.includes('toc') || row.tocWhy === 'rule') return 'toc';
+  if (fail.includes('paging')) return row.paging === 'param' ? 'paging_param' : 'paging_site';
+  if (fail.includes('content') || row.body === 0) return 'content';
+  if (fail.includes('detail') || row.detailFail) return 'detail';
+  if (fail.includes('home') || (!row.items && !row.classes)) return 'empty';
+  if (row.status === 'timeout') return 'network';
+  if (row.status === 'empty') return 'empty';
+  if (row.status === 'dead') return 'network';
+  return 'unknown';
+}
+
+/** 体检报告用：把失败行聚合成「原因 → 数量」，按数量倒序。 */
+export function summarizeFailures(rows) {
+  const counts = {};
+  for (const row of Object.values(rows || {})) {
+    if (!row || row.ok !== false) continue;
+    const id = classifyFailure(row) || 'unknown';
+    counts[id] = (counts[id] || 0) + 1;
+  }
+  return Object.entries(counts)
+    .map(([id, count]) => ({ id, count, label: failureLabel(id), action: failureMeta(id).action, tone: failureMeta(id).tone }))
+    .sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
+}

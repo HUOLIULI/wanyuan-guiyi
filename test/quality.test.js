@@ -8,9 +8,10 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { qualityOf, qualityOfStatus, qualityLabel, qualityRank, isTrustedQuality } from '../src/core/quality.js';
+import { classifyFailure, failureLabel, summarizeFailures, qualityOf, qualityOfStatus, qualityLabel, qualityRank, isTrustedQuality } from '../src/core/quality.js';
 import { buildT4Config } from '../src/server/t4.js';
 import { buildDsConfig } from '../src/server/site-api.js';
+import { settleRow } from '../src/server/health.js';
 import { kindOf, channelOf } from '../src/server/pool.js';
 
 test('质量：没有体检记录就是未测，启用也不代表可用', () => {
@@ -66,4 +67,39 @@ test('DS 聚合闸门：exclude 生效，但单源配置不受影响', () => {
   const ds = buildDsConfig({ registry, baseUrl: 'http://127.0.0.1:7788', exclude: new Set(['bad']) });
   assert.equal(ds.sites.length, 1);
   assert.equal(ds.sites[0].name.includes('可用源'), true);
+});
+
+
+test('失败归因：凭证、网络、脚本、翻页和首屏空不能混成一个「异常」', () => {
+  assert.equal(classifyFailure({ ok: false, error: '上游提示：缺少或错误的访问令牌' }), 'auth');
+  assert.equal(classifyFailure({ ok: false, error: '超时 15000ms' }), 'network');
+  assert.equal(classifyFailure({ ok: false, fail: ['init'], error: 'setResult is not defined' }), 'script');
+  assert.equal(classifyFailure({ ok: false, fail: ['paging'], paging: 'param' }), 'paging_param');
+  assert.equal(classifyFailure({ ok: false, fail: ['paging'], paging: 'dup' }), 'paging_site');
+  assert.equal(classifyFailure({ ok: false, fail: ['toc'], tocWhy: 'rule' }), 'toc');
+  assert.equal(classifyFailure({ ok: false, items: 0, classes: 0 }), 'empty');
+  assert.equal(classifyFailure({ ok: true, error: '忽略我' }), '');
+  assert.equal(failureLabel('auth'), '需令牌/登录');
+});
+
+test('失败归因：汇总按数量倒序，且只算明确失败的行', () => {
+  const rows = {
+    a: { ok: false, error: '缺少访问令牌' },
+    b: { ok: false, fail: ['home'], items: 0, classes: 0 },
+    c: { ok: false, fail: ['paging'], paging: 'param' },
+    d: { ok: true, fail: [], items: 1 },
+    e: { ok: false, error: '超时 15000ms' }
+  };
+  const out = summarizeFailures(rows);
+  assert.equal(out.reduce((n, x) => n + x.count, 0), 4);
+  assert.equal(out[0].id, 'auth');
+  assert.equal(out.find((x) => x.id === 'paging_param').count, 1);
+});
+
+
+test('体检：首屏空即便旧报告没有 fail，也要补上 home 归因', () => {
+  const row = { ok: false, items: 0, classes: 0 };
+  settleRow(row);
+  assert.deepEqual(row.fail, ['home']);
+  assert.equal(row.ok, false);
 });

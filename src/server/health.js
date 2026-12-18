@@ -14,7 +14,7 @@ import path from 'node:path';
 import { t4KeyOf } from './t4.js';
 import { pMap, probeEntry } from '../repo/probe.js';
 import { boardOf } from '../core/registry.js';
-import { isTrustedQuality, qualityOf } from '../core/quality.js';
+import { isTrustedQuality, qualityOf, summarizeFailures } from '../core/quality.js';
 import { readJsonBody } from './http.js';
 
 const STEP_TIMEOUT = 12_000;
@@ -219,10 +219,10 @@ async function checkOne(ctx, entry, deep = false) {
     };
     if (deep && row.ok) {
       await deepFill(ctx, entry, home, row);
-      // 深检拿到的是真实结论，ok 必须跟着改：以前深检结果只进 steps 给报告看，
-      // 不回到 ok 上，于是「分类空 / 目录解析失败」的源照样显示绿的
-      settleRow(row);
     }
+    // 不管深检还是快检都按实际拿到的字段重算一次：首屏为空却没有任何 fail
+    // 是旧报告里 153 条「红得没原因」的来源，归因面板会因此漏掉最大一类。
+    settleRow(row);
     return row;
   } catch (err) {
     return { id: entry.id, ...pickEntry(entry), ok: false, ms: Date.now() - started, error: err.message, at: Date.now() };
@@ -772,13 +772,14 @@ export function registerHealth(router, ctx) {
         ids: (url.searchParams.get('ids') || '').split(',').map((x) => x.trim()).filter(Boolean),
         aiClassify: /^(1|true|yes)$/.test(String(url.searchParams.get('aiClassify') || ''))
       });
-      return { ...data, refreshed: true };
+      return { ...data, failureSummary: summarizeFailures(data.sources), refreshed: true };
     }
     const data = await loadHealth(ctx);
     return {
       ...data,
       refreshed: false,
       stale: !data.at || Date.now() - data.at > 6 * 3600_000,
+      failureSummary: summarizeFailures(data.sources),
       hint: '快体检：?refresh=1（只查首屏）；深度体检：?refresh=1&deep=1（再加翻页/搜索/详情/正文，可配 offset+limit 分批）；/t4.json 默认只放行有正向证据的源（未测/失败都不出），?quality=all 查看全量'
     };
   });

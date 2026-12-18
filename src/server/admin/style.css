@@ -4364,3 +4364,28 @@ body[data-skin] .pool-bento::before{
 }
 
 .quality-gate [hidden]{display:none!important}
+/* v2.9.4 · 异常归因：把「291 条异常」拆成能点、能行动的原因 */
+#poolFailureGroup[hidden]{display:none!important}
+#poolFailureGroup .filter-label{width:auto;white-space:nowrap;letter-spacing:.08em}
+.qg-causes{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.qg-cause{
+  appearance:none;border:1px solid color-mix(in srgb,var(--bad,#ff5d73) 30%,var(--line,rgba(255,255,255,.12)));
+  background:color-mix(in srgb,var(--bad,#ff5d73) 8%,transparent);
+  color:color-mix(in srgb,var(--bad,#ff5d73) 70%,#fff 30%);
+  border-radius:5px;padding:2px 7px;font:inherit;font-size:10.5px;line-height:1.5;cursor:pointer;
+  white-space:nowrap;
+}
+.qg-cause:hover{background:color-mix(in srgb,var(--bad,#ff5d73) 16%,transparent);color:#fff}
+.pool-chip.fail-chip{
+  border-color:color-mix(in srgb,var(--bad,#ff5d73) 34%,var(--line,rgba(255,255,255,.12)));
+  color:color-mix(in srgb,var(--bad,#ff5d73) 60%,#fff 40%);
+}
+.pool-chip.fail-chip.on{background:color-mix(in srgb,var(--bad,#ff5d73) 18%,transparent);border-color:var(--bad,#ff5d73);color:#fff}
+.tag.src-fail{
+  margin-left:5px;color:#ff9aaa;border:1px solid rgba(255,120,140,.32);
+  background:rgba(255,90,110,.08);font-family:inherit;font-weight:600;
+}
+@media (max-width:560px){
+  .qg-causes{gap:4px;margin-top:5px}
+  .qg-cause{font-size:10px;padding:2px 6px}
+}

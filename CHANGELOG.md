@@ -1,3 +1,19 @@
+## v2.9.4
+
+这一版把「295 条异常」从一团红字拆成能解释、能筛选、能行动的原因。
+
+### 失败归因
+- 新增 `classifyFailure()`：`auth / webview / network / script / toc / paging_param / paging_site / content / empty / detail / unknown`。
+- 体检报告新增 `failureSummary`，按数量倒序返回原因、标签和下一步动作。
+- 源池 API 每个失败源新增 `failure / failureLabel`，`stats.byFailure` 返回原因分布。
+- 管理台质量闸门新增原因 chips（需令牌 / 翻页 / 网络 / 首屏空等），点击直接筛到对应异常；源清单新增「异常原因」筛选组和行内原因标签。
+- 修掉旧报告里 153 条「红了但没 fail」：现在即使首屏为空也会补 `home`，不再出现没有归因的红源。
+
+### 说明
+- 归因只解释失败，不会把失败源放回默认 T4；`auth` 类需要补凭证，`paging_site` 多数只能换源，`script/toc/content` 才是可修规则。
+- 当前运行态：注册源 437 条，体检覆盖 437/437；默认可信出源 138 条；异常 295 条，其中需令牌/登录 121、站点翻页不可用 68、站点/网络异常 45、首屏无内容 24。
+- `npm test` 116 / 116；`lint` 161 文件；`check-ui` 253 id / 229 refs；`check-arch` 257 imports / 8 modules。
+
 ## v2.9.3
 
 这一版把上一版留下的两个硬缺口补上了：**体检覆盖不再是 44%**，管理页也有了真正的脚本 CSP。

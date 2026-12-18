@@ -143,6 +143,7 @@
         <div class="qg-copy">
           <b id="poolGateTitle">可信出源已开启</b>
           <span id="poolGateText">T4 默认只出体检通过的源</span>
+          <div class="qg-causes" id="poolGateCauses"></div>
         </div>
         <div class="qg-actions">
           <button class="btn mini ghost" id="poolGateTest" type="button" hidden>补测未测</button>
@@ -179,6 +180,10 @@
         <div class="filter-group">
           <span class="filter-label">频道</span>
           <div class="pool-kinds" id="poolChannels" aria-label="按频道筛选"></div>
+        </div>
+        <div class="filter-group" id="poolFailureGroup" hidden>
+          <span class="filter-label">异常原因</span>
+          <div class="pool-kinds" id="poolFailures" aria-label="按失败原因筛选"></div>
         </div>
       </div>
 
