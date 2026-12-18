@@ -177,6 +177,8 @@ export function normalizeManifest(raw = {}, { dir = '', origin = '' } = {}) {
       shim: Boolean(svc.shim),
       // 原包把回环地址写进 JSON/HTML 时，桥把它改写成对外地址
       rewriteUrls: Boolean(svc.rewriteUrls),
+      // 原包把完整模块前缀写进自己的路由（go-music-dl 的 /m/musicbox/...），桥转发时保留前缀
+      keepPrefix: Boolean(svc.keepPrefix),
       requireBins: Array.isArray(svc.requireBins) ? svc.requireBins.map(String) : [],
       // 子服务自带「源清单」接口时，启动后自动拉取并入（hghubx 的 /config 就是这种）
       sourceExport: svc.sourceExport && typeof svc.sourceExport === 'object' && svc.sourceExport.path

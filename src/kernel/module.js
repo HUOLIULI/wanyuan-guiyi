@@ -614,7 +614,7 @@ export class ServiceModule extends BaseModule {
     // supervisor 自动重启会换端口；桥每次请求向 supervisor 取当前端口，
     // 不能把启动那一刻的 port 闭包死。
     const portOf = () => this.supervisor?.port || port;
-    this.bridge = createBridge({ host, port: portOf, prefix: `/m/${this.id}`, rewriteHtml: Boolean(this.manifest.bridgeRewrite), rewriteUrls: Boolean(this.manifest.service?.rewriteUrls), roots: this.manifest.bridgeRoots || null, name: label, logger: this.logger });
+    this.bridge = createBridge({ host, port: portOf, prefix: `/m/${this.id}`, keepPrefix: Boolean(this.manifest.service?.keepPrefix), rewriteHtml: Boolean(this.manifest.bridgeRewrite), rewriteUrls: Boolean(this.manifest.service?.rewriteUrls), roots: this.manifest.bridgeRoots || null, name: label, logger: this.logger });
     this.rawBridge = createBridge({ host, port: portOf, prefix: '', rewriteHtml: false, name: label, logger: this.logger });
     this.upgrade = proxyUpgrade({ host, port: portOf, prefix: `/m/${this.id}`, name: this.name, logger: this.logger });
   }

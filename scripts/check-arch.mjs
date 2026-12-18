@@ -108,14 +108,17 @@ export function checkModules(root = ROOT) {
         problems.push({ module: name, problem: `app.json 不是合法 JSON：${err.message}` });
         continue;
       }
-      for (const key of ['id', 'name', 'entry']) {
+      for (const key of ['id', 'name']) {
         if (!app[key]) problems.push({ module: name, problem: `app.json 缺少 ${key}` });
       }
+      if (!app.entry && !app.bin) problems.push({ module: name, problem: 'app.json 缺少 entry 或 bin' });
       if (app.id && app.id !== name) problems.push({ module: name, problem: `app.json id（${app.id}）与目录名不一致` });
       const projectDir = path.resolve(path.dirname(file), app.dir || '.');
       if (!fs.existsSync(projectDir)) problems.push({ module: name, problem: `项目目录不存在：${app.dir || '.'}` });
       else if (app.entry && !fs.existsSync(path.resolve(projectDir, app.entry))) {
         problems.push({ module: name, problem: `入口不存在：${app.entry}` });
+      } else if (app.bin && !fs.existsSync(path.resolve(projectDir, app.bin))) {
+        problems.push({ module: name, problem: `可执行体不存在：${app.bin}` });
       }
       if (seen.has(name)) problems.push({ module: name, problem: `同一 id 同时出现在 ${seen.get(name)} 与 ${appBase}` });
       seen.set(name, appBase);

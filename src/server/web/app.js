@@ -773,6 +773,29 @@
     });
   }
 
+  /** 模块出口 /m/... 也要带主服务口令；音频标签不会自己加。 */
+  function withModuleToken(url) {
+    if (!url || !TOKEN) return url;
+    if (url.indexOf('/m/') !== 0) return url;
+    try {
+      var u = new URL(url, location.origin);
+      if (!u.searchParams.get('token')) u.searchParams.set('token', TOKEN);
+      return u.pathname + u.search;
+    } catch (e) {
+      return url;
+    }
+  }
+
+  /** 一首歌可能有 LX 原始出口和多平台兜底出口；统一在这里决定 audio 的 src。 */
+  function streamOf(s) {
+    if (!s) return '';
+    var alt = s.fallback;
+    if (alt && alt.streamPath) return withModuleToken(alt.streamPath);
+    if (s.streamPath) return withModuleToken(s.streamPath);
+    if (s.provider === 'musicbox') return '';
+    return subUrl('stream', { id: s.id, maxBitrate: 320 });
+  }
+
   function musicPing() {
     $('#musicTip').textContent = '正在连 LX 同步服务…';
     subApi('ping').then(function () {
@@ -780,8 +803,13 @@
       if (S.music.mode === 'board') loadBoards();
       else if (!S.music.songs.length) $('#musicList').innerHTML = '<div class="empty"><b>搜一首歌</b><span>输入歌名或歌手，回车开始</span></div>';
     }).catch(function (e) {
-      $('#musicTip').innerHTML = '<span class="err">音乐服务未就绪：' + esc(e.message) + '</span>';
       $('#musicBoard').innerHTML = '<div class="board-empty"><b>LX 服务未就绪</b><span class="err">' + esc(e.message) + '</span></div>';
+      api('/api/v1/music/status', {}, 8000).then(function (st) {
+        if (st && st.online) $('#musicTip').textContent = 'LX 未就绪 · 多平台搜索与播放仍可用';
+        else $('#musicTip').innerHTML = '<span class="err">音乐服务未就绪：' + esc(e.message) + '</span>';
+      }).catch(function () {
+        $('#musicTip').innerHTML = '<span class="err">音乐服务未就绪：' + esc(e.message) + '</span>';
+      });
     });
   }
 
@@ -822,12 +850,15 @@
   }
 
   function qualityOf(s) {
-    var q = String(s && s.suffix || '').trim();
+    var q = String((s && (s.fallback && s.fallback.bitrate || s.bitrate || s.suffix)) || '').trim();
+    if (q === '-' || q === '0') q = '';
     if (!q && Number(s && s.bitRate) >= 900) q = '无损';
     return q;
   }
 
   function sourceOf(s) {
+    if (s && s.fallback && s.fallback.sourceName) return s.fallback.sourceName;
+    if (s && s.sourceName) return s.sourceName;
     var m = String(s && s.id || '').match(/^(kw|kg|tx|wy|mg|qq)_/i);
     return m ? ({ kw: '酷我', kg: '酷狗', tx: 'QQ', wy: '网易', mg: '咪咕', qq: 'QQ' }[m[1].toLowerCase()] || '') : '';
   }
@@ -969,7 +1000,19 @@
     host.innerHTML = podium + list;
   }
 
-  /** 搜索结果是多平台平铺，直接渲染会出现同一首歌 2–3 行；按歌名+歌手归一后只留第一首。 */
+  /** 同一首歌多平台出现时，优先留直链成功率高的版本（酷我/QQ/咪咕），
+   *  而不是盲目保留搜索结果里的第一行。 */
+  function sourceRank(x) {
+    var src = String((x && (x.source || '')) || '').toLowerCase();
+    if (!src) {
+      var m = String((x && x.id) || '').match(/^(kw|kg|tx|wy|mg|qq)_/i);
+      src = m ? m[1].toLowerCase() : '';
+    }
+    var rank = ({ kw: 0, kuwo: 0, qq: 1, tx: 1, mg: 2, migu: 2, kg: 4, kugou: 4, wy: 5, netease: 5 })[src];
+    return rank === undefined ? 3 : rank;
+  }
+
+  /** 搜索结果是多平台平铺，直接渲染会出现同一首歌 2–3 行；按歌名+歌手归一后只留最能播的一首。 */
   function uniqueTracks(list) {
     var seen = {};
     var out = [];
@@ -977,8 +1020,12 @@
       if (!x) return;
       var key = String(x.title || x.name || '').replace(/[\s（）()【】\[\]·・]/g, '').toLowerCase() + '|' +
         String(x.artist || '').split(/[、,，&/]/)[0].replace(/[\s（）()【】\[\]·・]/g, '').toLowerCase();
-      if (seen[key]) return;
-      seen[key] = 1;
+      if (seen[key] !== undefined) {
+        var at = seen[key];
+        if (sourceRank(x) < sourceRank(out[at])) out[at] = x;
+        return;
+      }
+      seen[key] = out.length;
       out.push(x);
     });
     return out;
@@ -988,32 +1035,38 @@
     if (!q) return;
     S.music.query = q;
     setMusicMode('search', false);
-    $('#musicList').innerHTML = '<div class="empty"><b>搜索中…</b><span>正在向 LX 曲库取结果</span></div>';
-    subApi('search3', { query: q, songCount: 60, artistCount: 0, albumCount: 0 })
-      .then(function (res) {
-        var raw = (res.searchResult3 && res.searchResult3.song) || [];
-        var songs = uniqueTracks(raw);
-        S.music.songs = songs;
-        S.music.index = -1;
-        if (!songs.length) {
-          $('#musicList').innerHTML = '<div class="empty"><b>没搜到</b><span>换个歌名/歌手，或换一首原唱</span></div>';
-          return;
-        }
-        $('#musicTip').textContent = 'LX 搜索 · ' + songs.length + ' 首';
-        $('#musicList').innerHTML = '<div class="search-head"><div><span class="eyebrow">SEARCH RESULT</span>' +
-          '<b>“' + esc(q) + '”</b><span>找到 ' + songs.length + ' 首，同曲版本已合并</span></div>' +
-          '<button class="btn sm primary" id="searchPlayAll" type="button">' + ICONS.play + '<span>播放全部</span></button></div>' +
-          songs.map(function (s, i) { return trackRow(s, i, false); }).join('');
-        $('#musicList').onclick = function (e) {
-          var row = e.target.closest('.song');
-          if (row) playSong(Number(row.dataset.i));
-        };
-        var pa = $('#searchPlayAll');
-        if (pa) pa.onclick = function () { playSong(0); };
-      })
-      .catch(function (e) {
-        $('#musicList').innerHTML = '<div class="empty"><b>搜索失败</b><span class="err">' + esc(e.message) + '</span></div>';
-      });
+    $('#musicList').innerHTML = '<div class="empty"><b>搜索中…</b><span>正在向 LX + 多平台曲库取结果</span></div>';
+    var lx = subApi('search3', { query: q, songCount: 60, artistCount: 0, albumCount: 0 })
+      .then(function (res) { return (res.searchResult3 && res.searchResult3.song) || []; })
+      .catch(function () { return []; });
+    var box = api('/api/v1/music/search', { q: q, limit: 30, sources: 'kuwo,qq,migu,kugou,netease' }, 16000)
+      .then(function (res) { return (res && res.songs) || []; })
+      .catch(function () { return []; });
+    Promise.all([lx, box]).then(function (both) {
+      var raw = (both[0] || []).concat(both[1] || []);
+      var songs = uniqueTracks(raw);
+      S.music.songs = songs;
+      S.music.index = -1;
+      if (!songs.length) {
+        $('#musicList').innerHTML = '<div class="empty"><b>没搜到</b><span>换个歌名/歌手，或换一首原唱</span></div>';
+        return;
+      }
+      var lxCount = (both[0] || []).length;
+      var boxCount = (both[1] || []).length;
+      $('#musicTip').textContent = 'LX ' + lxCount + ' 首 · 多平台 ' + boxCount + ' 首 · 合并后 ' + songs.length + ' 首';
+      $('#musicList').innerHTML = '<div class="search-head"><div><span class="eyebrow">SEARCH RESULT / MULTI-SOURCE</span>' +
+        '<b>“' + esc(q) + '”</b><span>找到 ' + songs.length + ' 首，同曲版本已合并</span></div>' +
+        '<button class="btn sm primary" id="searchPlayAll" type="button">' + ICONS.play + '<span>播放全部</span></button></div>' +
+        songs.map(function (s, i) { return trackRow(s, i, false); }).join('');
+      $('#musicList').onclick = function (e) {
+        var row = e.target.closest('.song');
+        if (row) playSong(Number(row.dataset.i));
+      };
+      var pa = $('#searchPlayAll');
+      if (pa) pa.onclick = function () { playSong(0); };
+    }).catch(function (e) {
+      $('#musicList').innerHTML = '<div class="empty"><b>搜索失败</b><span class="err">' + esc(e.message) + '</span></div>';
+    });
   }
 
   function fmtDur(sec) {
@@ -1139,31 +1192,50 @@
   }
 
   /** 当前平台直链失效时，用同曲名/歌手找另一平台的可播版本。
-   *  LX 的 tx/kg/wy 出口会受上游脚本影响，kw 通常更稳；失败不改变列表里的原曲信息。 */
+   *  先走 Go 多平台聚合（酷我/QQ/咪咕），再退回 LX 的 kw_ 搜索。 */
   function switchPlaybackSource(s) {
-    var q = [s.title || s.name, s.artist].filter(Boolean).join(' ').trim();
+    var title = s.title || s.name || '';
+    var q = [title, s.artist].filter(Boolean).join(' ').trim();
     if (!q) { $('#musicTip').innerHTML = '<span class="err">这首暂时没有可用音源</span>'; return; }
     $('#musicTip').textContent = '当前音源不可用，正在自动换源…';
-    subApi('search3', { query: q, songCount: 20, artistCount: 0, albumCount: 0 })
-      .then(function (res) {
-        var list = (res.searchResult3 && res.searchResult3.song) || [];
-        var alt = list.filter(function (x) { return x && x.id && x.id !== s.id; }).sort(function (a, b) {
-          var rank = function (x) { return /^kw_/i.test(x.id) ? 0 : (/^mg_/i.test(x.id) ? 1 : 2); };
-          return rank(a) - rank(b);
-        })[0];
-        if (!alt) throw new Error('no alternative source');
-        var a = AUDIO || $('#nowAudio');
-        a.src = subUrl('stream', { id: alt.id, maxBitrate: 320 });
-        a.load();
-        $('#nowQuality').textContent = [qualityOf(alt), sourceOf(alt)].filter(Boolean).join(' · ') + ' · 自动换源';
-        $('#musicTip').textContent = '已自动切换到' + (sourceOf(alt) || '备用') + '音源';
-        var p = a.play();
-        if (p && p.catch) p.catch(function () { paintTransport(); });
-      })
-      .catch(function () {
-        $('#musicTip').innerHTML = '<span class="err">这首暂时没有可用音源，换一首或换个平台试试</span>';
-        paintTransport();
-      });
+    api('/api/v1/music/resolve', {
+      name: title,
+      artist: s.artist || '',
+      prefer: 'kuwo,qq,migu,kugou,netease',
+      limit: 10
+    }, 22000).then(function (alt) {
+      if (!alt || !alt.streamPath) throw new Error('no box source');
+      var a = AUDIO || $('#nowAudio');
+      s.fallback = alt;
+      a.src = withModuleToken(alt.streamPath);
+      a.load();
+      $('#nowQuality').textContent = [qualityOf(s), sourceOf(s)].filter(Boolean).join(' · ') + ' · 自动换源';
+      $('#musicTip').textContent = '已自动切换到' + (alt.sourceName || '多平台') + '音源';
+      var p = a.play();
+      if (p && p.catch) p.catch(function () { paintTransport(); });
+    }).catch(function () {
+      // 多平台没解析到，再退回 LX 里更稳的 kw_ 出口。
+      return subApi('search3', { query: q, songCount: 20, artistCount: 0, albumCount: 0 })
+        .then(function (res) {
+          var list = (res.searchResult3 && res.searchResult3.song) || [];
+          var alt = list.filter(function (x) { return x && x.id && x.id !== s.id; }).sort(function (a, b) {
+            var rank = function (x) { return /^kw_/i.test(x.id) ? 0 : (/^mg_/i.test(x.id) ? 1 : 2); };
+            return rank(a) - rank(b);
+          })[0];
+          if (!alt) throw new Error('no alternative source');
+          var a = AUDIO || $('#nowAudio');
+          delete s.fallback;
+          a.src = subUrl('stream', { id: alt.id, maxBitrate: 320 });
+          a.load();
+          $('#nowQuality').textContent = [qualityOf(alt), sourceOf(alt)].filter(Boolean).join(' · ') + ' · 自动换源';
+          $('#musicTip').textContent = '已自动切换到' + (sourceOf(alt) || '备用') + '音源';
+          var p = a.play();
+          if (p && p.catch) p.catch(function () { paintTransport(); });
+        });
+    }).catch(function () {
+      $('#musicTip').innerHTML = '<span class="err">这首暂时没有可用音源，换一首或换个平台试试</span>';
+      paintTransport();
+    });
   }
 
   function playSong(i) {
@@ -1171,13 +1243,20 @@
     if (!s) return;
     S.music.index = i;
     S.music.fallbackTried = false;
+    delete s.fallback;
     $$('#musicList .song').forEach(function (x, k) { x.classList.toggle('on', k === i); });
     $$('#musicBoard .brow, #musicBoard .podium-item').forEach(function (x) {
       if (x.dataset.i !== undefined) x.classList.toggle('on', Number(x.dataset.i) === i);
     });
     var a = AUDIO || $('#nowAudio');
     if (!a) return;
-    a.src = subUrl('stream', { id: s.id, maxBitrate: 320 });
+    var src = streamOf(s);
+    if (!src) {
+      paintNow();
+      switchPlaybackSource(s);
+      return;
+    }
+    a.src = src;
     a.load();
     paintNow();
     var p = a.play();
@@ -1189,7 +1268,7 @@
     if (!btn) return;
     var s = currentSong();
     var on = !!(s && s.starred);
-    btn.disabled = !s;
+    btn.disabled = !s || s.provider === 'musicbox';
     btn.classList.toggle('on', on);
     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     var label = btn.querySelector('span');
@@ -1200,6 +1279,10 @@
   function toggleFav() {
     var s = currentSong();
     if (!s || !s.id) return;
+    if (s.provider === 'musicbox') {
+      $('#musicTip').textContent = '多平台曲目暂不支持收藏；在 LX 曲目里收藏会同步到「我的喜爱」';
+      return;
+    }
     var next = !s.starred;
     var btn = $('#nowFav');
     if (btn) btn.disabled = true;

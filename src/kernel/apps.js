@@ -81,7 +81,9 @@ export async function buildAppManifest(dir, opts = {}) {
   const entry = String(app.entry || script?.entry || pkg?.main || '')
     .trim()
     .replace(/^\.\//, '');
-  if (!entry) throw new Error(`应用 ${id} 找不到入口：写 app.json 的 entry，或在 package.json 里给 main/scripts.start`);
+  // 原生二进制（Go/Rust 单文件）没有 Node 入口：声明 bin 即可，参数里用 {port} 取分配端口。
+  const bin = String(app.bin || '').trim();
+  if (!entry && !bin) throw new Error(`应用 ${id} 找不到入口：写 app.json 的 entry 或 bin，或在 package.json 里给 main/scripts.start`);
 
   const alias = String(app.alias || `/__${id}`).replace(/\/$/, '');
   const outlets = Array.isArray(app.outlets) ? app.outlets : [];
@@ -114,6 +116,7 @@ export async function buildAppManifest(dir, opts = {}) {
       // dir 相对 app.json 自己解析：内置应用指向 vendor/projects，用户应用通常就是 '.'
       cwd: path.relative(dir, projectDir) || '.',
       entry,
+      bin,
       args: Array.isArray(app.args) ? app.args.map(String) : script?.args || [],
       env: app.env && typeof app.env === 'object' ? app.env : {},
       port: 0,
@@ -133,6 +136,9 @@ export async function buildAppManifest(dir, opts = {}) {
         : null,
       // 原包不改代码也能收口：启动时 --require 一个劫持 listen 的 shim
       shim: app.shim !== false,
+      // 有的项目把「自己的完整前缀」写死在路由里（go-music-dl 的 /m/musicbox/...）。
+      // 这时转发到上游要保留 /m/<id>，不能剥掉。
+      keepPrefix: Boolean(app.keepPrefix),
       rewriteUrls: Boolean(app.rewriteUrls)
     }
   };

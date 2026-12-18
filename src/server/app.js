@@ -23,6 +23,7 @@ import { registerPatrol } from './patrol.js';
 import { registerRevive } from './revive.js';
 import { registerExport } from './export.js';
 import { registerTaxonomy } from './taxonomy.js';
+import { registerMusic } from './music.js';
 import { buildDsConfig, buildSingleConfig, handleSiteApi } from './site-api.js';
 import { handleCms } from './cms.js';
 import { handleJddCms, handleJddPlay } from './routes/jdd.js';
@@ -63,6 +64,7 @@ export function createServer(ctx) {
   registerRevive(router, ctx);
   registerExport(router, ctx);
   registerTaxonomy(router, ctx);
+  registerMusic(router, ctx);
   // 模块自己声明的原生路由（/api/v1/modules/<id>/...）。模块在启动时就全部登记，
   // 启用/停用只影响动作能不能跑，不影响路由表 —— 改路由表要重启，那是壳子最烦的事。
   for (const route of ctx.modules?.routes?.() || []) router.add(route.method, route.path, route.handler);

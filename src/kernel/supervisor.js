@@ -201,7 +201,7 @@ export class Supervisor {
         cwd: this.cwd,
         env: moduleChildEnv(process.env, {
           // 环境变量里的 {port} 也要替换：弹幕服务只认 DANMU_API_PORT，不吃命令行
-          ...Object.fromEntries(Object.entries(this.env || {}).map(([k, v]) => [k, String(v).replace(/\{port\}/g, String(this.port))])),
+          ...Object.fromEntries(Object.entries(this.env || {}).map(([k, v]) => [k, String(v).replace(/\{port\}/g, String(this.port)).replace(/\{dataDir\}/g, String(this.env.DATA_DIR || ''))])),
           PORT: this.port ? String(this.port) : this.env.PORT || '',
           // 分配到的端口单独给 shim 看：即使项目不读 PORT，listen 也会被改到这个口
           WY_APP_PORT: this.port ? String(this.port) : '',

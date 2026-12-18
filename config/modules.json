@@ -79,6 +79,11 @@
       "enabled": true,
       "installed": true,
       "enabledAt": 1797428770675
+    },
+    "musicbox": {
+      "enabled": true,
+      "installed": true,
+      "enabledAt": 1797584317605
     }
   }
 }

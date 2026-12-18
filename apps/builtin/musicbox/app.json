@@ -1,0 +1,67 @@
+{
+  "id": "musicbox",
+  "name": "多平台音乐聚合（Go）",
+  "desc": "内置 guohuiyuan/go-music-dl 的 Web 服务（AGPL-3.0，源码与许可见 vendor/projects/go-music-dl）：QQ、酷我、咪咕、酷狗、网易、B站等平台搜索与直链解析，Go 单文件启动，出口 /m/musicbox/。用于补齐 LX 单个平台出口失效时的播放兜底。",
+  "dir": "../../../vendor/projects/go-music-dl",
+  "bin": "music-dl",
+  "args": [
+    "web",
+    "--no-browser",
+    "-p",
+    "{port}",
+    "--base-path",
+    "/m/musicbox"
+  ],
+  "healthPath": "/m/musicbox/healthz",
+  "env": {
+    "MUSIC_DL_CONFIG_DB": "{dataDir}/settings.db",
+    "MUSIC_DL_COOKIE_FILE": "{dataDir}/cookies.json"
+  },
+  "startMs": 30000,
+  "order": 51,
+  "version": "1.0.0",
+  "repo": {
+    "url": "https://github.com/guohuiyuan/go-music-dl",
+    "branch": "main",
+    "autoCheck": true,
+    "autoApply": false
+  },
+  "tags": [
+    "音乐",
+    "多平台",
+    "播放兜底"
+  ],
+  "infoRoot": false,
+  "keepPrefix": true,
+  "shim": false,
+  "outlets": [
+    {
+      "label": "多平台音乐台",
+      "path": "/m/musicbox/",
+      "desc": "Go 版 Web/TUI 音乐聚合：搜索、试听、歌单与下载"
+    }
+  ],
+  "apiIndex": [
+    {
+      "path": "/m/musicbox/api/remote/search?q=晴天&limit=10&source=kuwo",
+      "desc": "远程搜索 JSON（source=kuwo/qq/migu/kugou/netease/bilibili/all）"
+    },
+    {
+      "path": "/m/musicbox/inspect?id=<id>&source=<平台>&name=<歌名>&artist=<歌手>&extra=<JSON>",
+      "desc": "解析单曲，返回 valid/url/bitrate/size"
+    },
+    {
+      "path": "/m/musicbox/download?stream=1&id=<id>&source=<平台>&name=<歌名>&artist=<歌手>&extra=<JSON>",
+      "desc": "边解析边流式播放；音频出口带 Range，可直接给 audio 标签"
+    },
+    {
+      "path": "/m/musicbox/healthz",
+      "desc": "健康检查"
+    }
+  ],
+  "web": true,
+  "webEntry": "/m/musicbox/",
+  "requireArch": [
+    "x64"
+  ]
+}

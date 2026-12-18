@@ -27,6 +27,9 @@ function forwardHeaders(headers = {}) {
   for (const [key, value] of Object.entries(headers)) {
     const k = key.toLowerCase();
     if (HOP_BY_HOP.has(k)) continue;
+    // 桥可能会缓冲 HTML/JS 做手机兜底和路径改写；带 gzip 的响应被当文本解码会直接碎掉。
+    // 本地回环不差这点带宽，统一让上游发明文。
+    if (k === 'accept-encoding') continue;
     // host 必须换成子服务自己的，否则一些框架的 origin 校验会 403
     if (k === 'host') continue;
     out[key] = value;
@@ -80,7 +83,7 @@ export function rewriteModuleHtml(html, prefix = '', roots = null) {
 /**
  * 建一个桥。prefix 是挂载前缀（`/m/adult`），rest 是去掉前缀后的路径。
  */
-export function createBridge({ host = '127.0.0.1', port, prefix = '', logger = null, name = '', rewriteHtml = false, rewriteUrls = false, roots = null } = {}) {
+export function createBridge({ host = '127.0.0.1', port, prefix = '', keepPrefix = false, logger = null, name = '', rewriteHtml = false, rewriteUrls = false, roots = null } = {}) {
   const label = name || prefix;
   // 端口可能由 supervisor 在自动重启时换掉。这里每次请求现取，
   // 否则桥会一直打旧端口，表现为「模块状态 running，但 /m/x/ 502」。
@@ -94,6 +97,12 @@ export function createBridge({ host = '127.0.0.1', port, prefix = '', logger = n
       return;
     }
     let targetPath = rest.startsWith('/') ? rest : `/${rest}`;
+    // 项目自己把完整前缀写进路由（go-music-dl 的 --base-path=/m/musicbox）时，
+    // 上游要收到带前缀的路径；默认仍是剥掉前缀的原包形态。
+    if (keepPrefix) {
+      const p = String(prefix || '').replace(/\/$/, '');
+      targetPath = `${p}${targetPath === '/' ? '/' : targetPath}`;
+    }
     // 路由层会把末尾的 / 抹掉，带 query 时上游会收到 `/xxx?y=1`（目录路由匹配不上而 404）。
     // 用原始 URL 把目录斜杠补回来，静态页 / 子应用首页才认得。
     const origPath = String(req.url || '').split('?')[0];
@@ -123,7 +132,10 @@ export function createBridge({ host = '127.0.0.1', port, prefix = '', logger = n
             const abs = new URL(String(loc), base);
             if (abs.origin === new URL(base).origin) {
               // 子服务自己的跳转：补模块前缀，别把浏览器甩出 /m/<id>/。
-              outHeaders.location = `${prefix}${abs.pathname}${abs.search}${abs.hash}`;
+              // keepPrefix 的项目本来就会返回带前缀的 Location，不能再补一次。
+              outHeaders.location = keepPrefix && abs.pathname.startsWith(prefix)
+                ? `${abs.pathname}${abs.search}${abs.hash}`
+                : `${prefix}${abs.pathname}${abs.search}${abs.hash}`;
             } else {
               // 外站跳转（音乐 CDN、图床、第三方登录）：保留绝对地址。
               // 之前一律加 /m/<id>/ 前缀，会把音频 302 改成本地路径，播放器直接 401/404。
