@@ -139,6 +139,8 @@ export async function buildAppManifest(dir, opts = {}) {
       // 有的项目把「自己的完整前缀」写死在路由里（go-music-dl 的 /m/musicbox/...）。
       // 这时转发到上游要保留 /m/<id>，不能剥掉。
       keepPrefix: Boolean(app.keepPrefix),
+      // 给子服务注入固定请求头（如 hongguo 的 Bearer），只由模块声明，不接受外部传入
+      headers: app.headers && typeof app.headers === 'object' ? app.headers : {},
       rewriteUrls: Boolean(app.rewriteUrls)
     }
   };

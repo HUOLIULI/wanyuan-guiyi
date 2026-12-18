@@ -83,7 +83,7 @@ export function rewriteModuleHtml(html, prefix = '', roots = null) {
 /**
  * 建一个桥。prefix 是挂载前缀（`/m/adult`），rest 是去掉前缀后的路径。
  */
-export function createBridge({ host = '127.0.0.1', port, prefix = '', keepPrefix = false, logger = null, name = '', rewriteHtml = false, rewriteUrls = false, roots = null } = {}) {
+export function createBridge({ host = '127.0.0.1', port, prefix = '', keepPrefix = false, upstreamHeaders = null, logger = null, name = '', rewriteHtml = false, rewriteUrls = false, roots = null } = {}) {
   const label = name || prefix;
   // 端口可能由 supervisor 在自动重启时换掉。这里每次请求现取，
   // 否则桥会一直打旧端口，表现为「模块状态 running，但 /m/x/ 502」。
@@ -113,6 +113,12 @@ export function createBridge({ host = '127.0.0.1', port, prefix = '', keepPrefix
     // 桥内部不再走公网 token，避免把用户口令泄露给第三方项目
     delete headers.authorization;
     delete headers.cookie;
+    // 子服务有自己的固定 Bearer（hongguo 的 MULTI_TV_API_KEY）时，由模块声明注入；
+    // 只允许 manifest 明确写出的头，不能让任意请求伪造。
+    for (const [key, value] of Object.entries(upstreamHeaders || {})) {
+      if (HOP_BY_HOP.has(key.toLowerCase()) || key.toLowerCase() === 'host') continue;
+      headers[key] = String(value);
+    }
 
     const options = { host, port: livePort, path: `${targetPath}${qs}`, method: req.method, headers };
 

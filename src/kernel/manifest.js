@@ -179,6 +179,8 @@ export function normalizeManifest(raw = {}, { dir = '', origin = '' } = {}) {
       rewriteUrls: Boolean(svc.rewriteUrls),
       // 原包把完整模块前缀写进自己的路由（go-music-dl 的 /m/musicbox/...），桥转发时保留前缀
       keepPrefix: Boolean(svc.keepPrefix),
+      // 子服务固定鉴权头（hongguo 的 Bearer），只由模块声明注入
+      headers: svc.headers && typeof svc.headers === 'object' ? svc.headers : {},
       requireBins: Array.isArray(svc.requireBins) ? svc.requireBins.map(String) : [],
       // 子服务自带「源清单」接口时，启动后自动拉取并入（hghubx 的 /config 就是这种）
       sourceExport: svc.sourceExport && typeof svc.sourceExport === 'object' && svc.sourceExport.path

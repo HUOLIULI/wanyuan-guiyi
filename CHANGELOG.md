@@ -1,3 +1,14 @@
+## v3.4.0
+
+- 短剧：新增内置 `hongguo` 模块（Apache-2.0，Go 单文件），接入 `mariotong/hongguo-multi-tv-openapi`，出口 `/m/hongguo/`
+- 短剧：新增 `/hg/cms` 与 `/hg/play`，把上游 `/v1/modes|feed|detail|play` 翻成 CMS/T4；默认只登记实测可播的抖音模式
+- 模块：`app.json` 支持 `service.headers`，桥接层按声明注入固定 Bearer（hongguo 的 `MULTI_TV_API_KEY`），不向前端泄露
+- 模块：本机适配层源地址自动补主服务 token，修复 `jdd` 等模块源在 T4 里“缺少访问令牌”的旧问题
+- 媒体：`/m/hongguo/v1/media/...` 走模块桥保留 Range/206，302 播放地址不再被 T4 误判为需嗅探
+- 上游：`hongguo` 绑定 GitHub，默认只检查不自动覆盖；源码、许可见 `vendor/projects/hongguo-multi-tv-openapi`
+- 文档：新增 `docs/16-短剧网关与drpy对比.md`，记录五个短剧项目处置与 drpy-node 功能差距
+- 验证：`npm test` 166/166、`lint`、`arch`、`ui` 全绿
+
 ## v3.3.1
 
 - 音乐：内置 go-music-dl（musicbox）多平台服务，QQ / 酷我 / 咪咕 / 酷狗 / 网易搜索与直链，出口 `/m/musicbox/`

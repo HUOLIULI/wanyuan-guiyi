@@ -1,0 +1,91 @@
+{
+  "id": "hongguo",
+  "name": "多平台短剧网关（Go）",
+  "desc": "内置 mariotong/hongguo-multi-tv-openapi（Apache-2.0，源码与许可见 vendor/projects/hongguo-multi-tv-openapi）：红果、抖音、B站、人人视频等统一 OpenAPI，支持 HLS/FLV/MP4 同源媒体代理。默认只开放实测可播的抖音模式，B站/人人/红果需登录态或上游 key。",
+  "dir": "../../../vendor/projects/hongguo-multi-tv-openapi",
+  "bin": "hongguo-multi-tv-openapi",
+  "args": [
+    "--listen",
+    "127.0.0.1",
+    "--port",
+    "{port}",
+    "--data-dir",
+    "{dataDir}",
+    "--cache-dir",
+    "{dataDir}/cache"
+  ],
+  "healthPath": "/health",
+  "env": {
+    "MULTI_TV_API_KEY": "wanyuan-local-hongguo",
+    "MULTI_TV_EXTERNAL_BASE_URL": "/m/hongguo",
+    "MULTI_TV_DISABLE_MODES": "youtube,tiktok"
+  },
+  "headers": {
+    "Authorization": "Bearer wanyuan-local-hongguo"
+  },
+  "startMs": 25000,
+  "order": 31,
+  "version": "1.0.0",
+  "repo": {
+    "url": "https://github.com/mariotong/hongguo-multi-tv-openapi",
+    "branch": "main",
+    "autoCheck": true,
+    "autoApply": false
+  },
+  "tags": [
+    "短剧",
+    "多平台",
+    "OpenAPI",
+    "Go"
+  ],
+  "infoRoot": true,
+  "keepPrefix": false,
+  "shim": false,
+  "outlets": [
+    {
+      "label": "短剧网关健康状态",
+      "path": "/m/hongguo/health",
+      "desc": "查看已启用的模式、缓存与上游 key 配置情况"
+    }
+  ],
+  "apiIndex": [
+    {
+      "path": "/m/hongguo/v1/modes",
+      "desc": "已启用模式列表"
+    },
+    {
+      "path": "/m/hongguo/v1/modes/douyin/channels",
+      "desc": "抖音频道"
+    },
+    {
+      "path": "/m/hongguo/v1/modes/douyin/feed?channel=jingxuan",
+      "desc": "抖音精选信息流"
+    },
+    {
+      "path": "/m/hongguo/v1/search?q=三体&mode=douyin",
+      "desc": "按模式搜索"
+    },
+    {
+      "path": "/m/hongguo/v1/modes/douyin/detail?id=<id>",
+      "desc": "短剧详情与线路"
+    },
+    {
+      "path": "/m/hongguo/v1/play",
+      "desc": "POST {source,id,routeId,episodeIndex} 取播放地址"
+    }
+  ],
+  "sources": [
+    {
+      "name": "抖音短剧 · 多平台网关",
+      "engine": "tvbox-json",
+      "api": "http://127.0.0.1:{mainPort}/hg/cms?mode=douyin",
+      "mediaType": "video",
+      "channel": "pure",
+      "group": "film"
+    }
+  ],
+  "web": false,
+  "requireArch": [
+    "x64"
+  ]
+}

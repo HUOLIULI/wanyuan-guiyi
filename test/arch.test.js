@@ -7,11 +7,11 @@ test('依赖方向：core 的模块不反向依赖 kernel / server', () => {
   assert.deepEqual(violations, [], '依赖方向被破坏：' + JSON.stringify(violations));
 });
 
-test('模块清单：内置 9 个模块齐全', () => {
+test('模块清单：内置 10 个模块齐全', () => {
   const { modules, problems } = checkModules();
   assert.deepEqual(problems, []);
-  for (const id of ['suite', 'sources-core', 'packs-cn', 'jdd', 'danmu', 'music', 'musicbox', 'adult']) {
+  for (const id of ['suite', 'sources-core', 'packs-cn', 'jdd', 'danmu', 'music', 'musicbox', 'adult', 'hongguo']) {
     assert.ok(modules.includes(id), `缺少模块 ${id}`);
   }
-  assert.equal(modules.length, 9, '当前应有套件与 8 个子模块');
+  assert.equal(modules.length, 10, '当前应有套件与 9 个子模块');
 });

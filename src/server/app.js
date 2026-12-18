@@ -27,6 +27,7 @@ import { registerMusic } from './music.js';
 import { buildDsConfig, buildSingleConfig, handleSiteApi } from './site-api.js';
 import { handleCms } from './cms.js';
 import { handleJddCms, handleJddPlay } from './routes/jdd.js';
+import { handleHgCms, handleHgPlay } from './routes/hongguo.js';
 import { renderIndex } from './admin.js';
 import { readAdminFont } from './admin-assets.js';
 import { APP_HTML, APP_CSS, APP_JS } from './web.js';
@@ -373,6 +374,16 @@ export function createServer(ctx) {
       }
       if (isRead && pathname === '/jdd/play') {
         return await handleJddPlay(ctx, url, req, res);
+      }
+
+      // ---- 多平台短剧网关（hongguo）→ CMS ----
+      // 默认源只登记抖音模式；上游模式、线路、登录态差异由适配层消化。
+      if (isRead && pathname === '/hg/cms') {
+        const data = await handleHgCms(ctx, url, req);
+        return sendJson(res, 200, data);
+      }
+      if (isRead && pathname === '/hg/play') {
+        return await handleHgPlay(ctx, url, req, res);
       }
 
       // ---- CMS 兼容（MacCMS 口径：成功必须 code=1，否则壳子当失败） ----

@@ -103,13 +103,13 @@ function guessCapabilities(entry) {
 
 /** 只改「指向本机回环」的内部链接；上游自己的 localhost 地址不碰。 */
 // vod_play_url 是「第1集$http://…#第2集$http://…」一整串，回环地址不一定在开头
-const SELF_ANY = /https?:\/\/(?:127\.0\.0\.1|localhost|0\.0\.0\.0)(?::\d+)?\/(jdd\/|m\/jdd|t4\/)/gi;
+const SELF_ANY = /https?:\/\/(?:127\.0\.0\.1|localhost|0\.0\.0\.0)(?::\d+)?\/(jdd\/|hg\/|m\/jdd|m\/hongguo|t4\/)/gi;
 
 /** 自家桥接播放端点（/jdd/play、/m/jdd/media）：302 直达媒体，壳子不该再嗅探。 */
 export function isSelfBridgePlay(raw) {
   try {
     const u = new URL(String(raw || ''));
-    return /^\/(jdd\/(play|media)|m\/jdd\/media)$/.test(u.pathname);
+    return /^\/(jdd\/(play|media)|hg\/play|m\/jdd\/media|m\/hongguo\/v1\/media\/.*)$/.test(u.pathname);
   } catch {
     return false;
   }

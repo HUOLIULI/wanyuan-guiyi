@@ -481,10 +481,17 @@ export class ServiceModule extends BaseModule {
   async syncServiceSources(port) {
     if (!port || !this.svc?.sources?.length) return this.sourceIds;
     for (const def of this.svc.sources) {
-      const api = def.api
+      let api = def.api
         .replace(/\{port\}/g, String(port))
         // 适配层跑在主进程上，不是子服务端口
         .replace(/\{mainPort\}/g, String(this.ctx?.config?.port || 7788));
+      // 模块自带的适配层（/jdd/cms、/hg/cms）也在主服务上，要过主服务口令。
+      // 这串 token 只存在源表里供网关内部拉取，不会出现在 T4 配置中。
+      const mainBase = `http://127.0.0.1:${this.ctx?.config?.port || 7788}`;
+      if (api.startsWith(mainBase) && !/[?&]token=/.test(api)) {
+        const token = this.ctx?.config?.token || '';
+        if (token) api += `${api.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`;
+      }
       const baseId = `${this.id}-${def.engine}-${def.name}`.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5-]+/g, '-');
       // 同一个模块可能被 activate / start 各调一次；主端口变化时 endpointKey 不同，
       // register 会把它当成「同名不同站」再加一条带哈希的。按 module + name 找回原条目，热更新地址。
@@ -614,8 +621,8 @@ export class ServiceModule extends BaseModule {
     // supervisor 自动重启会换端口；桥每次请求向 supervisor 取当前端口，
     // 不能把启动那一刻的 port 闭包死。
     const portOf = () => this.supervisor?.port || port;
-    this.bridge = createBridge({ host, port: portOf, prefix: `/m/${this.id}`, keepPrefix: Boolean(this.manifest.service?.keepPrefix), rewriteHtml: Boolean(this.manifest.bridgeRewrite), rewriteUrls: Boolean(this.manifest.service?.rewriteUrls), roots: this.manifest.bridgeRoots || null, name: label, logger: this.logger });
-    this.rawBridge = createBridge({ host, port: portOf, prefix: '', rewriteHtml: false, name: label, logger: this.logger });
+    this.bridge = createBridge({ host, port: portOf, prefix: `/m/${this.id}`, keepPrefix: Boolean(this.manifest.service?.keepPrefix), upstreamHeaders: this.manifest.service?.headers || null, rewriteHtml: Boolean(this.manifest.bridgeRewrite), rewriteUrls: Boolean(this.manifest.service?.rewriteUrls), roots: this.manifest.bridgeRoots || null, name: label, logger: this.logger });
+    this.rawBridge = createBridge({ host, port: portOf, prefix: '', upstreamHeaders: this.manifest.service?.headers || null, rewriteHtml: false, name: label, logger: this.logger });
     this.upgrade = proxyUpgrade({ host, port: portOf, prefix: `/m/${this.id}`, name: this.name, logger: this.logger });
   }
 
