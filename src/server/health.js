@@ -644,6 +644,32 @@ export async function runHealthCheck(ctx, { deep = false, offset = 0, limit = 0,
 }
 
 /**
+ * 单源「测一下」的结论也要落进同一份 health.json。
+ * 否则管理台刚测出 alive，源池还按上一次体检显示 bad，两个页面互相打脸。
+ */
+export async function recordHealthProbe(ctx, entry, report = {}) {
+  const prev = await loadHealth(ctx);
+  const verdict = probeVerdict(report.status);
+  const row = {
+    id: entry.id,
+    name: entry.name,
+    engine: entry.engine,
+    ok: verdict.ok,
+    degraded: verdict.degraded,
+    dead: verdict.dead,
+    status: report.status || 'error',
+    stage: report.stage || 'init',
+    ms: Number(report.ms) || 0,
+    count: Number(report.count) || 0,
+    error: String(report.error || ''),
+    at: Date.now()
+  };
+  const sources = { ...(prev.sources || {}), [row.id]: row };
+  await saveHealth(ctx, { at: Math.max(Number(prev.at) || 0, row.at), sources }).catch(() => {});
+  return row;
+}
+
+/**
  * 批量复检：把「导入一堆 .js/.py，一条条点测一下」变成一次调用。
  *
  * 挑源按 ids / board / engine 三选一，跑的是和体检同一套 checkOne（home 通不通），

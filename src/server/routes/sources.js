@@ -7,7 +7,7 @@ import { CATEGORIES, categoryLabel, categoryShort, categoryOf, packLabel } from 
 import { importFromUrl } from '../../core/importer.js';
 import { preview as previewIntake, commit as commitIntake } from '../../core/intake.js';
 import { PreviewPlanStore } from '../../core/intake/plan-store.js';
-import { loadHealth, diagSource } from '../health.js';
+import { loadHealth, diagSource, recordHealthProbe } from '../health.js';
 import { pMap } from '../../repo/probe.js';
 import { bulkPatch } from '../bulk.js';
 import { repairContent, repairToc, rollbackRepair } from '../../repair/toc.js';
@@ -616,13 +616,22 @@ export function registerSourceRoutes(router, ctx) {
     const entry = registry.get(params.id);
     if (!entry) throw new AppError(ErrorCode.SOURCE_NOT_FOUND, `源不存在：${params.id}`, 404);
     const keyword = String(body.keyword || '测试').trim() || '测试';
-    if (ctx.ai) return ctx.ai.diagnose({ id: entry.id, keyword });
+    if (ctx.ai) {
+      const report = await ctx.ai.diagnose({ id: entry.id, keyword });
+      const health = await recordHealthProbe(ctx, entry, report);
+      return { ...report, health };
+    }
+    const started = Date.now();
     const data = await gateway.search({ keyword, sources: [entry.id], limit: 5 });
-    return {
+    const report = {
       status: data.items.length ? 'alive' : 'empty',
-      failing: data.items.length ? [] : ['search'],
-      count: data.items.length
+      stage: 'search',
+      ms: Date.now() - started,
+      count: data.items.length,
+      failing: data.items.length ? [] : ['search']
     };
+    const health = await recordHealthProbe(ctx, entry, report);
+    return { ...report, health };
   });
 }
 
