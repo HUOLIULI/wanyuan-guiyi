@@ -6,6 +6,7 @@
 - 猫源接入 T4：`日期:20261217` 首页 7 个分类、20 条内容，已进入 `/t4.json`；玩偶 4K、豆儿豆瓣仍是上游 DNS / 站点自身错误，不做假绿。
 - 自动 JX 落地：新增 `src/jx/auto.js`，详情或播放页没有用户规则时，自动识别 m3u8/mp4、JSON `url`、`?url=`、iframe 一跳；T4 的 `parses` 常驻“自动嗅探”，用户规则优先、自动嗅探兜底。实测《斗罗大陆 II》第 01 集由播放页解析为 `index.m3u8`。
 - 阅读书架同步：新增 `GET/POST /api/v1/shelf`，阅读前端的最近阅读、进度、清空会同步到服务端 `config/shelf.json`；T4 书源继续带 `[书]` / `书架` 标识，DSPlayer 书架按 T4 key 归类。
+- 修掉“测一下”和源池口径打架：单源诊断结果现在同步写进 `health.json`，刚测出 alive 的猫源不会再在源池里显示 failed；实测 `日期:20261217` 测完立即变为 `searchable`。
 - TVBox 与 T4 不再各建一套站点：TVBox 配置改为复用 `buildT4Config()`，只把 `api` 路径从 `/t4/` 映射成 `/api/`；两边源清单、key、分类、过滤条件保持一致。
 - 核验：`npm test` 202/202；`npm run lint` 199 文件；`npm run arch` 298 条 import；`npm run ui` 284 个 id / 82 条接口调用；发布闸门 11 项通过。
 - 源池实测：449 条条目中 ok 200（Legado 140/173，81%；tvbox-json 31/187；drpy2 12/34；猫源修复后 1/3）；`/t4.json` 出 190 个站点。剩余失败主要是缺 token（118）、站点/网络异常（72）、首屏为空（42）。
