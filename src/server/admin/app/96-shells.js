@@ -1,44 +1,60 @@
-  // ---------------- 接口页：壳子地址 + 模块控制台 ----------------
-  // 分工说清楚，免得同一条地址在两块地方各出现一次：
-  //   壳子导入地址 → 要填进壳子的东西（T4 配置、电视源包、弹幕、CMS、LX 客户端、m3u）
-  //   模块控制台   → 模块自己的前端地址 + 它产出的 T4 单源（壳子表里没有的）
+  // ---------------- 接口页：壳子地址 + 模块入口 ----------------
+  // 页面只保留两类东西：
+  //   壳子接入 → 填进客户端的那一份地址（同一地址不再按壳子重复列）
+  //   模块入口 → 模块自己的前端/接口；模块产出的源统一进主 T4，不再逐条贴 t4.json
   (function bindApiLinks(){
     var shellHost = $('#shellLinks');
     var modHost = $('#moduleLinks');
     if (!shellHost && !modHost) return;
 
-    /** 一行「名字 / 说明 / 地址 / 复制」，两个区块共用，样式也一致。 */
-    function linkRow(title, sub, url, extra){
-      return el('div', { class: 'shellrow' }, [
-        el('div', { class: 'shellname' }, [ el('b', { text: title }), el('span', { class: 'muted', text: sub }) ]),
-        url ? el('code', { class: 'mono shellurl', text: url }) : null,
-        url ? copyBtn(url, '复制', 'sm') : null,
-        extra || null
+    var siteStat = $('#apiSiteCount');
+    var modStat = $('#apiModuleCount');
+
+    /** 壳子地址卡：标签 + 名称 + 用途 + 一条可复制地址。 */
+    function routeCard(item){
+      var copy = copyBtn(item.url, '复制', 'mini');
+      copy.setAttribute('aria-label', '复制「' + item.title + '」地址');
+      var head = el('div', { class: 'api-card-head' }, [
+        el('span', { class: 'api-tag mono', text: item.tag }),
+        el('div', { class: 'api-card-title' }, [
+          el('b', { text: item.title }),
+          item.badge ? el('span', { class: 'api-badge', text: item.badge }) : null
+        ]),
+        copy
       ]);
+      var card = el('article', { class: 'api-card' + (item.primary ? ' primary' : '') }, [
+        head,
+        el('p', { class: 'api-use', text: item.use }),
+        el('div', { class: 'api-url' }, [
+          el('code', { class: 'mono', text: item.url, title: item.url })
+        ])
+      ]);
+      if (item.alt) {
+        card.append(el('div', { class: 'api-alt' }, [
+          el('span', { text: '备用' }),
+          el('a', { href: item.alt.url, target: '_blank', rel: 'noopener', text: item.alt.label })
+        ]));
+      }
+      return card;
     }
 
-    // ---- 壳子导入地址 ----
-    var shellUrls = [];
+    // ---- 壳子接入：核心地址只出现一次 ----
     if (shellHost) {
       var rows = [
-        { shell: '网页前端', use: '阅读 / 影视 / 音乐（浏览器直接看）', url: absUrl('/app/') },
-        { shell: 'DSPlayer（推荐）', use: 'T4 原生配置（纯净）', url: absUrl('/t4.json') },
-        { shell: 'TVBox / 影视仓 / 猫影视', use: '配置地址（纯净）', url: absUrl('/t4.json') },
-        { shell: 'TVBox / 影视仓 / DSPlayer', use: '配置地址（圣人，需开圣人模块）', url: absUrl('/t4-adult.json') },
-        { shell: 'DSPlayer', use: '电视源包（源管理 → 电视源）', url: absUrl('/tv/plugin.json') },
-        { shell: 'DSPlayer / dandanplay 壳', use: '弹幕接口（独立地址）', url: absUrl('/danmu') },
-        { shell: '任意 CMS 播放器', use: 'CMS 兼容接口', url: absUrl('/api.php/provide/vod') },
-        { shell: 'LX Music 客户端', use: '同步服务地址（账号 wanyuan / wanyuan）', url: absUrl('/m/music') },
-        { shell: 'DIYP / Kodi', use: '直播源 m3u', url: absUrl('/tv/all.m3u') }
+        { tag: 'T4', title: 'T4 主配置', badge: '推荐', primary: true,
+          use: 'DSPlayer · TVBox · 影视仓 · 猫影视', url: absUrl('/t4.json') },
+        { tag: 'T4+', title: '圣人配置', use: '需启用圣人模块；纯净壳不要填', url: absUrl('/t4-adult.json') },
+        { tag: 'CMS', title: 'CMS 兼容入口', use: '任意 CMS 播放器 / 采集站', url: absUrl('/api.php/provide/vod') },
+        { tag: 'LIVE', title: '直播频道表', use: 'DIYP · Kodi · PotPlayer',
+          url: absUrl('/tv/all.m3u'), alt: { label: 'all.txt', url: absUrl('/tv/all.txt') } },
+        { tag: 'WEB', title: '统一网页前端', use: '阅读 / 影视 / 音乐，浏览器直接看', url: absUrl('/app/') },
+        { tag: 'VOD', title: 'DSPlayer 电视源包', use: '装进「源管理 → 电视源」', url: absUrl('/tv/plugin.json') }
       ];
-      shellUrls = rows.map(function(r){ return r.url; });
       shellHost.replaceChildren();
-      var table = el('div', { class: 'shellrows' });
-      rows.forEach(function(r){ table.append(linkRow(r.shell, r.use, r.url)); });
-      shellHost.append(table);
+      rows.forEach(function(r){ shellHost.append(routeCard(r)); });
     }
 
-    // ---- 模块控制台 / 产出的 T4 单源 ----
+    // ---- 模块入口：一个模块只给一个入口 ----
     if (!modHost) return;
 
     function flat(list){
@@ -48,6 +64,20 @@
         if (m.children) out = out.concat(flat(m.children));
       });
       return out;
+    }
+
+    var shortNames = { jdd: '聚多多', hghubx: '影视源', music: 'LX 音乐', danmu: '弹幕' };
+    var moduleUse = {
+      jdd: '短剧 / 漫画 / 听书 / 音乐',
+      hghubx: '影视源状态页 / CMS / 自检',
+      danmu: 'DSPlayer / dandanplay 弹幕接口',
+      music: '网页版 / LX 同步共用；账号 wanyuan / wanyuan'
+    };
+
+    function primaryPath(m){
+      if (m.webEntry) return m.webEntry;
+      var outlets = (m.outlets || []).filter(function(o){ return o.path && String(o.path).indexOf('/t4') !== 0; });
+      return outlets.length ? outlets[0].path : ('/m/' + m.id + '/');
     }
 
     function enableBtn(m){
@@ -61,53 +91,65 @@
       return b;
     }
 
+    function moduleCard(m){
+      var live = isLive(m);
+      var path = primaryPath(m);
+      var url = absUrl(path);
+      var state = live ? '在线' : (m.status === 'starting' ? '启动中' : '未启用');
+      var desc = live
+        ? (moduleUse[m.id] || (m.webEntry ? '项目自带前端' : '接口索引（这个项目没有网页）'))
+        : (m.status === 'starting' ? '模块正在启动，地址稍后可用' : '模块没在跑，启用后地址可用');
+      var head = el('div', { class: 'api-mod-head' }, [
+        el('span', { class: 'api-led' }),
+        el('div', { class: 'api-mod-title' }, [
+          el('b', { text: shortNames[m.id] || m.name }),
+          el('span', { class: 'mono', text: m.id })
+        ]),
+        el('span', { class: 'api-state mono', text: state })
+      ]);
+      var kids = [head, el('p', { class: 'api-mod-desc', text: desc })];
+      if (live) {
+        var copy = copyBtn(url, '复制', 'mini');
+        copy.setAttribute('aria-label', '复制「' + (shortNames[m.id] || m.name) + '」完整入口地址');
+        kids.push(el('div', { class: 'api-mod-url' }, [
+          el('code', { class: 'mono', text: path, title: url }),
+          copy
+        ]));
+      }
+      var foot = [];
+      if (m.sourceCount) foot.push(el('span', { class: 'api-chip', text: m.sourceCount + ' 源' }));
+      foot.push(el('span', { class: 'api-spacer' }));
+      if (live) {
+        foot.push(el('a', { class: 'btn mini', href: url, target: '_blank', rel: 'noopener', text: '打开' }));
+      } else if (m.installed) {
+        foot.push(enableBtn(m));
+      }
+      kids.push(el('div', { class: 'api-mod-foot' }, foot));
+      return el('article', { class: 'api-mod' + (live ? ' on' : ' off') }, kids);
+    }
+
     function load(){
       Promise.all([
         api('/api/v1/modules').catch(function(){ return { modules: [] }; }),
         fetch(withToken('/t4.json')).then(function(r){ return r.json(); }).catch(function(){ return { sites: [] }; })
       ]).then(function(res){
-        var mods = flat((res[0] && res[0].modules) || []);
+        var all = flat((res[0] && res[0].modules) || []);
         var sites = (res[1] && res[1].sites) || [];
-        var box = el('div', { class: 'shellrows' });
-        var shown = 0;
-
-        mods.forEach(function(m){
-          if (m.kind !== 'service' && m.kind !== 'binary') return;
-          var live = isLive(m);
-          var mine = sites.filter(function(s){ return String(s.wanyuanId || '').indexOf(m.id + '-') === 0; });
-          // manifest.outlets 是模块自己声明的对外地址；壳子表里已经有的不再重复贴一遍
-          var outlets = (m.outlets || []).map(function(o){ return { label: o.label || o.path, desc: o.desc || '', url: absUrl(o.path) }; });
-          // 模块自带网页时优先给它自己的入口（聚多多是 /__jdd/shell，不是一个只列源的索引页）
-          var front = absUrl(m.webEntry || ('/m/' + m.id + '/'));
-          var fresh = outlets.filter(function(o){ return shellUrls.indexOf(o.url) < 0 && o.url.replace(/\/$/, '') !== front.replace(/\/$/, ''); });
-          var hidden = outlets.length - fresh.length;
-
-          box.append(linkRow(
-            m.name,
-            live ? ((m.webEntry ? '前端控制地址' : '接口索引（这个项目没有网页）') + (hidden ? ' · 同类地址已合并' : '')) : '模块没在跑，点「启用」后地址就通',
-            live ? front : '', live ? null : enableBtn(m)
-          ));
-          shown += 1;
-
-          mine.forEach(function(s){
-            box.append(linkRow('　↳ ' + s.name, '壳子接入：T4 单源（key ' + s.key + '）', absUrl('/t4/' + s.key)));
-            shown += 1;
-          });
-          fresh.forEach(function(o){
-            box.append(linkRow('　↳ ' + o.label, '壳子接入：' + o.desc, o.url));
-            shown += 1;
-          });
-          if (m.sourceCount && !mine.length) { box.append(linkRow('　↳ 源', '已并入 T4 源管理：' + m.sourceCount + ' 条', absUrl('/t4.json'))); shown += 1; }
+        var summary = (res[0] && res[0].summary) || {};
+        var sourceTotal = (summary.channels && summary.channels.total) || sites.length;
+        // 圣人模块是出口闸门，入口在壳子区的「圣人配置」，这里不重复
+        var mods = all.filter(function(m){
+          return (m.kind === 'service' || m.kind === 'binary') && m.id !== 'adult';
         });
+        if (siteStat) siteStat.textContent = sourceTotal;
+        if (modStat) modStat.textContent = mods.length;
 
         modHost.replaceChildren();
-        if (!shown) { modHost.append(el('p', { class: 'muted', text: '还没有可用的增强模块' })); return; }
-        // 手写那张图的文字版：总服务一个口，往下三条腿，谁产出什么写明白
-        modHost.append(el('p', { class: 'hint' }, [
-          el('b', { text: '总服务 7788' }),
-          el('span', { text: ' → T4（' + sites.length + ' 个源，分纯净 / 圣人两组，给 Legado、TVBox）· IPTV · 模块（只产出，不单独开端口）' })
-        ]));
-        modHost.append(box);
+        if (!mods.length) {
+          modHost.append(el('p', { class: 'muted', text: '还没有可用的增强模块' }));
+          return;
+        }
+        mods.forEach(function(m){ modHost.append(moduleCard(m)); });
       }).catch(function(e){
         modHost.replaceChildren(el('p', { class: 'muted', text: '读取模块失败：' + (e.message || '') }));
       });

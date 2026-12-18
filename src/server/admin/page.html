@@ -668,25 +668,37 @@
   </section>
 
   <section class="view" id="view-api">
-    <div class="panel" style="margin-top:0">
-      <h3>壳子导入地址 <span class="sub">按壳子分，点一下复制</span></h3>
-      <div id="shellLinks"><p class="muted">读取中…</p></div>
-      <h3 style="margin-top:18px">模块控制台 / 壳子接入 <span class="sub">模块自带前端，统一从 7788 出</span></h3>
-      <div id="moduleLinks"><p class="muted">读取中…</p></div>
-      <p class="hint" style="margin-top:8px">所有地址都走同一个端口 7788；模块（聚多多 / 弹幕 / LX 音乐 / 影视源）只在内部回环跑，不额外占端口。</p>
+    <div class="api-hero">
+      <div class="api-hero-copy">
+        <span class="api-kicker">GATEWAY // 7788</span>
+        <h2>一个端口，所有入口</h2>
+        <p>壳子配置、模块前端、直播与扩展接口都收在这里。地址只保留一份，复制后直接填进对应客户端。</p>
+        <div class="api-hero-stats">
+          <span class="api-stat"><b id="apiSiteCount">-</b><em>源</em></span>
+          <span class="api-stat"><b id="apiModuleCount">-</b><em>模块入口</em></span>
+          <span class="api-stat"><b>7788</b><em>唯一端口</em></span>
+        </div>
+      </div>
+      <div class="api-port" aria-hidden="true">
+        <span class="api-port-core"><b>7788</b><em>UNIFIED</em></span>
+      </div>
     </div>
-    <div class="panel">
-      <h3>对壳子 / 播放器</h3>
-      <p><a href="/t4.json">/t4.json</a> · T4 配置（自动带 token）</p>
-      <p><a href="/api.php/provide/vod">/api.php/provide/vod</a> · CMS 兼容入口</p>
-      <p><a href="/tv/all.txt">/tv/all.txt</a> · 直播频道表（DIYP / TVBox）　<a href="/tv/all.m3u">/tv/all.m3u</a> · Kodi / PotPlayer</p>
-      <p><a href="/tv/plugin.json">/tv/plugin.json</a> · DSPlayer 电视源包（装进「源管理 → 电视源」，不依赖配置自带的 lives）</p>
-      <p class="hint">T4 key 与源一一对应，单源调试用 <code>/t4/&lt;key&gt;?wd=关键词</code>。</p>
-      <h3 style="margin-top:18px">对脚本 / 自研前端</h3>
-      <p><a href="/api/v1/sources">/api/v1/sources</a> · 源列表　<a href="/api/v1/health">/api/v1/health</a> · 健康</p>
-      <p><a href="/api/v1/repo">/api/v1/repo</a> · 仓库状态　<a href="/api/v1/ai">/api/v1/ai</a> · AI 状态</p>
-      <p class="hint"><code>POST /api/v1/repo/candidates/reprobe {statuses:["timeout"],limit}</code> · 只重探不重拉　<code>POST /api/v1/repo/candidates/import-alive</code> · 活的一次收完　<code>POST /api/v1/repo/candidates/prune {statuses:["dead"]}</code> · 清死源</p>
-      <p class="hint">所有响应统一 <code>{code,msg,data}</code>；配置了 server.token 时，除首页外都要带 <code>?token=</code>。</p>
+
+    <div class="api-section">
+      <div class="api-sec-head">
+        <div><span class="api-kicker">01 / CLIENT ROUTES</span><h3>壳子接入</h3></div>
+        <p>同一份 T4 配置给 DSPlayer、TVBox、影视仓和猫影视，不再按壳子重复列地址。</p>
+      </div>
+      <div id="shellLinks" class="api-cards"><p class="muted">读取中…</p></div>
+    </div>
+
+    <div class="api-section">
+      <div class="api-sec-head">
+        <div><span class="api-kicker">02 / MODULE GATEWAYS</span><h3>模块入口</h3></div>
+        <p>只列模块自己的前端或接口；产出的源已并入主 T4，不用再单独添加。</p>
+      </div>
+      <div id="moduleLinks" class="api-modules"><p class="muted">读取中…</p></div>
+      <p class="api-note">所有模块只在内部回环运行，对外仍然只有 7788 这一个端口。</p>
     </div>
   </section>
 

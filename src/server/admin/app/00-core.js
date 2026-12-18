@@ -298,7 +298,7 @@
     tv: { k: '04 / LIVE GRID', title: '直播台', desc: 'IPTV 上游、频道与线路；测速结果决定播放顺序。', short: 'IPTV 频道矩阵' },
     ai: { k: '05 / NEURAL', title: 'AI 工坊', desc: '体检、自动分类、造源与修复；结果回写同一份源池。', short: 'AI 体检与造源' },
     modules: { k: '06 / SYSTEM', title: '系统 / 模块', desc: '模块、接口与自动化；出口和子服务在这里启停。', short: '模块与出口' },
-    api: { k: '06 / SYSTEM', title: '系统 / 接口', desc: 'T4、CMS 与模块出口清单；所有对外地址在这一页核对。', short: '对外接口清单' },
+    api: { k: '06 / SYSTEM', title: '系统 / 接口', desc: '一个端口接所有壳子；客户端地址与模块入口集中在这里。', short: '单端口网关' },
     auto: { k: '06 / SYSTEM', title: '系统 / 自动化', desc: '内置调度器；定时体检、分类归位和恢复都在这里。', short: '定时作业' }
   };
   function showTab(tab, opts){
