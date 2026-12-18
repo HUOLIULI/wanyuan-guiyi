@@ -4362,3 +4362,5 @@ body[data-skin] .pool-bento::before{
   body[data-skin] .bento-types,
   body[data-skin] .bento-mini{transform:none;will-change:auto}
 }
+
+.quality-gate [hidden]{display:none!important}

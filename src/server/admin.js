@@ -51,7 +51,7 @@ const IC_POOL = `<svg class="ic" viewBox="0 0 256 256" fill="currentColor" aria-
 const IC_SYS = `<svg class="ic" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M40,88H73a32,32,0,0,0,62,0h81a8,8,0,0,0,0-16H135a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16Zm64-24A16,16,0,1,1,88,80,16,16,0,0,1,104,64ZM216,168H199a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16h97a32,32,0,0,0,62,0h17a8,8,0,0,0,0-16Zm-48,24a16,16,0,1,1,16-16A16,16,0,0,1,168,192Z"/></svg>`;
 const IC_SPARK = `<svg class="ic" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M197.58,129.06,146,110l-19-51.62a15.92,15.92,0,0,0-29.88,0L78,110l-51.62,19a15.92,15.92,0,0,0,0,29.88L78,178l19,51.62a15.92,15.92,0,0,0,29.88,0L146,178l51.62-19a15.92,15.92,0,0,0,0-29.88ZM137,164.22a8,8,0,0,0-4.74,4.74L112,223.85,91.78,169A8,8,0,0,0,87,164.22L32.15,144,87,123.78A8,8,0,0,0,91.78,119L112,64.15,132.22,119a8,8,0,0,0,4.74,4.74L191.85,144Z"/></svg>`;
 
-export async function renderIndex(ctx) {
+export async function renderIndex(ctx, { nonce = '' } = {}) {
   const { registry, gateway } = ctx;
   const entries = registry.list();
   const health = gateway.health();
@@ -175,7 +175,7 @@ export async function renderIndex(ctx) {
 <style>
 ${read('style.css')}</style></head><body>
 ${body}
-<script>
+<script nonce="${esc(nonce)}">
 ${readApp()}</script>
 </body></html>`;
 }

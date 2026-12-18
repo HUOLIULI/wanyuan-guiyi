@@ -262,7 +262,7 @@
     var gate = $('#poolGate');
     if (gate) {
       var bad = s.bad || 0;
-      var untested = s.untested || 0;
+      var untested = Number(s.registryUntested != null ? s.registryUntested : s.untested) || 0;
       var hc2 = s.health || {};
       var stale = Boolean(hc2.stale);
       var incomplete = Number(hc2.pct || 0) < 100;
@@ -289,6 +289,8 @@
       }
       if (gateTest) {
         gateTest.hidden = !untested;
+        // hidden 属性会被 .btn 的 display 覆盖，这里显式收一次，别留一个“补测 0 条”的死按钮。
+        gateTest.style.display = untested ? '' : 'none';
         gateTest.textContent = '补测 ' + untested + ' 条未测';
         gateTest.onclick = untested ? poolCheckUntested : null;
       }

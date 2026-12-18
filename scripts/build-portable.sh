@@ -199,7 +199,9 @@ if (fs.existsSync(repoPath)) {
 console.log(`   源：${kept.length} 条（已过滤停用源）`);
 
 // 体检结果一起带上：装完打开管理台就能看到哪些源「能用但不顺手」，不用先自己跑一遍
-const hsrc = path.join(root, '.runtime/health.json');
+// 运行态体检现在落在 config/health.json；旧位置只做回退。打包必须带最新报告，
+// 否则包里永远是上一次的 180 条，质量闸门看起来像没跑过。
+const hsrc = [path.join(root, 'config/health.json'), path.join(root, '.runtime/health.json')].find((f) => fs.existsSync(f)) || '';
 if (fs.existsSync(hsrc)) {
   parse: {
     let data;

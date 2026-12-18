@@ -215,6 +215,8 @@ export function registerPool(router, ctx) {
       warn: items.filter((x) => x.status === 'warn').length,
       off: items.filter((x) => x.status === 'off').length,
       untested: items.filter((x) => x.status === 'untested').length,
+      // 质量闸门只补测注册源；直播/猫源有自己的探活，不能把它们的“未体检”算成补测对象。
+      registryUntested: items.filter((x) => x.scope === 'reg' && x.status === 'untested').length,
       registry: items.filter((x) => x.scope === 'reg').length,
       live: items.filter((x) => x.scope === 'live').length,
       cat: items.filter((x) => x.scope === 'cat').length,

@@ -1,3 +1,28 @@
+## v2.9.3
+
+这一版把上一版留下的两个硬缺口补上了：**体检覆盖不再是 44%**，管理页也有了真正的脚本 CSP。
+
+### 质量闭环：全量深检
+- 对 246 条未测源跑深度体检（首屏 / 搜索 / 翻页 / 详情 / 正文），注册源覆盖从 191/437 提到 **437/437（100%）**。
+- 本轮结果：可信出源 **107 → 138**，异常 295，注册源未测 **0**；`/t4.json` 默认出源同步为 138 条。
+- 深度体检会把“首屏能开、第二页重复、正文空”的源判为失败，所以异常数明显上升；这不是新坏源，是旧报告没测到。
+- 源池新增 `registryUntested`：质量闸门只补测注册源，直播 / 猫源的“未体检”不再变成「补测 0 条」死按钮。
+
+### 安全基线
+- 管理页改为 **nonce CSP**：`script-src 'nonce-…'`，不再给脚本开 `unsafe-inline`；样式因大量内联 `style` 属性暂留 `style-src 'unsafe-inline'`。
+- 新增 `X-Content-Type-Options: nosniff`、`Referrer-Policy`、`Permissions-Policy`、`X-Frame-Options: SAMEORIGIN`。
+- 清掉页面里两个 `javascript:void 0` 伪链接，改成 `href="#"` + 原事件里的 `preventDefault()`；CSP 下页面无控制台报错。
+- 新增两条安全回归测试，锁住“脚本 nonce”和“页面不再出现 javascript:”。
+- 修复打包脚本仍读旧 `.runtime/health.json` 的问题：现在优先读 `config/health.json`，绿色包 303/303、DS 包 318/318 都带上最新体检。
+
+### 基线
+- `npm test` 113 / 113；`lint` 161 文件；`check-ui` 250 id / 226 refs / 78 calls / 129 routes；`check-arch` 257 imports / 8 modules。
+- 24 组尺寸审计 24/24；CSP 下 1440 / 390 首屏加载无 pageerror、无 console error。
+
+### 说明
+- 全量体检是运行态结果，随包带上当前 `health.json`；新装仍然先体检再出源，不会因为包里带了旧报告就放行未知源。
+- 295 条异常里包含大量需要登录 / 需要 WebView / 站点已经失效的源；下一步是把它们按「可修 / 站点侧 / 架构跑不了」分流，而不是继续堆数量。
+
 ## v2.9.2
 
 这一版只做一件事：把“玻璃液态感”从叠特效，收成一套能解释的材质系统；同时把首屏的可信率变成一眼能读的质量环。

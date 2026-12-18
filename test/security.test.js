@@ -41,3 +41,23 @@ test('非 http(s) 和直接内网 IP 都被拒绝', async () => {
   await assert.rejects(() => assertPublicUrl('file:///etc/passwd'), /http\/https/);
   await assert.rejects(() => assertPublicUrl('http://169.254.169.254/latest/meta-data'), /拒绝访问内网地址/);
 });
+
+/**
+ * 管理页 CSP：页面本身是内联脚本拼出来的，不能靠“关掉脚本检查”省事。
+ * 这里守住两条线：脚本必须带 nonce；页面里不能再出现 javascript: 伪链接。
+ */
+import fs from 'node:fs';
+const adminPage = fs.readFileSync(new URL('../src/server/admin/page.html', import.meta.url), 'utf8');
+const adminJs = fs.readFileSync(new URL('../src/server/admin.js', import.meta.url), 'utf8');
+const appJs = fs.readFileSync(new URL('../src/server/app.js', import.meta.url), 'utf8');
+
+test('管理页不再使用 javascript: 伪链接', () => {
+  assert.doesNotMatch(adminPage, /javascript:/i);
+});
+
+test('管理页脚本走 nonce CSP，脚本侧不放开 unsafe-inline', () => {
+  assert.match(appJs, /content-security-policy/);
+  assert.match(appJs, /script-src 'nonce-/);
+  assert.match(adminJs, /<script nonce="\$\{esc\(nonce\)\}">/);
+  assert.doesNotMatch(appJs, /script-src[^\n]*unsafe-inline/);
+});

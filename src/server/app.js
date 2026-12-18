@@ -2,6 +2,7 @@
  * HTTP 服务：把统一网关、T4 协议、CMS 兼容层、代理挂到同一个端口。
  */
 import http from 'node:http';
+import { randomBytes } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { Router, sendJson, sendText, sendBody, parseQuery, baseUrlOf, corsHeaders, checkAuth } from './http.js';
 import { registerV1 } from './v1.js';
@@ -69,6 +70,11 @@ export function createServer(ctx) {
     const started = Date.now();
     const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
     let pathname = url.pathname.replace(/\/+$/, '') || '/';
+    // 所有出口共用的低风险安全头；CSP 只对管理页下发，避免影响代理/媒体响应。
+    res.setHeader('x-content-type-options', 'nosniff');
+    res.setHeader('referrer-policy', 'strict-origin-when-cross-origin');
+    res.setHeader('permissions-policy', 'camera=(), microphone=(), geolocation=()');
+    res.setHeader('x-frame-options', 'SAMEORIGIN');
 
     // 壳子的「统一代理」前缀：它会把服务里的代理端点改写成 /unified-proxy/proxy?url=…
     // 剥掉前缀照常走自己的路由，否则全部 404（现象：封面全裂、HLS 分片全裂）。
@@ -215,7 +221,28 @@ export function createServer(ctx) {
       if (isRead && pathname === '/') {
         // 管理台升级后旧页面会缓存住脚本，出现「代码改了界面没变」，直接禁缓存
         res.setHeader('cache-control', 'no-store, must-revalidate');
-        return sendText(res, 200, await renderIndex(ctx), 'text/html; charset=utf-8');
+        // 管理页是唯一带内联脚本的页面：给每次渲染一个 nonce，CSP 才不是摆设。
+        // 样式仍有大量内联 style 属性，style-src 只能保留 unsafe-inline；脚本侧不放开。
+        const nonce = randomBytes(18).toString('base64');
+        res.setHeader(
+          'content-security-policy',
+          [
+            "default-src 'self'",
+            `script-src 'nonce-${nonce}'`,
+            "style-src 'self' 'unsafe-inline'",
+            "img-src 'self' data: blob: http: https:",
+            "font-src 'self' data:",
+            "media-src 'self' blob: http: https:",
+            "connect-src 'self' http: https:",
+            "frame-src 'self' http: https:",
+            "worker-src 'self' blob:",
+            "object-src 'none'",
+            "base-uri 'self'",
+            "form-action 'self'",
+            "frame-ancestors 'self'"
+          ].join('; ')
+        );
+        return sendText(res, 200, await renderIndex(ctx, { nonce }), 'text/html; charset=utf-8');
       }
 
       // ---- T4 配置 ----
