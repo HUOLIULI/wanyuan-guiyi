@@ -1,3 +1,14 @@
+## v3.5.0
+
+- 解析：新增 drpy-node 兼容的 JX 规则层，支持 `const jx + lazy()` 形态的 `config/jx/*.js`、CommonJS `.cjs` 和声明式 `*.json`
+- 解析：沙箱补 `getHtml` / `axios` / `qs` / `randomUa` 等 drpy 规则常用能力，原生 `web1.js`、`爱奇艺.cjs`、`虾米.js` 可直接加载
+- 解析：新增 `/parse/<规则名>?url=` 与 `/parse/<token>/<规则名>`，`redirect://` 走 302，其余返回 `{code,url,msg,cost}`
+- T4：`/t4.json`、`/json/all.json`、导出配置下发 `parses`；播放页嗅探失败后按 URL 平台与 `ext.flag` 尝试 JX 规则，只接受直链
+- 管理：新增 `/api/v1/jx` 列表、保存、删除、重载、测试接口；JSON 规则可不开编辑器写入
+- 安全：JX 网络默认拒绝内网/回环目标，脚本按本机可信配置处理；默认不带任何第三方解析站，附停用示例
+- 文档：`docs/17-JX解析接口.md`、`jx/README.md`
+- 验证：`npm test` 173/173、`lint`、`arch`、`ui` 全绿
+
 ## v3.4.0
 
 - 短剧：新增内置 `hongguo` 模块（Apache-2.0，Go 单文件），接入 `mariotong/hongguo-multi-tv-openapi`，出口 `/m/hongguo/`

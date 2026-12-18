@@ -50,7 +50,7 @@ export function categoryOf(mediaType) {
   return MEDIA_CATEGORY[mediaType] || '影视';
 }
 
-export function buildT4Config({ registry, baseUrl, token = '', exclude = null, liveUrl = '', channel = '', group = '' }) {
+export function buildT4Config({ registry, baseUrl, token = '', exclude = null, liveUrl = '', channel = '', group = '', parses = [] }) {
   const sites = [];
   const used = new Set();
   // 按出口过滤：纯净出口永远不含圣人源；圣人出口只含圣人源
@@ -88,7 +88,7 @@ export function buildT4Config({ registry, baseUrl, token = '', exclude = null, l
   // 直播挂 lives：type=0 = txt/DIYP 口径，playerType=1 = 播放器直连。
   // 不吃 lives 的壳子会忽略这个字段，没有副作用。
   const lives = liveUrl ? [{ name: '万源归一', type: 0, url: liveUrl, playerType: 1 }] : [];
-  return { spider: '', sites, parses: [], lives, wallpaper: '', flag: ['youku', 'qq', 'iqiyi', 'qiyi', 'letv', 'sohu', 'tudou', 'pptv', 'mgtv', 'wasu', 'bilibili'] };
+  return { spider: '', sites, parses: Array.isArray(parses) ? parses : [], lives, wallpaper: '', flag: ['youku', 'qq', 'iqiyi', 'qiyi', 'letv', 'sohu', 'tudou', 'pptv', 'mgtv', 'wasu', 'bilibili'] };
 }
 
 function guessCapabilities(entry) {
@@ -304,19 +304,31 @@ export async function playResponse(ctx, sourceId, params, entry, baseUrl = '') {
   // 出口层兜底：适配器没解析、地址又不像媒体流（无 .m3u8/.mp4 后缀）的，在这里再试一次
   // 抠播放页里的直链。抠到就直接播（少一跳），抠不到才交给壳子的解析器。
   // 注意只碰视频：小说给的是 novel://、漫画给 pics://、听书给 music://，都不该被改写。
-  if (
-    entry.mediaType === 'video' &&
-    playParse === 0 &&
-    /^https?:\/\//i.test(playUrl) &&
-    !/\.(m3u8|mp4|flv|mkv|ts|m4v)(\?|$)/i.test(playUrl)
-  ) {
-    const direct = await resolvePlayPage(playUrl, { timeout: 6000 });
-    if (direct && direct !== playUrl) {
-      headers.Referer = headers.Referer || headers.referer || playUrl;
-      playUrl = direct;
-    } else {
-      playParse = 1;
+  if (entry.mediaType === 'video' && /^https?:\/\//i.test(playUrl) && !/\.(m3u8|mp4|flv|mkv|ts|m4v)(\?|$)/i.test(playUrl)) {
+    let resolved = false;
+    // 适配器已经标了 parse=1 的播放页，通用嗅探往往也抠不到，直接给 JX 规则一次机会；
+    // parse=0 的仍先走通用嗅探，尽量少一跳。
+    if (playParse === 0) {
+      const direct = await resolvePlayPage(playUrl, { timeout: 6000 });
+      if (direct && direct !== playUrl) {
+        headers.Referer = headers.Referer || headers.referer || playUrl;
+        playUrl = direct;
+        resolved = true;
+      }
     }
+    if (!resolved) {
+      // 嗅探不到 / 适配器已标解析时交给 JX 规则层：它比通用播放页嗅探更懂
+      // 「哪个平台该找哪个解析器」。没有配置规则或全部失败时保持原行为。
+      const parsed = await ctx.jx?.parseFor?.(playUrl, { flag });
+      if (parsed?.url && parsed.url !== playUrl) {
+        headers.Referer = headers.Referer || headers.referer || playUrl;
+        Object.assign(headers, parsed.headers || {});
+        playUrl = parsed.url;
+        playParse = 0;
+        resolved = true;
+      }
+    }
+    if (!resolved && playParse === 0) playParse = 1;
   }
 
   const body = {
@@ -331,6 +343,8 @@ export async function playResponse(ctx, sourceId, params, entry, baseUrl = '') {
     body.header = {};
   }
   if (play.jx) body.jx = play.jx;
+  // 规则存在但服务端没解析成功时，让壳子拿着 T4 配置里的 parses 再试一次。
+  else if (playParse === 1 && ctx.jx?.hasRules?.()) body.jx = 1;
   if (play.danmaku) body.danmaku = play.danmaku;
   return body;
 }

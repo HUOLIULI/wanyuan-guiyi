@@ -22,7 +22,12 @@ export function registerMetaRoutes(router, ctx) {
   });
 
   router.get('/api/v1/config/t4', async (req) =>
-    buildT4Config({ registry, baseUrl: baseUrlOf(req, config), token: config.token })
+    buildT4Config({
+      registry,
+      baseUrl: baseUrlOf(req, config),
+      token: config.token,
+      parses: ctx.jx?.t4Parses({ baseUrl: baseUrlOf(req, config), token: config.token }) || []
+    })
   );
 
   router.get('/api/v1/t4/:key', async (req, url, params) => handleT4(ctx, params.key, parseQuery(url)));

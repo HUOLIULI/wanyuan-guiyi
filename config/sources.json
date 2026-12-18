@@ -10,6 +10,11 @@
     "proxyMedia": true,
     "persist": true
   },
+  "jx": {
+    "enabled": true,
+    "autoParse": true,
+    "allowPrivate": false
+  },
   "sources": [],
   "iptv": {
     "enabled": true

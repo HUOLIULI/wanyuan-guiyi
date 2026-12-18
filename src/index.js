@@ -27,6 +27,7 @@ import { closeJsWorker } from './adapters/legado/jsbridge.js';
 import { defaultEnvPaths, loadEnvFile } from './core/env.js';
 import { assertSafeBind } from './core/http.js';
 import { ChannelService } from './kernel/channel.js';
+import { JxStore } from './jx/store.js';
 import { killAllSupervisors } from './kernel/supervisor.js';
 import dns from 'node:dns';
 
@@ -169,7 +170,15 @@ export async function boot({ configDir = process.env.WANYUAN_CONFIG || path.join
   gateway.classScan = classScan;
   mark('分类体检');
 
-  const ctx = { config, registry, gateway, repo, ai, iptv, catvod, endpoints, subs, channels, classScan, patrol: null, modules: null, configDir, logger: log, version: VERSION };
+  // JX 解析规则：drpy-node `/parse/:jx` 的可配置版本，默认随包目录 + 用户 config/jx。
+  // 没有规则时不注册任何解析器，T4 的 parses 保持空数组，不影响现有直链播放。
+  const jx = fileConfig.jx?.enabled === false
+    ? null
+    : new JxStore({ configDir, rootDir: ROOT, logger: log, config: fileConfig.jx || {} });
+  if (jx) await jx.load();
+  mark('JX 解析');
+
+  const ctx = { config, registry, gateway, repo, ai, iptv, catvod, endpoints, subs, channels, classScan, jx, patrol: null, modules: null, configDir, logger: log, version: VERSION };
 
   // 巡检：定时体检 + 连败停用。默认只报告不动源（autoDisable/autoRemove 关闭），
   // 想让它自动清理再在 config/sources.json 的 patrol 里显式打开。

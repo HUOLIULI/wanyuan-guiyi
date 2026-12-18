@@ -27,7 +27,7 @@ export async function handleSiteApi(ctx, target, query, baseUrl) {
  * DSPlayer / TVBox 配置（drpy-node 同结构）。
  * type=4 是 drpy-node 的固定值：纯 HTTP，不需要插件，壳子按 T4 参数发请求。
  */
-export function buildDsConfig({ registry, baseUrl, token = '', only = '', liveUrl = '', channel = '', group = '', exclude = null }) {
+export function buildDsConfig({ registry, baseUrl, token = '', only = '', liveUrl = '', channel = '', group = '', exclude = null, parses = [] }) {
   const sites = [];
   for (const entry of registry.list({ enabled: true, channel, group: group || undefined })) {
     if (exclude && exclude.has(entry.id)) continue;
@@ -48,7 +48,7 @@ export function buildDsConfig({ registry, baseUrl, token = '', only = '', liveUr
   // 直播挂到 lives：TVBox 系壳子读这里就能看到频道表；不吃 lives 的壳子忽略这个字段，无副作用。
   // type=0 是 txt（DIYP 口径），与 /tv/all.txt 的输出格式对应
   const lives = liveUrl ? [{ name: '万源归一', type: 0, url: liveUrl, playerType: 1 }] : [];
-  return { sites, parses: [], lives, flags: [], spider: '', rule: '' };
+  return { sites, parses: Array.isArray(parses) ? parses : [], lives, flags: [], spider: '', rule: '' };
 }
 
 /** 单源配置：/json/<key>.json，只含这一条。 */

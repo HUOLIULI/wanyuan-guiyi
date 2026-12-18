@@ -28,6 +28,7 @@ import { buildDsConfig, buildSingleConfig, handleSiteApi } from './site-api.js';
 import { handleCms } from './cms.js';
 import { handleJddCms, handleJddPlay } from './routes/jdd.js';
 import { handleHgCms, handleHgPlay } from './routes/hongguo.js';
+import { registerJx, handleJxParse } from './routes/jx.js';
 import { renderIndex } from './admin.js';
 import { readAdminFont } from './admin-assets.js';
 import { APP_HTML, APP_CSS, APP_JS } from './web.js';
@@ -66,6 +67,7 @@ export function createServer(ctx) {
   registerExport(router, ctx);
   registerTaxonomy(router, ctx);
   registerMusic(router, ctx);
+  registerJx(router, ctx);
   // 模块自己声明的原生路由（/api/v1/modules/<id>/...）。模块在启动时就全部登记，
   // 启用/停用只影响动作能不能跑，不影响路由表 —— 改路由表要重启，那是壳子最烦的事。
   for (const route of ctx.modules?.routes?.() || []) router.add(route.method, route.path, route.handler);
@@ -115,10 +117,18 @@ export function createServer(ctx) {
       }
       const cmsWithToken = /^\/api\.php\/provide\/vod\/([^/]+)$/.exec(pathname);
       if (cmsWithToken) pathToken = decodeURIComponent(cmsWithToken[1]);
+      // JX 解析：/parse/<token>/<规则名>，token 走路径，壳子拼 ?url= 时不会挤坏
+      const parseWithToken = /^\/parse\/([^/]+)\/([^/]+)$/.exec(pathname);
+      if (parseWithToken) pathToken = decodeURIComponent(parseWithToken[1]);
       // drpy-node 形态：/api/<源key|源名> 与 /api/<token>/<源key|源名>
       let siteTarget = '';
+      let jxName = '';
       const siteWithToken = /^\/api\/([^/]+)\/([^/]+)$/.exec(pathname);
       const sitePlain = /^\/api\/([^/]+)$/.exec(pathname);
+      const jxWithToken = /^\/parse\/([^/]+)\/([^/]+)$/.exec(pathname);
+      const jxPlain = /^\/parse\/([^/]+)$/.exec(pathname);
+      if (jxWithToken) jxName = decodeURIComponent(jxWithToken[2]);
+      else if (jxPlain) jxName = decodeURIComponent(jxPlain[1]);
       if (siteWithToken && !/^v1$/i.test(siteWithToken[1])) {
         pathToken = decodeURIComponent(siteWithToken[1]);
         siteTarget = decodeURIComponent(siteWithToken[2]);
@@ -250,6 +260,11 @@ export function createServer(ctx) {
         return sendText(res, 200, await renderIndex(ctx, { nonce }), 'text/html; charset=utf-8');
       }
 
+      // ---- JX 解析（drpy-node /parse/:jx 同语义，响应不走统一 API 包装） ----
+      if (isRead && jxName) {
+        return await handleJxParse(ctx, req, res, jxName, parseQuery(url));
+      }
+
       // ---- T4 配置 ----
       if (isRead && (pathname === '/t4.json' || pathname === '/t4-adult.json' || pathname === '/api/v1/t4.json' || pathname === '/t4/pure.json' || pathname === '/t4/adult.json' || pathname === '/t4/all.json')) {
         // 默认就是可信出源：未测、失败、停用的源都不进入 T4 配置。
@@ -265,6 +280,8 @@ export function createServer(ctx) {
             token: config.token,
             liveUrl: hasLiveChannels(ctx) ? `${baseUrlOf(req, config)}/tv/all.txt` : '',
             exclude,
+            // JX 解析器随配置下发；没有规则时就是空数组，壳子不会多出一个空解析器
+            parses: ctx.jx?.t4Parses({ baseUrl: baseUrlOf(req, config), token: config.token }) || [],
             // 一个出口一套配置：圣人出口只列圣人源，纯净出口永不列圣人源，all 才两边都要
             channel: outletChannel,
             // ?cat=film 只出这一类：分类不再只是页面上的标签，壳子也能按类拿配置
@@ -285,6 +302,7 @@ export function createServer(ctx) {
           liveUrl: hasLiveChannels(ctx) ? `${base}/tv/all.txt` : '',
           channel: outletChannel,
           group: normalizeCat(url.searchParams.get('cat')),
+          parses: ctx.jx?.t4Parses({ baseUrl: base, token: config.token }) || [],
           // 聚合配置与 T4 同步默认闸门；单源配置不排除，否则用户点名单条会拿到空配置。
           exclude: aggregate && url.searchParams.get('quality') !== 'all' ? await untrustedSourceIds(ctx) : null
         };

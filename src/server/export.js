@@ -59,7 +59,8 @@ export function exportTvbox(ctx, opts = {}) {
     registry: { list: () => entries },
     baseUrl: opts.baseUrl || '',
     token: opts.token || '',
-    liveUrl: opts.liveUrl || ''
+    liveUrl: opts.liveUrl || '',
+    parses: ctx.jx?.t4Parses({ baseUrl: opts.baseUrl || '', token: opts.token || '' }) || []
   });
   return config;
 }

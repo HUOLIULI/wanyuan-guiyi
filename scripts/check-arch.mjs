@@ -21,6 +21,8 @@ export const RULES = {
   kernel: { forbid: ['server', 'modules', 'adapters'], allow: [] },
   repo: { forbid: ['server', 'kernel', 'modules', 'automation'] },
   repair: { forbid: ['server', 'modules'] },
+  // JX 解析是能力包：可以驱动适配器/内核工具，但不能反向依赖 HTTP 层。
+  jx: { forbid: ['server', 'kernel', 'modules', 'repo', 'ai', 'iptv', 'catvod', 'automation', 'repair'] },
   automation: { forbid: [] },
   server: { forbid: [] },
   modules: { forbid: ['server'] }

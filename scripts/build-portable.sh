@@ -46,6 +46,8 @@ cp -r src "$APP/"
 # 无源包不带走 examples，避免用户拿到一份“没有源却还有源文件”的包。
 if [ "$NO_SOURCES" = "0" ] && [ -d examples ]; then cp -r examples "$APP/"; fi
 [ -d scripts ] && cp -r scripts "$APP/" || true
+# JX 解析规则目录：自带的示例规则随包走，用户规则仍放 config/jx
+[ -d jx ] && cp -r jx "$APP/" || true
 cp -r install "$APP/"
 cp package.json package-lock.json "$APP/" 2>/dev/null || cp package.json "$APP/"
 [ -f README.md ] && cp README.md "$APP/"
@@ -92,6 +94,8 @@ fi
 
 # 配置：清口令、只带启用中的源（和插件包同一套规则）
 mkdir -p "$APP/config"
+# 用户 JX 规则目录：空目录也带上，解压后直接丢 *.js/*.json 即可，不用自己 mkdir
+mkdir -p "$APP/config/jx"
 node - "$ROOT" "$APP" "$NO_SOURCES" <<'NODE'
 const fs = require('fs');
 const path = require('path');

@@ -1,0 +1,9 @@
+{
+  "name": "example",
+  "type": 1,
+  "url": "https://your-parser.example/json?url=",
+  "jsonPath": "$.url",
+  "header": { "User-Agent": "Mozilla/5.0" },
+  "ext": { "flag": ["qq", "qiyi", "youku"] },
+  "enabled": false
+}
