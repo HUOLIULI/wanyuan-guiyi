@@ -141,7 +141,8 @@ export async function buildAppManifest(dir, opts = {}) {
       keepPrefix: Boolean(app.keepPrefix),
       // 给子服务注入固定请求头（如 hongguo 的 Bearer），只由模块声明，不接受外部传入
       headers: app.headers && typeof app.headers === 'object' ? app.headers : {},
-      rewriteUrls: Boolean(app.rewriteUrls)
+      rewriteUrls: Boolean(app.rewriteUrls),
+      rewriteManifest: Boolean(app.rewriteManifest)
     }
   };
 }

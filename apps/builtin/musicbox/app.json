@@ -62,6 +62,7 @@
   "web": true,
   "webEntry": "/m/musicbox/",
   "requireArch": [
-    "x64"
+    "x64",
+    "arm64"
   ]
 }

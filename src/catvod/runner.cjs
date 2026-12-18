@@ -14,7 +14,11 @@
  */
 const http = require('http');
 
-const bundlePath = process.argv[2];
+// 主进程传进来的可能是 `config/catvod/xx.cjs` 这样的相对路径。
+// `require('config/catvod/xx.cjs')` 会被 Node 当成包名去 node_modules 找，
+// 结果所有猫源都以 code 3（Cannot find module）退出。
+const path = require('path');
+const bundlePath = process.argv[2] ? path.resolve(process.argv[2]) : '';
 const port = Number(process.argv[3] || 0);
 
 if (!bundlePath) {

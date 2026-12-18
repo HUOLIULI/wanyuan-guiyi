@@ -23,6 +23,8 @@ config/sources.runtime.json
 config/sources.runtime.json.*
 config/health.json
 config/health.json.*
+config/shelf.json
+config/shelf.json.*
 config/credentials.json
 config/credentials.json.*
 config/repo.json

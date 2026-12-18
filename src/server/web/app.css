@@ -1865,3 +1865,5 @@ body.now-open { overflow: hidden; }
 
 /* 榜单前三是上方领奖台，列表行不再重复高亮名次 */
 .board-list .brow .brank { color: #64758a; font-weight: 400; }
+
+.ver{font-family:var(--mono);font-size:11px;letter-spacing:.08em;color:var(--muted);border:1px solid var(--line);border-radius:99px;padding:4px 8px}

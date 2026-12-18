@@ -63,6 +63,29 @@ export function rewriteRootPaths(text, prefix = '', roots = null) {
     .replace(/url\(\s*\/(?!\/)/g, `url(${p}/`);
 }
 
+/** PWA manifest：LX 会按子服务根路径生成 start_url/scope/icons，桥接层统一挂到模块前缀下。 */
+export function rewriteManifestText(text, prefix = '') {
+  const p = String(prefix || '').replace(/\/$/, '');
+  if (!p) return text;
+  try {
+    const m = JSON.parse(text);
+    m.start_url = `${p}/`;
+    m.scope = `${p}/`;
+    if (Array.isArray(m.icons)) {
+      m.icons = m.icons.map((icon) => {
+        const src = String(icon?.src || '');
+        if (!src || /^https?:/i.test(src)) return icon;
+        const clean = src.replace(/^\/+/, '');
+        const own = clean.startsWith(`${p.replace(/^\//, '')}/`);
+        return { ...icon, src: own ? `/${clean}` : `${p}/${clean}` };
+      });
+    }
+    return JSON.stringify(m, null, 2);
+  } catch {
+    return text;
+  }
+}
+
 /**
  * 模块页的手机兜底样式。
  *
@@ -83,7 +106,7 @@ export function rewriteModuleHtml(html, prefix = '', roots = null) {
 /**
  * 建一个桥。prefix 是挂载前缀（`/m/adult`），rest 是去掉前缀后的路径。
  */
-export function createBridge({ host = '127.0.0.1', port, prefix = '', keepPrefix = false, upstreamHeaders = null, logger = null, name = '', rewriteHtml = false, rewriteUrls = false, roots = null } = {}) {
+export function createBridge({ host = '127.0.0.1', port, prefix = '', keepPrefix = false, upstreamHeaders = null, logger = null, name = '', rewriteHtml = false, rewriteUrls = false, rewriteManifest = false, roots = null } = {}) {
   const label = name || prefix;
   // 端口可能由 supervisor 在自动重启时换掉。这里每次请求现取，
   // 否则桥会一直打旧端口，表现为「模块状态 running，但 /m/x/ 502」。
@@ -177,7 +200,7 @@ h1{font-size:16px;margin:0 0 8px}p{color:#4E5969;margin:6px 0}code{background:#F
         // 有些原包会把「自己的回环地址」写进 JSON（hghubx 的 /config 就是
         // http://127.0.0.1:<随机端口>/cms/<id>），壳子/浏览器拿到必然连不上。
         // 只在这类文本响应里把回环 host 换成「当前访问地址 + 模块前缀」，流与 Range 不动。
-        if (rewriteUrls && req.method === 'GET' && !/text\/html/i.test(ctype) && /^(text\/|application\/(json|javascript))/i.test(ctype)) {
+        if ((rewriteUrls || (rewriteManifest && /manifest\+json/i.test(ctype))) && req.method === 'GET' && !/text\/html/i.test(ctype) && /^(text\/|application\/(?:json|javascript|manifest\+json))/i.test(ctype)) {
           const chunks = [];
           let size = 0;
           let overflow = false;
@@ -201,8 +224,10 @@ h1{font-size:16px;margin:0 0 8px}p{color:#4E5969;margin:6px 0}code{background:#F
               return;
             }
             let body = Buffer.concat(chunks).toString('utf8').replace(portRe, publicBase);
+            // PWA manifest 的 start_url/scope 不能让 LX 按根路径输出，否则装到桌面会跳出模块。
+            if (/manifest\+json/i.test(ctype)) body = rewriteManifestText(body, prefix);
             // 接口里返回的封面 / 播放地址是 `/media?...` 这类根路径，挂到前缀下才能被浏览器取到。
-            if (roots && roots.length) body = rewriteRootPaths(body, prefix, roots);
+            else if (roots && roots.length) body = rewriteRootPaths(body, prefix, roots);
             const headers = { ...outHeaders };
             delete headers['content-length'];
             headers['content-length'] = Buffer.byteLength(body);

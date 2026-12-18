@@ -76,13 +76,17 @@ export class CatHost {
 
   async #doStart() {
     const bundle = await this.store.ensureBundle(this.host);
+    // bundle.path 可能是相对路径（config/catvod/xx.cjs）。子进程 cwd 又切到了
+    // 它所在目录，再传相对路径就会拼成 `config/catvod/config/catvod/xx.cjs`，
+    // runner 直接 Cannot find module 退出（code 3）。这里统一转绝对路径。
+    const bundleFile = path.resolve(bundle.path);
     await this.stop({ quiet: true });
     const port = await pickPort(this.port || this.basePort);
     this.port = port;
     this.lastError = '';
 
-    const proc = spawn(process.execPath, [RUNNER, bundle.path, String(port)], {
-      cwd: path.dirname(bundle.path),
+    const proc = spawn(process.execPath, [RUNNER, bundleFile, String(port)], {
+      cwd: path.dirname(bundleFile),
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, DEV_HTTP_PORT: String(port), CATVOD_DISABLE_AUTOSTART: '1' }
     });

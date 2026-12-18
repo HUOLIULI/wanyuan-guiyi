@@ -71,7 +71,7 @@ test('JX：JSON 规则请求接口并按 jsonPath 取直链', async () => {
   }
 });
 
-test('JX：T4 parses 指向本服务，token 放路径，且没有规则时为空', async () => {
+test('JX：T4 parses 指向本服务，token 放路径；自动嗅探是内置兜底', async () => {
   const { root, configDir } = await tempConfig({
     'web1.js': `const jx = { type: 0, ext: { flag: ['qq'] }, url: 'https://p.example/?url=' };
       async function lazy(input) { return 'redirect://' + jx.url + encodeURIComponent(input); }`
@@ -79,12 +79,16 @@ test('JX：T4 parses 指向本服务，token 放路径，且没有规则时为�
   const store = new JxStore({ configDir, rootDir: root });
   await store.load();
   const parses = store.t4Parses({ baseUrl: 'http://127.0.0.1:7788', token: 'abc' });
-  assert.equal(parses.length, 1);
+  assert.equal(parses.length, 2);
   assert.equal(parses[0].name, 'web1');
+  assert.equal(parses[1].name, '自动嗅探');
   // jx.url 存在时与 drpy-node 一样直接暴露外链；没有 util 时回落到本服务端点
   const noUrl = new JxStore({ configDir: (await tempConfig({})).configDir, rootDir: root });
   await noUrl.load();
-  assert.deepEqual(noUrl.t4Parses({ baseUrl: 'http://x', token: '' }), []);
+  const autoOnly = noUrl.t4Parses({ baseUrl: 'http://x', token: '' });
+  assert.equal(autoOnly.length, 1);
+  assert.equal(autoOnly[0].name, '自动嗅探');
+  assert.equal(autoOnly[0].url, 'http://x/parse/%E8%87%AA%E5%8A%A8%E5%97%85%E6%8E%A2?url=');
 
   const withApi = await tempConfig({
     'json1.json': JSON.stringify({ name: 'json1', type: 1, jsonPath: '$.url' })

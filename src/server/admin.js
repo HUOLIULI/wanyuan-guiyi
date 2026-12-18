@@ -144,7 +144,7 @@ export async function renderIndex(ctx, { nonce = '' } = {}) {
     cardRow(
       [
         ['注册源', entries.length, 'sources'],
-        ['已测源', health.sources.length, 'ok'],
+        ['活跃源', health.sources.length, 'ok'],
         ['上游仓库', upstreams, 'upstreams'],
         ['候选 / 入库', `${repoStat?.candidates ?? 0}/${repoStat?.imported ?? 0}`, 'repo'],
         ...aiCards
@@ -157,11 +157,12 @@ export async function renderIndex(ctx, { nonce = '' } = {}) {
     // 源仓库已归到 Legado 板块的二级分类里，导航不再单独占一项
     .replace('__REPO_TAB__', '')
     .replace('__SYS_TAB__', `<button data-tab="system" data-en="SYSTEM">${IC_SYS}<span>系统</span></button>`)
-    .replace('__AI_TAB__', ctx.ai ? `<button data-tab="ai" data-en="NEURAL">${IC_SPARK}<span>AI</span></button>` : '')
-    .replace('__TV_TAB__', ctx.iptv ? `<button data-tab="tv" data-en="LIVE GRID">${IC_TV}<span>直播</span></button>` : '')
+    .replace('__AI_TAB__', '')
+    .replace('__TV_TAB__', '')
+    .replace('__TVBOX_TAB__', '')
     .replace(
-      '__TVBOX_TAB__',
-      `<button data-tab="tvbox" data-en="CINEMA">${IC_TVBOX}<span>影视</span></button>`
+      '__API_TAB__',
+      `<button data-tab="api" data-en="ACCESS">${IC_TVBOX}<span>接入</span></button>`
     );
 
   return `<!doctype html>

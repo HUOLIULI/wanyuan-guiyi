@@ -2,31 +2,53 @@
   // 页面只保留两类东西：
   //   壳子接入 → 填进客户端的那一份地址（同一地址不再按壳子重复列）
   //   模块入口 → 模块自己的前端/接口；模块产出的源统一进主 T4，不再逐条贴 t4.json
+  //
+  // 地址不再由前端拼：/api/v1/shells 返回服务端当前 base、已带 token 的地址和
+  // 真实导出条数。前端只负责显示，换端口/反代/口令都不会再写死。
   (function bindApiLinks(){
     var shellHost = $('#shellLinks');
     var modHost = $('#moduleLinks');
     if (!shellHost && !modHost) return;
 
     var siteStat = $('#apiSiteCount');
+    var settleTries = 0;
+    var siteStatWrap = $('#apiSiteStat');
     var modStat = $('#apiModuleCount');
+
+    function currentPort(){
+      return location.port || (location.protocol === 'https:' ? '443' : '80');
+    }
+
+    /** 所有端口展示只改这一处：返回当前真实端口，不猜 7788。 */
+    function applyPort(port){
+      var value = String(port || currentPort());
+      ['#railPort', '#apiPortKicker', '#apiPortStat', '#apiPortCore', '#apiPortNote'].forEach(function(sel){
+        var node = $(sel);
+        if (node) node.textContent = value;
+      });
+    }
 
     /** 壳子地址卡：标签 + 名称 + 用途 + 一条可复制地址。 */
     function routeCard(item){
-      var copy = copyBtn(item.url, '复制', 'mini');
+      var copy = copyBtn(item.url || '', '复制', 'mini');
       copy.setAttribute('aria-label', '复制「' + item.title + '」地址');
+      var meta = item.badge || (item.count !== undefined ? item.count + ' 源' : '');
+      if (item.status === 'locked') meta = '未开启';
       var head = el('div', { class: 'api-card-head' }, [
         el('span', { class: 'api-tag mono', text: item.tag }),
         el('div', { class: 'api-card-title' }, [
           el('b', { text: item.title }),
-          item.badge ? el('span', { class: 'api-badge', text: item.badge }) : null
+          meta ? el('span', { class: 'api-badge', text: meta }) : null
         ]),
         copy
       ]);
-      var card = el('article', { class: 'api-card' + (item.primary ? ' primary' : '') }, [
+      var card = el('article', {
+        class: 'api-card' + (item.primary ? ' primary' : '') + (item.status === 'locked' ? ' locked' : '')
+      }, [
         head,
         el('p', { class: 'api-use', text: item.use }),
         el('div', { class: 'api-url' }, [
-          el('code', { class: 'mono', text: item.url, title: item.url })
+          el('code', { class: 'mono', text: item.url || '', title: item.url || '' })
         ])
       ]);
       if (item.alt) {
@@ -38,25 +60,42 @@
       return card;
     }
 
-    // ---- 壳子接入：核心地址只出现一次 ----
-    if (shellHost) {
-      var rows = [
+    function fallbackRows(){
+      // 兜底只留主 T4：正常路径由 /api/v1/shells 统一算地址与条数。
+      // 以前这里硬编码了 8 张卡，接口一变就和真实出口对不上，等于又养了一份真相。
+      return [
         { tag: 'T4', title: 'T4 主配置', badge: '推荐', primary: true,
-          use: 'DSPlayer · TVBox · 影视仓 · 猫影视', url: absUrl('/t4.json') },
-        { tag: 'T4+', title: '圣人配置', use: '需启用圣人模块；纯净壳不要填', url: absUrl('/t4-adult.json') },
-        { tag: 'CMS', title: 'CMS 兼容入口', use: '任意 CMS 播放器 / 采集站', url: absUrl('/api.php/provide/vod') },
-        { tag: 'LIVE', title: '直播频道表', use: 'DIYP · Kodi · PotPlayer',
-          url: absUrl('/tv/all.m3u'), alt: { label: 'all.txt', url: absUrl('/tv/all.txt') } },
-        { tag: 'WEB', title: '统一网页前端', use: '阅读 / 音乐，浏览器直接看', url: absUrl('/app/') },
-        { tag: 'VOD', title: 'DSPlayer 电视源包', use: '装进「源管理 → 电视源」', url: absUrl('/tv/plugin.json') }
+          use: 'DSPlayer 直接填这一条；地址读取失败时先用它确认服务可达',
+          url: absUrl('/t4.json') }
       ];
-      shellHost.replaceChildren();
-      rows.forEach(function(r){ shellHost.append(routeCard(r)); });
     }
 
-    // ---- 模块入口：一个模块只给一个入口 ----
-    if (!modHost) return;
+    function renderShells(info, fallbackSites, fallbackTotal){
+      if (!shellHost) return;
+      var items = (info && info.items && info.items.length) ? info.items : fallbackRows();
+      shellHost.replaceChildren();
+      items.forEach(function(r){ shellHost.append(routeCard(r)); });
 
+      var counts = (info && info.counts) || {};
+      var sent = Number.isFinite(Number(counts.t4)) ? Number(counts.t4) : (fallbackSites || 0);
+      var total = Number.isFinite(Number(counts.total)) ? Number(counts.total) : (fallbackTotal || sent);
+      var registry = Number.isFinite(Number(counts.registry)) ? Number(counts.registry) : total;
+      if (siteStat) siteStat.textContent = sent + ' / ' + total;
+      if (siteStatWrap) {
+        var extra = [];
+        if (counts.liveSources) extra.push('直播 ' + counts.liveSources);
+        if (counts.catHosts) extra.push('猫源 ' + counts.catHosts);
+        siteStatWrap.title = '已发 ' + sent + ' 条；总源 ' + total + ' 条' +
+          (registry !== total ? '（注册表 ' + registry + (extra.length ? ' + ' + extra.join(' + ') : '') + '）' : '') +
+          (counts.untrusted !== undefined ? '；注册表未测/失败/停用 ' + counts.untrusted + ' 条' : '') +
+          (counts.adult !== undefined ? '；圣人源 ' + counts.adult + ' 条（默认不出）' : '');
+      }
+      if (info && info.port) applyPort(info.port);
+    }
+
+    applyPort();
+
+    // ---- 模块入口：一个模块只给一个入口 ----
     function flat(list){
       var out = [];
       (list || []).forEach(function(m){
@@ -131,19 +170,31 @@
     function load(){
       Promise.all([
         api('/api/v1/modules').catch(function(){ return { modules: [] }; }),
+        api('/api/v1/shells').catch(function(){ return null; }),
         fetch(withToken('/t4.json')).then(function(r){ return r.json(); }).catch(function(){ return { sites: [] }; })
       ]).then(function(res){
-        var all = flat((res[0] && res[0].modules) || []);
-        var sites = (res[1] && res[1].sites) || [];
-        var summary = (res[0] && res[0].summary) || {};
+        var modules = res[0] || {};
+        var shells = res[1];
+        var t4 = res[2] || {};
+        var all = flat(modules.modules || []);
+        var sites = (t4 && t4.sites) || [];
+        var summary = modules.summary || {};
         var sourceTotal = (summary.channels && summary.channels.total) || sites.length;
+
+        renderShells(shells, sites.length, sourceTotal);
+        // 子服务还在并行起：后端会先返回 settling=true，过一会儿再拉一次，
+        // 避免页面把「318/438」当成最终口径。
+        if (shells && shells.settling && settleTries < 6) {
+          settleTries += 1;
+          setTimeout(load, 1600);
+        }
+
         // 圣人模块是出口闸门，入口在壳子区的「圣人配置」，这里不重复
         var mods = all.filter(function(m){
           return (m.kind === 'service' || m.kind === 'binary') && m.id !== 'adult';
         });
-        if (siteStat) siteStat.textContent = sourceTotal;
         if (modStat) modStat.textContent = mods.length;
-
+        if (!modHost) return;
         modHost.replaceChildren();
         if (!mods.length) {
           modHost.append(el('p', { class: 'muted', text: '还没有可用的增强模块' }));
@@ -151,7 +202,7 @@
         }
         mods.forEach(function(m){ modHost.append(moduleCard(m)); });
       }).catch(function(e){
-        modHost.replaceChildren(el('p', { class: 'muted', text: '读取模块失败：' + (e.message || '') }));
+        if (modHost) modHost.replaceChildren(el('p', { class: 'muted', text: '读取模块失败：' + (e.message || '') }));
       });
     }
     load();

@@ -339,9 +339,16 @@
 
   // 每个板块只显示自己的指标条
   function showBoardCards(board){
+    var any = false;
     document.querySelectorAll('#cardHost .cards[data-board]').forEach(function(c){
-      c.style.display = c.getAttribute('data-board') === board ? '' : 'none';
+      var on = c.getAttribute('data-board') === board;
+      c.style.display = on ? '' : 'none';
+      if (on) any = true;
     });
+    // 没有当前板块指标时把整个卡槽收掉；只隐藏内部卡片会留下
+    // 「LIVE TELEMETRY」标题和 20px 外边距，详情页顶部出现一条空洞。
+    var host = document.querySelector('#cardHost');
+    if (host) host.style.display = any ? '' : 'none';
   }
   showBoardCards('legado');
   bindChannelSwitch();

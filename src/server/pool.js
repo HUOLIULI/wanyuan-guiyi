@@ -113,227 +113,272 @@ function sortItems(a, b) {
   return (rank[a.status] ?? 9) - (rank[b.status] ?? 9) || String(a.name).localeCompare(String(b.name), 'zh');
 }
 
-export function registerPool(router, ctx) {
+/**
+ * 源池快照：统计与行数据都从这一份出来。
+ * /api/v1/pool 和 /api/v1/shells 不许再各自数一遍，否则「449 vs 438」这种口径差会复发。
+ */
+export async function buildPool(ctx) {
   const { registry } = ctx;
+  const health = await loadHealth(ctx).catch(() => ({ sources: {} }));
+  const healthRows = health.sources || {};
+  const credentials = ctx.config?.configDir ? CredentialStore.for(ctx.config.configDir).listMeta() : {};
+  const items = [];
 
-  router.get('/api/v1/pool', async () => {
-    const health = await loadHealth(ctx).catch(() => ({ sources: {} }));
-    const healthRows = health.sources || {};
-    const credentials = ctx.config?.configDir ? CredentialStore.for(ctx.config.configDir).listMeta() : {};
-    const items = [];
+  for (const entry of registry.list()) {
+    const row = healthRows[entry.id];
+    const kind = kindOf(entry);
+    const board = boardKey(entry);
+    const failure = row && row.ok === false ? classifyFailure(row) : '';
+    const disposition = failure ? dispositionOf(failure) : '';
+    const credential = credentials[entry.id] || null;
+    const hasCredential = Boolean(credential?.hasToken || credential?.hasHeaders);
+    // auth 是 121 条的大头，但“可登录 / 要手填 / 已失效”是三种动作，
+    // 在源池行上先标明，避免用户点进每条源才知道该怎么补。
+    const remedy = failure === 'auth'
+      ? authRemedy({ loginReady: Boolean(entry.raw?.loginUrl), hasCredential })
+      : '';
+    items.push(
+      itemCommon({
+        key: `reg:${entry.id}`,
+        scope: 'reg',
+        id: entry.id,
+        name: entry.name,
+        subtitle: entry.id,
+        board,
+        kind,
+        kindLabel: categoryShort(kind),
+        group: entry.group || '',
+        groupLabel: categoryLabel(entry.group),
+        groupSource: entry.groupSource || '',
+        aiClass: entry.aiClass || null,
+        engine: entry.engine,
+        engineLabel: ENGINE_LABEL[entry.engine] || entry.engine,
+        enabled: entry.enabled !== false,
+        status: statusOf(entry, row),
+        quality: qualityOf(entry, row),
+        channel: channelOf(entry),
+        channelLabel: CHANNEL_LABEL[channelOf(entry)],
+        detail: healthDetail(row),
+        failure,
+        failureLabel: failure ? failureLabel(failure) : '',
+        disposition,
+        dispositionLabel: disposition ? dispositionLabel(disposition) : '',
+        remedy,
+        remedyLabel: remedy ? remedyLabel(remedy) : '',
+        healthAt: row?.at || 0,
+        sourceGroup: entry.userGroup || '',
+        loginReady: Boolean(entry.raw?.loginUrl),
+        passwordLogin: Boolean(entry.raw?.loginUrl && supportsPasswordLogin(entry.raw)),
+        headerCredential: canUseHeaderCredentials(entry.engine),
+        credential,
+        tab: board === 'read' ? 'sources' : 'tvbox',
+        sub: board === 'read' ? (kind === 'comic' ? 'comic' : kind === 'audio' ? 'audio' : kind === 'web' ? 'rss' : 'novel') : ''
+      })
+    );
+  }
 
-    for (const entry of registry.list()) {
-      const row = healthRows[entry.id];
-      const kind = kindOf(entry);
-      const board = boardKey(entry);
-      const failure = row && row.ok === false ? classifyFailure(row) : '';
-      const disposition = failure ? dispositionOf(failure) : '';
-      const credential = credentials[entry.id] || null;
-      const hasCredential = Boolean(credential?.hasToken || credential?.hasHeaders);
-      // auth 是 121 条的大头，但“可登录 / 要手填 / 已失效”是三种动作，
-      // 在源池行上先标明，避免用户点进每条源才知道该怎么补。
-      const remedy = failure === 'auth'
-        ? authRemedy({ loginReady: Boolean(entry.raw?.loginUrl), hasCredential })
-        : '';
+  if (ctx.iptv) {
+    for (const src of ctx.iptv.listSources()) {
+      const status = liveStatus(src);
       items.push(
         itemCommon({
-          key: `reg:${entry.id}`,
-          scope: 'reg',
-          id: entry.id,
-          name: entry.name,
-          subtitle: entry.id,
-          board,
-          kind,
-          kindLabel: categoryShort(kind),
-          group: entry.group || '',
-          groupLabel: categoryLabel(entry.group),
-          groupSource: entry.groupSource || '',
-          aiClass: entry.aiClass || null,
-          engine: entry.engine,
-          engineLabel: ENGINE_LABEL[entry.engine] || entry.engine,
-          enabled: entry.enabled !== false,
-          status: statusOf(entry, row),
-          quality: qualityOf(entry, row),
-          channel: channelOf(entry),
-          channelLabel: CHANNEL_LABEL[channelOf(entry)],
-          detail: healthDetail(row),
-          failure,
-          failureLabel: failure ? failureLabel(failure) : '',
-          disposition,
-          dispositionLabel: disposition ? dispositionLabel(disposition) : '',
-          remedy,
-          remedyLabel: remedy ? remedyLabel(remedy) : '',
-          healthAt: row?.at || 0,
-          sourceGroup: entry.userGroup || '',
-          loginReady: Boolean(entry.raw?.loginUrl),
-          passwordLogin: Boolean(entry.raw?.loginUrl && supportsPasswordLogin(entry.raw)),
-          headerCredential: canUseHeaderCredentials(entry.engine),
-          credential,
-          tab: board === 'read' ? 'sources' : 'tvbox',
-          sub: board === 'read' ? (kind === 'comic' ? 'comic' : kind === 'audio' ? 'audio' : kind === 'web' ? 'rss' : 'novel') : ''
+          key: `live:${src.id}`,
+          scope: 'live',
+          id: src.id,
+          name: src.name,
+          subtitle: src.url,
+          board: 'live',
+          kind: 'live',
+          kindLabel: '直播',
+          channel: 'pure',
+          channelLabel: CHANNEL_LABEL.pure,
+          group: 'live',
+          groupLabel: '直播源',
+          engine: 'iptv',
+          engineLabel: 'IPTV',
+          enabled: src.enabled !== false,
+          status,
+          detail: `${src.channels || 0} 频道 · ${src.alive || 0}/${src.lines || 0} 线路可用`,
+          healthAt: src.lastSync ? Date.parse(src.lastSync) || 0 : 0,
+          tab: 'tv',
+          sub: ''
         })
       );
     }
+  }
 
-    if (ctx.iptv) {
-      for (const src of ctx.iptv.listSources()) {
-        const status = liveStatus(src);
-        items.push(
-          itemCommon({
-            key: `live:${src.id}`,
-            scope: 'live',
-            id: src.id,
-            name: src.name,
-            subtitle: src.url,
-            board: 'live',
-            kind: 'live',
-            kindLabel: '直播',
-            channel: 'pure',
-            channelLabel: CHANNEL_LABEL.pure,
-            group: 'live',
-            groupLabel: '直播源',
-            engine: 'iptv',
-            engineLabel: 'IPTV',
-            enabled: src.enabled !== false,
-            status,
-            detail: `${src.channels || 0} 频道 · ${src.alive || 0}/${src.lines || 0} 线路可用`,
-            healthAt: src.lastSync ? Date.parse(src.lastSync) || 0 : 0,
-            tab: 'tv',
-            sub: ''
-          })
-        );
+  if (ctx.catvod) {
+    for (const host of ctx.catvod.status()) {
+      const status = catStatus(host);
+      items.push(
+        itemCommon({
+          key: `cat:${host.id}`,
+          scope: 'cat',
+          id: host.id,
+          name: host.name,
+          subtitle: host.url,
+          // 猫源包不是和影视并列的板块，它只是影视下的一种接入方式；
+          // 源池按用户脑子里的分类收进「影视」，子页仍回影视的猫源页。
+          board: 'video',
+          kind: 'cat',
+          kindLabel: '猫源',
+          channel: 'pure',
+          channelLabel: CHANNEL_LABEL.pure,
+          group: 'cat',
+          groupLabel: '猫源包',
+          engine: 'catvod',
+          engineLabel: 'CatVod',
+          enabled: host.enabled !== false,
+          status,
+          detail: `${host.sites || 0} 站点 · ${host.running ? '运行中' : host.lastError ? '启动失败' : '未运行'}`,
+          healthAt: host.uptime ? Date.now() - host.uptime : 0,
+          tab: 'tvbox',
+          sub: 'cat'
+        })
+      );
+    }
+  }
+
+  items.sort(sortItems);
+  const stats = {
+    total: items.length,
+    enabled: items.filter((x) => x.enabled).length,
+    ok: items.filter((x) => x.status === 'ok').length,
+    bad: items.filter((x) => x.status === 'bad').length,
+    warn: items.filter((x) => x.status === 'warn').length,
+    off: items.filter((x) => x.status === 'off').length,
+    untested: items.filter((x) => x.status === 'untested').length,
+    // 质量闸门只补测注册源；直播/猫源有自己的探活，不能把它们的“未体检”算成补测对象。
+    registryUntested: items.filter((x) => x.scope === 'reg' && x.status === 'untested').length,
+    registry: items.filter((x) => x.scope === 'reg').length,
+    registryEnabled: items.filter((x) => x.scope === 'reg' && x.enabled).length,
+    registryBad: items.filter((x) => x.scope === 'reg' && x.status === 'bad').length,
+    registryWarn: items.filter((x) => x.scope === 'reg' && x.status === 'warn').length,
+    registryOff: items.filter((x) => x.scope === 'reg' && x.status === 'off').length,
+    registryPure: items.filter((x) => x.scope === 'reg' && x.channel === 'pure').length,
+    registryAdult: items.filter((x) => x.scope === 'reg' && x.channel === 'adult').length,
+    registryUntrusted: items.filter((x) => x.scope === 'reg' && !isTrustedQuality(x.quality)).length,
+    // 接入页只描述默认纯净出口：成人源单独用 adult / adultT4 表示，不能混进 untrusted。
+    registryPureEnabled: items.filter((x) => x.scope === 'reg' && x.channel === 'pure' && x.enabled).length,
+    registryPureBad: items.filter((x) => x.scope === 'reg' && x.channel === 'pure' && x.status === 'bad').length,
+    registryPureUntested: items.filter((x) => x.scope === 'reg' && x.channel === 'pure' && x.status === 'untested').length,
+    registryPureUntrusted: items.filter((x) => x.scope === 'reg' && x.channel === 'pure' && !isTrustedQuality(x.quality)).length,
+    live: items.filter((x) => x.scope === 'live').length,
+    cat: items.filter((x) => x.scope === 'cat').length,
+    // 与 T4 默认闸门口径一致：纯净频道 + 启用 + 有正向体检证据。
+    // untested 不再算可信；否则“可信出源”会把 249 条没测过的源一起算进去。
+    trusted: items.filter((x) => x.scope === 'reg' && x.enabled && x.channel === 'pure' && isTrustedQuality(x.quality)).length
+  };
+  const byKind = {};
+  const byBoard = {};
+  const byQuality = {};
+  const byChannel = {};
+  const byEngine = {};
+  const byFailure = {};
+  const byDisposition = {};
+  const byRemedy = {};
+  for (const item of items) {
+    byKind[item.kind] = (byKind[item.kind] || 0) + 1;
+    byBoard[item.board] = (byBoard[item.board] || 0) + 1;
+    byQuality[item.quality] = (byQuality[item.quality] || 0) + 1;
+    byChannel[item.channel] = (byChannel[item.channel] || 0) + 1;
+    // 引擎维度是判断「兼容能力有没有退化」的唯一靠谱口径：
+    // 总失败数里混着站点 503、缺 token，不能直接说明解析器坏了。
+    if (item.scope === 'reg') {
+      const key = item.engine || 'unknown';
+      const row = (byEngine[key] ||= {
+        engine: key,
+        label: item.engineLabel || key,
+        total: 0,
+        ok: 0,
+        bad: 0,
+        untested: 0,
+        pureTotal: 0,
+        pureOk: 0
+      });
+      row.total++;
+      if (item.status === 'ok') row.ok++;
+      else if (item.status === 'untested') row.untested++;
+      else row.bad++;
+      if (item.channel === 'pure') {
+        row.pureTotal++;
+        if (item.status === 'ok') row.pureOk++;
       }
     }
-
-    if (ctx.catvod) {
-      for (const host of ctx.catvod.status()) {
-        const status = catStatus(host);
-        items.push(
-          itemCommon({
-            key: `cat:${host.id}`,
-            scope: 'cat',
-            id: host.id,
-            name: host.name,
-            subtitle: host.url,
-            // 猫源包不是和影视并列的板块，它只是影视下的一种接入方式；
-            // 源池按用户脑子里的分类收进「影视」，子页仍回影视的猫源页。
-            board: 'video',
-            kind: 'cat',
-            kindLabel: '猫源',
-            channel: 'pure',
-            channelLabel: CHANNEL_LABEL.pure,
-            group: 'cat',
-            groupLabel: '猫源包',
-            engine: 'catvod',
-            engineLabel: 'CatVod',
-            enabled: host.enabled !== false,
-            status,
-            detail: `${host.sites || 0} 站点 · ${host.running ? '运行中' : host.lastError ? '启动失败' : '未运行'}`,
-            healthAt: host.uptime ? Date.now() - host.uptime : 0,
-            tab: 'tvbox',
-            sub: 'cat'
-          })
-        );
+    if (item.status === 'bad') {
+      // 直播/猫源没有统一 health 行，但它们也是源池里的异常；
+      // 单独归到 other，别让「全部异常 295」和原因合计 294 对不上。
+      const fid = item.failure || (item.scope === 'reg' ? 'unknown' : 'other');
+      byFailure[fid] = (byFailure[fid] || 0) + 1;
+      // 处置是工作队列：规则修复、补凭证、等重试、站点侧、人工复核分开算。
+      const did = item.disposition || 'review';
+      byDisposition[did] = (byDisposition[did] || 0) + 1;
+      if (did === 'credential') {
+        const rid = item.remedy || 'token';
+        byRemedy[rid] = (byRemedy[rid] || 0) + 1;
       }
     }
+  }
+  const failureRows = Object.entries(byFailure)
+    .map(([id, count]) => ({ id, count, label: failureLabel(id) }))
+    .sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
+  const dispositionRows = Object.entries(byDisposition)
+    .map(([id, count]) => ({
+      id,
+      count,
+      label: dispositionLabel(id),
+      action: dispositionMeta(id).action,
+      tone: dispositionMeta(id).tone
+    }))
+    .sort((a, b) => dispositionMeta(a.id).rank - dispositionMeta(b.id).rank);
+  const remedyRows = Object.entries(byRemedy)
+    .map(([id, count]) => ({ id, count, label: remedyLabel(id) }))
+    .sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
 
-    items.sort(sortItems);
-    const stats = {
-      total: items.length,
-      enabled: items.filter((x) => x.enabled).length,
-      ok: items.filter((x) => x.status === 'ok').length,
-      bad: items.filter((x) => x.status === 'bad').length,
-      warn: items.filter((x) => x.status === 'warn').length,
-      off: items.filter((x) => x.status === 'off').length,
-      untested: items.filter((x) => x.status === 'untested').length,
-      // 质量闸门只补测注册源；直播/猫源有自己的探活，不能把它们的“未体检”算成补测对象。
-      registryUntested: items.filter((x) => x.scope === 'reg' && x.status === 'untested').length,
-      registry: items.filter((x) => x.scope === 'reg').length,
-      live: items.filter((x) => x.scope === 'live').length,
-      cat: items.filter((x) => x.scope === 'cat').length,
-      // 与 T4 默认闸门口径一致：纯净频道 + 启用 + 有正向体检证据。
-      // untested 不再算可信；否则“可信出源”会把 249 条没测过的源一起算进去。
-      trusted: items.filter((x) => x.scope === 'reg' && x.enabled && x.channel === 'pure' && isTrustedQuality(x.quality)).length
-    };
-    const byKind = {};
-    const byBoard = {};
-    const byQuality = {};
-    const byChannel = {};
-    const byFailure = {};
-    const byDisposition = {};
-    const byRemedy = {};
-    for (const item of items) {
-      byKind[item.kind] = (byKind[item.kind] || 0) + 1;
-      byBoard[item.board] = (byBoard[item.board] || 0) + 1;
-      byQuality[item.quality] = (byQuality[item.quality] || 0) + 1;
-      byChannel[item.channel] = (byChannel[item.channel] || 0) + 1;
-      if (item.status === 'bad') {
-        // 直播/猫源没有统一 health 行，但它们也是源池里的异常；
-        // 单独归到 other，别让「全部异常 295」和原因合计 294 对不上。
-        const fid = item.failure || (item.scope === 'reg' ? 'unknown' : 'other');
-        byFailure[fid] = (byFailure[fid] || 0) + 1;
-        // 处置是工作队列：规则修复、补凭证、等重试、站点侧、人工复核分开算。
-        const did = item.disposition || 'review';
-        byDisposition[did] = (byDisposition[did] || 0) + 1;
-        if (did === 'credential') {
-          const rid = item.remedy || 'token';
-          byRemedy[rid] = (byRemedy[rid] || 0) + 1;
-        }
-      }
-    }
-    const failureRows = Object.entries(byFailure)
-      .map(([id, count]) => ({ id, count, label: failureLabel(id) }))
-      .sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
-    const dispositionRows = Object.entries(byDisposition)
-      .map(([id, count]) => ({
-        id,
-        count,
-        label: dispositionLabel(id),
-        action: dispositionMeta(id).action,
-        tone: dispositionMeta(id).tone
-      }))
-      .sort((a, b) => dispositionMeta(a.id).rank - dispositionMeta(b.id).rank);
-    const remedyRows = Object.entries(byRemedy)
-      .map(([id, count]) => ({ id, count, label: remedyLabel(id) }))
-      .sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
+  // 体检覆盖：只统计注册源，直播/猫源有各自探活，不能混进百分比。
+  const registryItems = items.filter((x) => x.scope === 'reg');
+  const covered = registryItems.filter((x) => x.status !== 'untested').length;
+  const healthCoverage = {
+    at: Number(health.at || 0),
+    covered,
+    total: registryItems.length,
+    pct: registryItems.length ? Math.round((covered / registryItems.length) * 100) : 0,
+    stale: !health.at || Date.now() - Number(health.at) > 6 * 3600_000
+  };
 
-    // 体检覆盖：只统计注册源，直播/猫源有各自探活，不能混进百分比。
-    const registryItems = items.filter((x) => x.scope === 'reg');
-    const covered = registryItems.filter((x) => x.status !== 'untested').length;
-    const healthCoverage = {
-      at: Number(health.at || 0),
-      covered,
-      total: registryItems.length,
-      pct: registryItems.length ? Math.round((covered / registryItems.length) * 100) : 0,
-      stale: !health.at || Date.now() - Number(health.at) > 6 * 3600_000
-    };
+  // AI 状态只给“能不能用 + 模型名”，不回传 key / baseUrl：
+  // 源池页需要在点按钮之前就告诉用户“分类为什么是灰的”。
+  const llm = ctx.ai?.status?.().llm || {};
+  stats.ai = {
+    ready: true,
+    local: !llm.enabled,
+    model: llm.enabled ? llm.model || '' : '本地规则',
+    label: llm.enabled ? 'AI 模型分类' : '本地规则分类'
+  };
 
-    // AI 状态只给“能不能用 + 模型名”，不回传 key / baseUrl：
-    // 源池页需要在点按钮之前就告诉用户“分类为什么是灰的”。
-    const llm = ctx.ai?.status?.().llm || {};
-    stats.ai = {
-      ready: true,
-      local: !llm.enabled,
-      model: llm.enabled ? llm.model || '' : '本地规则',
-      label: llm.enabled ? 'AI 模型分类' : '本地规则分类'
-    };
+  return {
+    at: Date.now(),
+    stats: {
+      ...stats,
+      byKind,
+      byBoard,
+      byQuality,
+      byChannel,
+      byEngine: Object.values(byEngine)
+        .map((row) => ({ ...row, rate: row.total ? Math.round((row.ok / row.total) * 100) : 0 }))
+        .sort((a, b) => b.total - a.total || a.engine.localeCompare(b.engine)),
+      byFailure: failureRows,
+      byDisposition: dispositionRows,
+      byRemedy: remedyRows,
+      health: healthCoverage
+    },
+    items
+  };
+}
 
-    return {
-      at: Date.now(),
-      stats: {
-        ...stats,
-        byKind,
-        byBoard,
-        byQuality,
-        byChannel,
-        byFailure: failureRows,
-        byDisposition: dispositionRows,
-        byRemedy: remedyRows,
-        health: healthCoverage
-      },
-      items
-    };
-  });
+export function registerPool(router, ctx) {
+  const { registry } = ctx;
+  router.get('/api/v1/pool', async () => buildPool(ctx));
 
   /**
    * 批量启停 / 改分类。keys 带前缀，避免注册表和直播源 id 撞车。

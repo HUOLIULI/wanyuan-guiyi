@@ -248,9 +248,14 @@ fi
 
 chmod +x "$APP/install/start.sh" "$APP/install/install.sh"
 
-# 打包前跑一遍架构检查：依赖方向反了就别发版，免得用户拿到一个「能跑但改不动」的包
-node scripts/check-arch.mjs || { echo "架构检查未通过，停止打包"; exit 1; }
-node scripts/check-ui.mjs || { echo "界面接线检查未通过，停止打包"; exit 1; }
+# 打包前跑发布闸门：检查的是「真正要发出去的暂存目录」，不是源仓库。
+# 这里固定要求至少 10 项真实断言；任何一项失败都非 0 退出，杜绝“没测试也绿”。
+DEPS_ARG=""; [ "$WITH_DEPS" = "0" ] && DEPS_ARG="--allow-no-deps"
+node scripts/check-release.mjs "$APP" $DEPS_ARG || { echo "发布闸门未通过，停止打包"; rm -rf "$WORK"; exit 1; }
+
+# 架构与界面接线：依赖方向反了、页面引用了不存在的 id，都不许发版
+node scripts/check-arch.mjs || { echo "架构检查未通过，停止打包"; rm -rf "$WORK"; exit 1; }
+node scripts/check-ui.mjs || { echo "界面接线检查未通过，停止打包"; rm -rf "$WORK"; exit 1; }
 
 cd "$WORK"
 rm -f "$OUT/$ZIP_NAME"

@@ -17,6 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import * as cheerio from 'cheerio';
+import lodash from 'lodash';
 import { pdfh, pdfa, jsonQuery, loadHtml, uaOf, MOBILE_UA, PC_UA } from './compat.js';
 import { makeCryptoJs, md5, base64Encode, base64Decode } from '../../core/crypto-shim.js';
 import { decodeBuffer } from '../../core/http.js';
@@ -49,6 +50,9 @@ export function curlSync(url, opts = {}) {
     fs.writeFileSync(dataFile, typeof payload === 'string' ? payload : JSON.stringify(payload));
     args.push('--data-binary', `@${dataFile}`);
   }
+  // curl 的 URL 必须在最后；之前漏了 target，所有同步 drpy2 请求都会报
+  // “curl: no URL specified”，fetch/request 规则整批失效。
+  args.push(target);
   try {
     const status = Number(execFileSync('curl', args, { timeout: timeout + 5_000 }).toString().trim().split(/\s+/).pop());
     const rawHead = fs.readFileSync(headFile, 'utf8');
@@ -172,7 +176,11 @@ export function createSandbox({ code, kind, adapter }) {
   const requestSync = (input, opts, redirect) => {
     const merged = typeof opts === 'object' && opts ? { ...opts } : {};
     const headers = { ...fetchParams.headers, ...(merged.headers || {}) };
-    const res = curlSync(input, { ...merged, headers });
+    // drpy2 脚本大量直接 `fetch('/dy/xxx.html')`；同步请求也必须按 HOST 补全，
+    // 否则 curl 收到相对路径直接报 bad/illegal URL。
+    const raw = typeof input === 'object' && input ? (input.url || input.href) : input;
+    const target = resolveUrl(adapter.host || '', raw);
+    const res = curlSync(target, { ...merged, headers });
     return res.content;
   };
 
@@ -214,13 +222,27 @@ export function createSandbox({ code, kind, adapter }) {
     get: (u, o) => requestSync(u, { ...o, method: 'GET' }),
     post: (u, b, o) => requestSync(u, { ...o, method: 'POST', body: b }),
     req: reqAsync,
-    fetch: reqAsync,
+    // drpy2 的 fetch 是同步的：`let html = fetch(input)` 之后立刻 pdfa。
+    // 以前映射到 async reqAsync，脚本拿到 Promise，整条规则必然空。
+    fetch: (u, o = {}) =>
+      requestSync(u, {
+        ...o,
+        method: o.method || (o.body !== undefined ? 'POST' : 'GET')
+      }),
     md5,
     base64Encode,
     base64Decode,
     base64: { encode: base64Encode, decode: base64Decode },
     CryptoJS: makeCryptoJs(),
+    // TVBox 的 cat.js 导出名是 Crypto（不是 CryptoJS），脚本会
+    // `import {Crypto} from 'assets://js/lib/cat.js'`，import 被去掉后
+    // 必须由沙箱补上同名对象。
+    Crypto: makeCryptoJs(),
     dayjs: makeDayjs(),
+    // TVBox JS spider 常直接拿 lodash 的 `_` 做 map/find/random；
+    // 以前没注入，源第一轮就 `_ is not defined`，整条源被判死。
+    _: lodash,
+    lodash,
     MOBILE_UA,
     PC_UA,
     print: logFn,
@@ -229,6 +251,34 @@ export function createSandbox({ code, kind, adapter }) {
       get: (k) => store.get(k),
       set: (k, v) => store.set(k, v),
       delete: (k) => store.delete(k)
+    },
+    // TVBox JS spider 的本地存储：`await local.get('cache', key)` /
+    // `await local.set('cache', key, value)`。以前没有这个全局，布布、火云
+    // 这类源刚进首页就 `local is not defined`。
+    local: {
+      async get(ns, key) {
+        return store.get(`${ns || 'default'}:${key}`);
+      },
+      async set(ns, key, value) {
+        store.set(`${ns || 'default'}:${key}`, value);
+        return true;
+      },
+      async delete(ns, key) {
+        return store.delete(`${ns || 'default'}:${key}`);
+      },
+      async getItem(key) {
+        return store.get(key);
+      },
+      async setItem(key, value) {
+        store.set(key, value);
+        return true;
+      },
+      async removeItem(key) {
+        return store.delete(key);
+      },
+      async clear() {
+        store.clear();
+      }
     },
     setResult(value) {
       sandbox.__result = value;
@@ -239,7 +289,10 @@ export function createSandbox({ code, kind, adapter }) {
     MY_FL: '',
     KEY: '',
     wd: '',
-    muban: {},
+    // drpy2 的“模板”写法会在脚本顶层直接赋值：muban.vfed.二级.title = ...
+    // 以前给的是普通 {}，脚本第一行就 TypeError，整条源还没跑就死了。
+    // 这里用自动建层的对象，既保留普通读写，又不用为每个模板名硬编码。
+    muban: autoObject(),
     $js: {
       toString(fn) {
         try {
@@ -317,6 +370,15 @@ export function createSandbox({ code, kind, adapter }) {
       return await fnOrCode(input, extra);
     }
     sandbox.__result = undefined;
+    // drpy2 的 `一级/搜索` 常写成 `VODS = ...`，`二级` 写成 `VOD = {...}`，
+    // 只有 setResult 的源才用 __result。每轮先清空，避免上一页的结果串到下一页。
+    try {
+      ctx.__result = undefined;
+      ctx.VODS = undefined;
+      ctx.VOD = undefined;
+    } catch {
+      /* vm 上下文异常时照常执行 */
+    }
     const src = String(fnOrCode || '').replace(/^\s*js:/, '').trim();
     if (!src) return undefined;
     const arrow = /^(async\s*)?(\(|function\b)/.test(src);
@@ -326,13 +388,21 @@ export function createSandbox({ code, kind, adapter }) {
       const fn = script.runInContext(ctx, { timeout: 20_000 });
       Object.assign(ctx, { input, html: input, ...extra });
       const result = await fn(input, extra);
-      return result === undefined ? sandbox.__result : result;
+      return result === undefined ? hookResult() : result;
     }
     // 语句块：提供 input 变量后执行
     const script = new vm.Script(`(function(){\n${wrapStatements(src)}\n})()`, { filename: `${adapter.id}.rule.js` });
     Object.assign(ctx, { input, html: input, ...extra });
     const result = script.runInContext(ctx, { timeout: 20_000 });
-    return result === undefined ? sandbox.__result : result;
+    return result === undefined ? hookResult() : result;
+  }
+
+  function hookResult() {
+    if (sandbox.__result !== undefined) return sandbox.__result;
+    if (ctx.__result !== undefined) return ctx.__result;
+    if (ctx.VODS !== undefined) return ctx.VODS;
+    if (ctx.VOD !== undefined) return ctx.VOD;
+    return undefined;
   }
 
   function buildCtx({ rule, page = 1, filter = {}, extend = {}, key = '', classId = '' } = {}) {
@@ -436,6 +506,22 @@ export function transformEsm(code) {
     out += `\n${assigns.join('\n')}\n`;
   }
   return out;
+}
+
+/** 自动建层的普通对象：只给 drpy2 的 muban 模板用。 */
+function autoObject() {
+  const target = {};
+  return new Proxy(target, {
+    get(obj, key) {
+      if (key === 'then' || key === 'toJSON' || key === Symbol.toPrimitive || key === Symbol.iterator) return undefined;
+      if (!(key in obj)) obj[key] = autoObject();
+      return obj[key];
+    },
+    set(obj, key, value) {
+      obj[key] = value;
+      return true;
+    }
+  });
 }
 
 function stringify(v) {

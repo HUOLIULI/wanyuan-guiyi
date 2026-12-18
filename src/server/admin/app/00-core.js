@@ -6,7 +6,7 @@
   var TOKEN = _q.get('token') || _q.get('pwd') || localStorage.getItem('wy.token') || '';
   if (TOKEN) localStorage.setItem('wy.token', TOKEN);
   // sub：Legado 板块里当前看的是 全部/书源/漫画源/订阅源；tbFilter：TVBox 板块影视站表的筛选词
-  var state = { sources: [], visible: [], health: {}, quality: {}, filter: '', qfilter: '', polling: false, sub: 'novel', tbFilter: '', channel: 'pure', channels: null, category: '', pack: '', facets: null };
+  var state = { sources: [], visible: [], health: {}, quality: {}, filter: '', qfilter: '', polling: false, sub: 'novel', tbFilter: '', tbDetail: '', channel: 'pure', channels: null, category: '', pack: '', facets: null };
   document.body.setAttribute('data-view', 'pool');
 
   // ---------------- 板块划分 ----------------
@@ -32,6 +32,9 @@
     // 从「源仓库」切回列表时不用再动任何顶层 section
     list.hidden = onRepo;
     repo.hidden = !onRepo;
+    // 进入单条源管理时不再显示「源仓库」这一排子页签，避免看着像又进了仓库。
+    var subs = $('#legadoSub');
+    if (subs) subs.classList.toggle('hidden', !onRepo);
     // 源仓库那页自带工具条，指标条跟着它一起收，免两排按钮抢注意力
     var cards = $('#cardHost');
     if (cards) cards.style.display = onRepo ? 'none' : '';
@@ -88,7 +91,11 @@
 
   function withToken(path){
     if (!TOKEN) return path;
-    return path + (path.indexOf('?') >= 0 ? '&' : '?') + 'token=' + encodeURIComponent(TOKEN);
+    // 带 #hash 的地址（如 /app/#music）不能让 token 落进 hash，否则服务端收不到。
+    var hash = '';
+    var cut = path.indexOf('#');
+    if (cut >= 0) { hash = path.slice(cut); path = path.slice(0, cut); }
+    return path + (path.indexOf('?') >= 0 ? '&' : '?') + 'token=' + encodeURIComponent(TOKEN) + hash;
   }
   function api(path, opts){
     opts = opts || {};
@@ -288,22 +295,31 @@
     if (ev.key === 'Escape') document.querySelectorAll('details.advmenu[open]').forEach(function(d){ d.open = false; });
   });
 
-  var SYSTEM_TABS = { modules: 1, api: 1, auto: 1 };
+  var SYSTEM_TABS = { modules: 1, auto: 1 };
+  // 顶层只留「源 / 接入 / 系统」：
+  //   - 源池是唯一源清单，阅读源、影视源、直播降为“单条源详情”，不再与源池并列；
+  //   - 接入是 T4 / DSPlayer 地址与模块入口；
+  //   - 系统只管模块生命周期与自动化。
+  // 旧地址 #sources / #ai / #tv / #tvbox 继续可用，但都落回“源”这个顶层。
+  var HUB_PARENT = { sources: 'pool', ai: 'pool', tv: 'pool', tvbox: 'pool' };
+  var SOURCE_HUBS = { pool: 1, ai: 1 };
 
   /** 全局页签切换：系统三页共用一个顶层入口，不再让「模块/接口/自动化」各占一格。 */
   var VIEW_META = {
-    pool: { k: '01 / SOURCE POOL', title: '总源池', desc: '跨阅读、影视、直播的统一索引；启停、分类和体检都在同一张表里。', short: '跨板块统一索引' },
-    sources: { k: '02 / LIBRARY INDEX', title: '源库', desc: 'Legado 书源、漫画、听书与订阅源；导入、测试、分类在这里收口。', short: 'Legado 内容源' },
-    tvbox: { k: '03 / CINEMA', title: '影视库', desc: 'CatVod 猫源与影视站；猫源包只是影视下的一个分类。', short: '猫源与影视站' },
-    tv: { k: '04 / LIVE GRID', title: '直播台', desc: 'IPTV 上游、频道与线路；测速结果决定播放顺序。', short: 'IPTV 频道矩阵' },
-    ai: { k: '05 / NEURAL', title: 'AI 工坊', desc: '体检、自动分类、造源与修复；结果回写同一份源池。', short: 'AI 体检与造源' },
-    modules: { k: '06 / SYSTEM', title: '系统 / 模块', desc: '模块、接口与自动化；出口和子服务在这里启停。', short: '模块与出口' },
-    api: { k: '06 / SYSTEM', title: '系统 / 接口', desc: '一个端口接所有壳子；客户端地址与模块入口集中在这里。', short: '单端口网关' },
-    auto: { k: '06 / SYSTEM', title: '系统 / 自动化', desc: '内置调度器；定时体检、分类归位和恢复都在这里。', short: '定时作业' }
+    pool: { k: '01 / SOURCE INDEX', title: '全部源', desc: '所有格式的源只在这一张表：导入、启停、分类、体检、凭证都在行内完成。', short: '一张表管全部源' },
+    sources: { k: '01 / SOURCE · SYNC', title: '源仓库', desc: '从上游拉源，去重、探活后写回同一份源池；阅读源不再单独列一张表。', short: '上游源仓库' },
+    tvbox: { k: '01 / SOURCE · CINEMA', title: '源详情 / 影视源', desc: '影视源详情；猫源按包管理，CMS / drpy 单源在下方列表。', short: '影视源详情' },
+    tv: { k: '01 / SOURCE · LIVE', title: '源详情 / 直播', desc: '从源池点「管理」进入的直播源详情；上游、频道与测速都在这里。', short: '直播源详情' },
+    ai: { k: '01 / SOURCE · MAINTAIN', title: '维护', desc: '体检、分类、修源、造源、仓库与清理；所有维护动作回写同一份源池。', short: '维护同一份源池' },
+    modules: { k: '03 / SYSTEM', title: '系统 / 模块', desc: '只管模块启停、上游更新和自动化；不再和接口地址混在一页。', short: '模块生命周期' },
+    api: { k: '02 / ACCESS', title: '接入', desc: '给 DSPlayer 的一条 T4 地址为主；TVBox/Legado 只作兼容导出。', short: 'T4 / DSPlayer' },
+    auto: { k: '03 / SYSTEM', title: '系统 / 自动化', desc: '内置调度器；定时体检、分类归位和恢复都在这里。', short: '定时作业' }
   };
   function showTab(tab, opts){
     opts = opts || {};
     if (!tab || tab === 'system') tab = 'modules';
+    // 从导航进影视源默认看列表；goPool() 会在这之后设置单条详情。
+    if (tab === 'tvbox' && !opts.keepDetail) state.tbDetail = '';
     var sys = !!SYSTEM_TABS[tab];
     var meta = VIEW_META[tab] || VIEW_META.pool;
     var pageTitle = $('#pageTitle'); if (pageTitle) pageTitle.textContent = meta.title;
@@ -313,10 +329,21 @@
     var mKicker = $('#mobileKicker'); if (mKicker) mKicker.textContent = meta.k;
     var mDesc = $('#mobileDesc'); if (mDesc) mDesc.textContent = meta.short;
     document.body.setAttribute('data-view', tab);
+    var canonical = HUB_PARENT[tab] || tab;
     document.querySelectorAll('nav button').forEach(function(x){
-      var on = sys ? x.getAttribute('data-tab') === 'system' : x.getAttribute('data-tab') === tab;
+      var on = sys ? x.getAttribute('data-tab') === 'system' : x.getAttribute('data-tab') === canonical;
       x.classList.toggle('on', on);
       if (on) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current');
+    });
+    // 子页导航只在对应顶层页出现，避免源池里又看到「影视/直播」这种跨板块入口。
+    var sourceHub = $('#sourceHub');
+    if (sourceHub) sourceHub.classList.toggle('hidden', !SOURCE_HUBS[tab]);
+    var detailBack = $('#detailBack');
+    if (detailBack) detailBack.classList.toggle('hidden', !(tab === 'sources' || tab === 'tvbox' || tab === 'tv'));
+    document.querySelectorAll('.hubbar button[data-hub]').forEach(function(b){
+      var on = b.getAttribute('data-hub') === tab;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
     document.querySelectorAll('.view').forEach(function(v){ v.classList.remove('on'); });
     var view = $('#view-' + tab);
@@ -331,7 +358,7 @@
     // 切页签回到顶部：源池里点「管理」会滚到表格，再切影视/智能时不该停在半截。
     // 这里同步滚，goPool 之后再用 rAF 滚到目标表头，不会被覆盖。
     if (!opts.keepScroll && window.scrollY) window.scrollTo(0, 0);
-    if (tab === 'sources') showLegadoPane(state.sub);
+    if (tab === 'sources') { state.sub = 'repo'; showLegadoPane('repo'); }
     if (tab === 'pool' && typeof loadPool === 'function') loadPool();
     if (tab === 'repo') loadRepo();
     if (tab === 'ai') loadAi();
@@ -340,13 +367,23 @@
     if (tab === 'modules') loadModules();
     if (tab === 'auto') loadAuto();
     // 源池有自己的 KPI，顶部那排通用指标收起来；系统页也不看源指标
-    var boardMap = { sources: 'legado', tvbox: 'tvbox', tv: 'iptv', ai: 'tools', pool: '__none__' };
+    var boardMap = { sources: '__none__', tvbox: '__none__', tv: '__none__', ai: 'tools', api: '__none__', pool: '__none__' };
     showBoardCards(boardMap[tab] || (sys ? '__none__' : 'tools'));
   }
   window.__wyShowTab = showTab;
 
   document.querySelectorAll('nav button').forEach(function(b){
     b.addEventListener('click', function(){ showTab(b.getAttribute('data-tab')); });
+  });
+  document.querySelectorAll('.hubbar button[data-hub]').forEach(function(b){
+    b.addEventListener('click', function(){ showTab(b.getAttribute('data-hub')); });
+  });
+  var detailBackBtn = $('#detailBack');
+  if (detailBackBtn) detailBackBtn.addEventListener('click', function(){ showTab('pool'); });
+  // 阅读 / 音乐前端入口：服务端配了 token 时，静态 href 也要带上，否则前端 API 会 401。
+  [['#frontRead', '/app/'], ['#frontMusic', '/app/#music']].forEach(function(pair){
+    var a = $(pair[0]);
+    if (a) a.href = withToken(pair[1]);
   });
   var sysSub = $('#sysSub');
   if (sysSub) sysSub.addEventListener('click', function(ev){

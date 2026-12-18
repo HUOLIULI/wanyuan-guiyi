@@ -226,10 +226,85 @@
     bindTbImport();
   }
 
+  /**
+   * 单条影视源详情：从源池「管理」进来时不再让用户在整张表里找自己点的那一行。
+   * 列表仍保留在「返回影视源列表」后面，批量复检/导入等能力不丢。
+   */
+  function renderTbSourceDetail(body, e){
+    var back = el('button', { class: 'btn mini ghost', type: 'button', text: '← 返回影视源列表' });
+    back.addEventListener('click', function(){
+      state.tbDetail = '';
+      state.tbFilter = '';
+      var q = $('#tbQ'); if (q) q.value = '';
+      renderTvboxSources();
+    });
+    var test = el('button', { class: 'btn mini', type: 'button', text: '测一下' });
+    test.addEventListener('click', function(){
+      busy(test, true);
+      api('/api/v1/sources/' + encodeURIComponent(e.id) + '/test', { method: 'POST', body: { keyword: '测试' } })
+        .then(function(r){
+          var ok = r.status === 'alive' || r.status === 'ok';
+          toast((ok ? '可用' : '有问题') + '：' + e.name, !ok);
+        }).catch(fail).finally(function(){ busy(test, false); });
+    });
+    var toggle = el('button', { class: 'btn mini' + (e.enabled === false ? '' : ' ghost'), type: 'button', text: e.enabled === false ? '启用' : '停用' });
+    toggle.addEventListener('click', function(){
+      busy(toggle, true);
+      api('/api/v1/sources/' + encodeURIComponent(e.id), { method: 'PATCH', body: { enabled: e.enabled === false } })
+        .then(function(){ e.enabled = e.enabled === false; renderTvboxSources(); toast(e.enabled ? '已启用' : '已停用'); })
+        .catch(fail).finally(function(){ busy(toggle, false); });
+    });
+    var del = el('button', { class: 'btn mini icon danger', type: 'button', text: '×', title: '删除这个源' });
+    del.addEventListener('click', function(){
+      if (!confirm('删除源「' + e.name + '」？')) return;
+      api('/api/v1/sources/' + encodeURIComponent(e.id), { method: 'DELETE' })
+        .then(function(){
+          state.sources = state.sources.filter(function(x){ return x.id !== e.id; });
+          state.tbDetail = '';
+          renderTvboxSources();
+          toast('已删除');
+        }).catch(fail);
+    });
+    var t4 = el('a', { class: 'btn mini ghost', href: withToken('/t4/' + (e.t4Key || '') + '?filter=1'), target: '_blank', text: '打开 T4' });
+    var meta = el('div', { class: 'source-detail-meta' }, [
+      el('span', { class: 'tag src-engine', text: e.engine }),
+      el('span', { class: 'tag', text: e.groupShort || '未分类' }),
+      e.mediaType ? el('span', { class: 'tag', text: e.mediaType }) : null,
+      statusCell(e),
+      qualityCell(e)
+    ]);
+    var health = state.health[e.id] || {};
+    var healthLine = health.ok
+      ? ('通过' + (health.ms != null ? ' · ' + health.ms + 'ms' : '') + (health.items ? ' · 首屏 ' + health.items : ''))
+      : (health.error ? String(health.error).slice(0, 160) : '还没体检');
+    var card = el('div', { class: 'panel source-detail' }, [
+      el('div', { class: 'source-detail-top' }, [
+        el('div', {}, [
+          el('div', { class: 'source-detail-kicker', text: 'SOURCE / CINEMA' }),
+          el('h2', { text: e.name }),
+          el('code', { class: 'muted', text: e.id })
+        ]),
+        el('div', { class: 'row' }, [back, t4, test, toggle, del])
+      ]),
+      meta,
+      el('p', { class: 'source-detail-health', text: '最近体检：' + healthLine }),
+      el('p', { class: 'hint', text: '这里是单条源的详情；返回列表后仍可做导入、批量复检和筛选。' })
+    ]);
+    body.append(el('tr', {}, [el('td', { colspan: '6' }, [card])]));
+  }
+
   function renderTvboxSources(){
     var body = $('#tbBody');
     if (!body) return;
     paintTbEngTabs();
+    var detail = state.tbDetail && state.sources.find(function(e){
+      return e.id === state.tbDetail && boardOf(e) === 'tvbox' && e.engine !== 'catvod';
+    });
+    if (detail) {
+      body.replaceChildren();
+      renderTbSourceDetail(body, detail);
+      return;
+    }
     var list = tvboxCmsList();
     var cnt = $('#tbCount');
     if (cnt) {

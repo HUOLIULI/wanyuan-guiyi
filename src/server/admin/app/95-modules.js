@@ -127,16 +127,28 @@
     var host = $('#modLaunch');
     var d = modState.data;
     if (!host || !d) return;
-    var shortNames = { jdd: '聚多多', hghubx: '影视源', music: 'LX 音乐', danmu: '弹幕' };
-    var items = [{ name: '统一网页前端', short: '统一前端', path: '/app/', desc: '阅读 / 音乐', icon: 'book' }];
+    var shortNames = {
+      jdd: '聚多多', hghubx: '影视源', music: 'LX 原版',
+      musicbox: '多平台音乐', hongguo: '短剧网关', danmu: '弹幕接口'
+    };
+    // 前端入口固定放最前：阅读和音乐是成品页面，不该只在模块树里翻。
+    // 后面再把所有已就绪的子服务列出来；没有 webEntry 的（短剧网关/弹幕）落到接口根。
+    var items = [
+      { name: '万源前端 · 阅读', short: '阅读', path: '/app/', desc: 'Legado 书源', icon: 'book' },
+      { name: '万源前端 · 音乐', short: '音乐', path: '/app/#music', desc: 'LX 榜单 / 播放', icon: 'music' }
+    ];
     (d.modules || []).forEach(function(root){
       (root.children || []).forEach(function(m){
-        if (m.installed && isLive(m) && m.webEntry) items.push({
+        if (!m.installed || !isLive(m) || m.kind === 'native') return;
+        var entry = m.webEntry || ('/m/' + m.id + '/');
+        items.push({
           name: m.name,
           short: shortNames[m.id] || m.name,
-          path: m.webEntry,
-          desc: m.id,
-          icon: m.id === 'music' ? 'music' : (m.id === 'jdd' ? 'play' : (m.id === 'hghubx' ? 'film' : 'book'))
+          path: entry,
+          desc: m.webEntry ? m.id : '接口',
+          icon: m.id === 'music' || m.id === 'musicbox' ? 'music'
+            : (m.id === 'hongguo' || m.id === 'hghubx' || m.id === 'danmu' ? 'film'
+              : (m.id === 'jdd' ? 'play' : 'book'))
         });
       });
     });

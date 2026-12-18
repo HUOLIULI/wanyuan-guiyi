@@ -11,10 +11,16 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { JxRuntime } from './runtime.js';
+import { pickMediaUrl, pickIframe, isMediaUrl } from './auto.js';
 import { AppError, ErrorCode } from '../core/errors.js';
 
 const RULE_NAME = /^[A-Za-z0-9_\-\u3400-\u9fff]{1,80}$/;
 const RULE_EXT = new Set(['.js', '.cjs', '.json']);
+export const AUTO_RULE_NAME = '自动嗅探';
+export const AUTO_RULE_ALIAS = 'auto';
+export function isAutoName(name) {
+  return name === AUTO_RULE_NAME || name === AUTO_RULE_ALIAS;
+}
 
 export class JxStore {
   constructor({ configDir, rootDir = path.resolve('.'), logger = null, config = {} } = {}) {
@@ -183,6 +189,14 @@ export class JxStore {
   }
 
   async parse(name, target, params = {}) {
+    if (isAutoName(name)) {
+      if (!this.config.autoParse) {
+        throw new AppError(ErrorCode.SOURCE_DISABLED, '自动嗅探已关闭', 403);
+      }
+      const started = Date.now();
+      const result = await this.sniff(target, params);
+      return { name: AUTO_RULE_NAME, ...result, cost: Date.now() - started };
+    }
     const rule = this.get(name);
     if (!rule) throw new AppError(ErrorCode.NOT_FOUND, `解析 ${name} not found`, 404);
     if (!rule.enabled) throw new AppError(ErrorCode.SOURCE_DISABLED, `解析 ${name} 已停用`, 403);
@@ -192,12 +206,47 @@ export class JxStore {
   }
 
   /**
+   * 内置自动嗅探：只做“页面里已经写明地址”的场景，失败返回空串。
+   * 单独暴露出来，播放兜底和 /parse/auto 共用同一条路径。
+   */
+  async sniff(target, { headers = {}, maxHops = 1 } = {}) {
+    const input = String(target || '').trim();
+    if (!/^https?:\/\//i.test(input)) throw new Error('url 只支持 http/https');
+    if (isMediaUrl(input)) return { code: 200, url: input };
+    let current = input;
+    const seen = new Set();
+    for (let hop = 0; hop <= Math.max(0, Number(maxHops) || 0); hop += 1) {
+      if (seen.has(current)) break;
+      seen.add(current);
+      let res;
+      try {
+        res = await this.runtime.client.get(current, {
+          headers: { ...(headers || {}) },
+          timeout: this.config.timeout,
+          allowPrivate: this.config.allowPrivate
+        });
+      } catch (err) {
+        this.logger?.debug?.('JX 自动嗅探请求失败', { url: current, err: err.message });
+        return { code: 404, url: '', msg: err.message };
+      }
+      const media = pickMediaUrl(res.text, current);
+      if (media) {
+        return { code: 200, url: media, header: { Referer: current } };
+      }
+      const iframe = pickIframe(res.text, current);
+      if (!iframe || iframe === current || seen.has(iframe)) break;
+      current = iframe;
+    }
+    return { code: 404, url: '', msg: '页面里没有找到可直接播放的媒体地址' };
+  }
+
+  /**
    * T4 / DSPlayer 的 parses 列表。URL 指向本服务的 /parse/<name>，token 走路径，
    * 避免壳子在 url 后面拼目标地址时把 query 里的 token 挤坏。
    */
   t4Parses({ baseUrl = '', token = '' } = {}) {
     const base = String(baseUrl || '').replace(/\/+$/, '');
-    return this.list({ enabledOnly: true }).map((rule) => {
+    const rows = this.list({ enabledOnly: true }).map((rule) => {
       const pathName = encodeURIComponent(rule.name);
       const url = token
         ? `${base}/parse/${encodeURIComponent(token)}/${pathName}?url=`
@@ -210,6 +259,17 @@ export class JxStore {
         header: rule.header
       };
     });
+    if (this.config.autoParse) {
+      const pathName = encodeURIComponent(AUTO_RULE_NAME);
+      rows.push({
+        name: AUTO_RULE_NAME,
+        type: 1,
+        url: token
+          ? `${base}/parse/${encodeURIComponent(token)}/${pathName}?url=`
+          : `${base}/parse/${pathName}?url=`
+      });
+    }
+    return rows;
   }
 
   /**
@@ -219,7 +279,6 @@ export class JxStore {
   async parseFor(target, { flag = '', timeout = 0 } = {}) {
     if (!this.config.autoParse || !/^https?:\/\//i.test(String(target || ''))) return null;
     const all = [...this.rules.values()].filter((r) => r.enabled);
-    if (!all.length) return null;
     const ranked = rankRules(all, target, flag);
     for (const rule of ranked) {
       try {
@@ -231,6 +290,12 @@ export class JxStore {
       } catch (err) {
         this.logger?.debug?.('JX 兜底解析失败', { rule: rule.name, url: String(target).slice(0, 160), err: err.message });
       }
+    }
+    // 用户规则都没出直链时，再试内置嗅探：页面里直接写了 m3u8 的占大多数，
+    // 这一步不依赖任何配置，所以放在最后当兜底，不抢用户规则的优先级。
+    const sniffed = await this.sniff(target).catch(() => null);
+    if (sniffed?.url && isDirectMedia(sniffed.url)) {
+      return { name: AUTO_RULE_NAME, url: sniffed.url, headers: sniffed.header || {}, cost: 0 };
     }
     return null;
   }

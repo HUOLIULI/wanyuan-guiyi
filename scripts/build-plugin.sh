@@ -37,10 +37,9 @@ mkdir -p "$APP" "$OUT"
 cp -r src "$APP/"
 # 通用应用：apps/builtin 声明 + apps/local 用户项目入口
 [ -d apps ] && cp -r apps "$APP/" || true
-if [ "$MOBILE" = "1" ]; then
-  # 这三个模块带 x64 专用二进制，DSPlayer 的 node24-arm64 启动不了
-  for m in jdd hongguo musicbox; do rm -rf "$APP/apps/builtin/$m"; done
-fi
+# --arm64 不再剔除 jdd / hongguo / musicbox：三者在 vendor/projects 里都带 arm64 产物，
+# 打包时把 Go 二进制换成 *-arm64，并清掉聚多多的 x64/win 原生依赖。缺 arm64 产物会在下面直接报错，
+# 避免再打出一个“模块凭空消失”的包。
 # 示例源随包走：Python / drpy 源是文件形态，不带着就只剩配置里一条空壳
 [ -d examples ] && cp -r examples "$APP/" || true
 [ -d scripts ] && cp -r scripts "$APP/" || true
@@ -69,9 +68,6 @@ if [ -d vendor/projects ]; then
   for d in vendor/projects/*/; do
     [ -d "$d" ] || continue
     name="$(basename "$d")"
-    if [ "$MOBILE" = "1" ]; then
-      case "$name" in djnode|hongguo-multi-tv-openapi|go-music-dl) continue ;; esac
-    fi
     cp -r "$d" "$APP/vendor/projects/$name"
     rm -rf "$APP/vendor/projects/$name/data" \
            "$APP/vendor/projects/$name/logs" \
@@ -82,6 +78,26 @@ if [ -d vendor/projects ]; then
            "$APP/vendor/projects/$name/node_modules/.vitest-cache"
     # 子项目可能自带 .env / 凭证 / 私钥；安装包只允许带 .env.example，绝不能再把开发机密钥发出去。
     find "$APP/vendor/projects/$name" -type f \( -name '.env' -o -name '.env.*' -o -name 'credentials.json' -o -name '*.pem' -o -name '*.key' \) ! -name '*.example' -delete 2>/dev/null || true
+    if [ "$MOBILE" = "1" ]; then
+      P="$APP/vendor/projects/$name"
+      case "$name" in
+        hongguo-multi-tv-openapi)
+          [ -f "$d/hongguo-multi-tv-openapi-arm64" ] || { echo "! 缺少 $name 的 arm64 二进制，先跑 scripts/build-hongguo.sh --arm64" >&2; exit 1; }
+          install -m 0755 "$d/hongguo-multi-tv-openapi-arm64" "$P/hongguo-multi-tv-openapi"
+          rm -f "$P/hongguo-multi-tv-openapi-arm64"
+          ;;
+        go-music-dl)
+          [ -f "$d/music-dl-arm64" ] || { echo "! 缺少 $name 的 arm64 二进制，先跑 scripts/build-music-dl.sh --arm64" >&2; exit 1; }
+          install -m 0755 "$d/music-dl-arm64" "$P/music-dl"
+          rm -f "$P/music-dl-arm64"
+          ;;
+        djnode)
+          # 聚多多是纯 Node，但依赖里带了 koffi/nice 的多平台原生包：只留 arm64，别把 x64/win 塞进手机包
+          find "$P/node_modules" -type d \( -name '*linux-x64*' -o -name '*win32*' -o -name '*darwin*' \) -prune -exec rm -rf {} + 2>/dev/null || true
+          find "$P/node_modules" -type f -name '*.node' \( -path '*x64*' -o -path '*win32*' -o -path '*darwin*' \) -delete 2>/dev/null || true
+          ;;
+      esac
+    fi
     echo "   子项目 $name $(du -sh "$APP/vendor/projects/$name" | cut -f1)"
   done
 fi

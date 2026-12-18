@@ -305,10 +305,11 @@
       var badPct = total ? Math.round(((s.bad || 0) / total) * 100) : 0;
       var badEnd = Math.min(100, pct + badPct);
       ring.style.background = 'conic-gradient(var(--ok-ink) 0 ' + pct + '%, var(--bad-ink) ' + pct + '% ' + badEnd + '%, rgba(255,255,255,.08) ' + badEnd + '% 100%)';
-      ring.setAttribute('aria-label', '可信出源 ' + trusted + ' 条，占 ' + pct + '%；异常 ' + (s.bad || 0) + ' 条；未测 ' + (s.untested || 0) + ' 条');
+      ring.setAttribute('aria-label', 'T4 可信出源 ' + trusted + ' 条，占 ' + pct + '%；异常 ' + (s.bad || 0) + ' 条；未测 ' + (s.untested || 0) + ' 条');
     }
     var ringPct = $('#poolRingPct'); if (ringPct) ringPct.textContent = pct + '%';
-    var sub = $('#poolEnableSub'); if (sub) sub.textContent = '默认出源 · 拦截 ' + (s.bad || 0) + ' · 未测 ' + (s.untested || 0);
+    var regUntested = (s.registryUntested != null ? s.registryUntested : s.untested) || 0;
+    var sub = $('#poolEnableSub'); if (sub) sub.textContent = 'T4 默认出源 · 拦截 ' + (s.bad || 0) + ' · 未测 ' + regUntested;
     var ai = s.ai || {};
     var live = s.live || 0;
     var registry = s.registry || 0;
@@ -387,10 +388,10 @@
       var gateTest = $('#poolGateTest');
       if (gateTitle) {
         gateTitle.textContent = bad
-          ? ('可信出源 · 已拦截 ' + bad + ' 条异常')
+          ? ('T4 可信出源 · 已拦截 ' + bad + ' 条异常')
           : untested
-            ? ('可信出源 · 还有 ' + untested + ' 条未测')
-            : '可信出源已开启';
+            ? ('T4 可信出源 · 还有 ' + untested + ' 条未测')
+            : 'T4 可信出源已开启';
       }
       if (gateText) {
         var bits = [];
@@ -490,7 +491,7 @@
     }
 
     var cells = [
-      ['可用', s.ok || 0, 'ok'],
+      ['可用(全)', s.ok || 0, 'ok'],
       ['异常', s.bad || 0, 'bad'],
       ['未测', s.untested || 0, 'untested'],
       ['停用', s.off || 0, 'off'],
@@ -507,7 +508,7 @@
         class: 'pk' + (on ? ' on' : ''),
         type: 'button',
         'data-k': c[2],
-        title: c[2] === 'cat' ? '在影视里只看猫源包' : '只看' + c[0] + '的源'
+        title: c[2] === 'cat' ? '在影视里只看猫源包' : (c[2] === 'ok' ? '全渠道可用 ' + (s.ok || 0) + ' 条（含圣人）；T4 默认只发纯净可信 ' + trusted + ' 条' : (c[2] === 'untested' ? '全部未测 ' + (s.untested || 0) + ' 条；其中注册源 ' + regUntested + ' 条，其余是直播/猫源' : '只看' + c[0] + '的源'))
       }, [b, label]);
       btn.addEventListener('click', function(){ poolApplyKpi(c[2]); });
       host.append(btn);
@@ -886,9 +887,118 @@
     }).finally(function(){ poolState.loading = false; });
   }
 
-  function goPool(x){
+
+  // 源池「管理」先给一张单条详情卡：状态、问题、动作都在这里完成。
+  // 原来的跨页跳转仍保留为「打开原页面」，避免深链和高级操作丢失。
+  function poolDetailClose(){
+    var mask = $('#poolDetailMask');
+    if (mask) mask.hidden = true;
+    document.body.style.overflow = '';
+  }
+
+  function poolDetailRow(label, value, cls){
+    if (!value) return null;
+    return el('div', { class: 'pd-row' + (cls ? ' ' + cls : '') }, [
+      el('span', { class: 'pd-k', text: label }),
+      el('span', { class: 'pd-v', text: value })
+    ]);
+  }
+
+  function showPoolDetail(x){
+    var mask = $('#poolDetailMask');
+    if (!mask) return openPoolTarget(x);
+    var title = $('#poolDetailTitle');
+    var sub = $('#poolDetailSub');
+    var dot = $('#poolDetailDot');
+    var body = $('#poolDetailBody');
+    var acts = $('#poolDetailActs');
+    if (!title || !body || !acts) return openPoolTarget(x);
+    title.textContent = x.name || x.id || '源详情';
+    sub.textContent = x.subtitle || x.id || '';
+    dot.textContent = x.scope === 'live' ? '播' : x.scope === 'cat' ? '猫' : x.channel === 'adult' ? '圣' : '源';
+    body.replaceChildren();
+    acts.replaceChildren();
+
+    var tags = el('div', { class: 'pd-tags' });
+    tags.append(el('span', { class: 'tag src-engine', text: x.engineLabel || x.engine || '源' }));
+    tags.append(el('span', { class: 'tag src-board', text: x.board === 'read' ? '阅读' : x.board === 'live' ? '直播' : '影视' }));
+    if (x.kindLabel) tags.append(el('span', { class: 'tag', text: x.kindLabel }));
+    if (x.channel === 'adult') tags.append(el('span', { class: 'tag src-channel', text: '圣人' }));
+    body.append(tags);
+
+    var status = el('div', { class: 'pd-status' }, [
+      el('span', { class: 'badge ' + (x.status === 'ok' ? 'ok' : x.status === 'bad' ? 'bad' : x.status === 'off' ? 'off' : 'warn'), text: x.statusText || x.status || '未测' }),
+      el('span', { class: 'pd-detail', text: x.detail || '还没有体检记录' })
+    ]);
+    body.append(status);
+
+    var rows = el('div', { class: 'pd-rows' });
+    [
+      ['分类', [x.groupLabel, x.sourceGroup].filter(Boolean).join(' · ')],
+      ['问题', x.failureLabel || ''],
+      ['处理', x.remedyLabel || ''],
+      ['体检', x.healthAt ? window.__wyFmtShortTime(x.healthAt) : '还没有跑过'],
+      ['凭证', (x.loginReady || x.headerCredential) ? (x.credential && (x.credential.hasToken || x.credential.hasHeaders) ? '已保存' : '未保存') : '']
+    ].forEach(function(pair){
+      var row = poolDetailRow(pair[0], pair[1]);
+      if (row) rows.append(row);
+    });
+    if (rows.childNodes.length) body.append(rows);
+
+    var close = el('button', { class: 'btn', type: 'button', text: '关闭' });
+    close.addEventListener('click', poolDetailClose);
+    acts.append(close);
+
+    if (x.scope === 'reg') {
+      var testBtn = el('button', { class: 'btn', type: 'button', text: '测一下' });
+      testBtn.addEventListener('click', function(){ testPoolItem(x, testBtn); });
+      acts.append(testBtn);
+    }
+
+    var credReady = x.loginReady || x.headerCredential;
+    if (credReady) {
+      var signed = !!(x.credential && (x.credential.hasToken || x.credential.hasHeaders));
+      var credBtn = el('button', { class: 'btn ' + (signed ? 'ghost' : ''), type: 'button', text: signed ? (x.loginReady ? '已登录' : '已注入') : (x.loginReady ? '登录' : '凭证') });
+      credBtn.addEventListener('click', function(){ openCredDialog(x); });
+      acts.append(credBtn);
+    }
+
+    var toggle = el('button', { class: 'btn ' + (x.enabled ? 'ghost' : ''), type: 'button', text: x.enabled ? '停用' : '启用' });
+    toggle.addEventListener('click', function(){
+      poolToggle(x, toggle);
+      poolDetailClose();
+    });
+    acts.append(toggle);
+
+    var original = el('button', { class: 'btn ghost', type: 'button', text: '打开原页面' });
+    original.addEventListener('click', function(){ poolDetailClose(); openPoolTarget(x); });
+    acts.append(original);
+
+    mask.hidden = false;
+    document.body.style.overflow = 'hidden';
+  }
+
+  function goPool(x){ showPoolDetail(x); }
+
+  function bindPoolDetail(){
+    var mask = $('#poolDetailMask');
+    if (mask) mask.addEventListener('click', function(ev){ if (ev.target === mask) poolDetailClose(); });
+    document.addEventListener('keydown', function(ev){ if (ev.key === 'Escape') poolDetailClose(); });
+  }
+
+  function openPoolTarget(x){
     var tab = x.tab || 'sources';
     showTab(tab);
+    // #sources 默认是「源仓库」；从源池点「管理」时要临时回到阅读源表，
+    // 用 id 过滤到这一条，不能把人带到仓库页去。
+    if (tab === 'sources') {
+      state.sub = x.sub || 'novel';
+      showLegadoPane(state.sub);
+      var pt = $('#pageTitle'); if (pt) pt.textContent = '源详情 / 阅读源';
+      var pk = $('#pageKicker'); if (pk) pk.textContent = '01 / SOURCE · READ';
+      var pd = $('#pageDesc'); if (pd) pd.textContent = '从源池点「管理」进来的单条源；返回全部源可回源池。';
+      var mt = $('#mobileTitle'); if (mt) mt.textContent = '源详情';
+    }
     if (tab === 'sources' && x.channel === 'adult') {
       var ch = document.querySelector('#chSwitch button[data-ch="adult"]');
       if (ch) ch.click();
@@ -1015,6 +1125,19 @@
       if (!ids.length) return toast(picked.length ? '选中的条目里没有普通源' : '当前筛选没有普通源', true);
       deepCheckAll(ids);
     });
+    var imp = $('#poolImport');
+    if (imp) imp.addEventListener('click', function(){
+      // 导入面板本来就在页面底部，源池只做入口，不再复制一份导入逻辑。
+      var toggle = $('#btnImportToggle');
+      if (toggle) toggle.click();
+      else toast('导入面板未加载，请刷新页面', true);
+    });
+    var repoBtn = $('#poolRepo');
+    if (repoBtn) repoBtn.addEventListener('click', function(){
+      showTab('sources');
+      var tab = document.querySelector('#legadoSub button[data-sub="repo"]');
+      if (tab) tab.click();
+    });
     var ai = $('#poolAi');
     if (ai) ai.addEventListener('click', function(){
       var picked = poolSelectedItems();
@@ -1054,6 +1177,7 @@
     }
   }
 
+  bindPoolDetail();
   bindPool();
   if ($('#view-pool') && $('#view-pool').classList.contains('on')) {
     showBoardCards('__none__');

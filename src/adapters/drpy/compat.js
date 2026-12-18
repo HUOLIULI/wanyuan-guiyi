@@ -37,7 +37,10 @@ export function pdfa(html, rule = '') {
   } catch {
     nodes = [];
   }
-  return nodes.map((n) => nodeValue($, n, attr));
+  // drpy 的 pdfa 在不写 && 属性时返回“节点本身”的 HTML，脚本才能继续
+  // 用正则抠 href/title（夸克影院、大量老 drpy 源都这么写）。只回文本会让
+  // 这些源明明抓到 20 个 li，却解析出 0 条。
+  return nodes.map((n) => (attr ? nodeValue($, n, attr) : $.html(n) || ''));
 }
 
 export function nodeValue($, node, attr = '') {

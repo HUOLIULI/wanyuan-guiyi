@@ -1,3 +1,117 @@
+## v3.6.7
+
+源兼容、T4 出口与阅读书架收口，不新增顶部入口。
+
+- 修掉猫源“全部进程退出 code 3”的根因：`bundle.path` 是相对路径，子进程又把 cwd 切到 bundle 目录，`require` 被当成包名解析。启动前统一转绝对路径，`runner` 也做同样保护；牛二猫源已能启动并吐出 95 个站点。
+- 猫源接入 T4：`日期:20261217` 首页 7 个分类、20 条内容，已进入 `/t4.json`；玩偶 4K、豆儿豆瓣仍是上游 DNS / 站点自身错误，不做假绿。
+- 自动 JX 落地：新增 `src/jx/auto.js`，详情或播放页没有用户规则时，自动识别 m3u8/mp4、JSON `url`、`?url=`、iframe 一跳；T4 的 `parses` 常驻“自动嗅探”，用户规则优先、自动嗅探兜底。实测《斗罗大陆 II》第 01 集由播放页解析为 `index.m3u8`。
+- 阅读书架同步：新增 `GET/POST /api/v1/shelf`，阅读前端的最近阅读、进度、清空会同步到服务端 `config/shelf.json`；T4 书源继续带 `[书]` / `书架` 标识，DSPlayer 书架按 T4 key 归类。
+- TVBox 与 T4 不再各建一套站点：TVBox 配置改为复用 `buildT4Config()`，只把 `api` 路径从 `/t4/` 映射成 `/api/`；两边源清单、key、分类、过滤条件保持一致。
+- 核验：`npm test` 202/202；`npm run lint` 199 文件；`npm run arch` 298 条 import；`npm run ui` 284 个 id / 82 条接口调用；发布闸门 11 项通过。
+- 源池实测：449 条条目中 ok 200（Legado 140/173，81%；tvbox-json 31/187；drpy2 12/34；猫源修复后 1/3）；`/t4.json` 出 190 个站点。剩余失败主要是缺 token（118）、站点/网络异常（72）、首屏为空（42）。
+
+## v3.6.6
+
+源兼容性回归修复，不新增入口。
+
+- 修复同步请求的根因 bug：`curlSync()` 组装参数时漏传 URL，所有走 `fetch()` / `request()` 的 drpy2 源都会报 `curl: no URL specified`。这是本轮 `电影港` 等分类页一直为 0 的真正原因。
+- `fetch()` 改回 drpy2 的同步语义：脚本里 `let html = fetch(input)` 现在直接拿到文本，不再拿到 Promise；同时保留相对地址按源 `HOST` 补全，`fetch('/dy/xxx.html')` 不再报 bad URL。
+- `一级` / `搜索` / `二级` 的脚本入参改成 drpy 约定：列表脚本拿请求 URL，详情脚本拿列表里的 `id@名称@图片@备注`，不再误传已经抓到的 HTML。
+- `filter_url` 支持不带引号的默认值（`{{fl.sort or 75}}`），页码算术结果去掉多余括号（`offset=((fypage-1)*21)` → `offset=0`）。
+- 新增 `curlSync` / 相对地址 `fetch` 的回归测试；测试总数 199/199。
+- 复检结果：drpy2 从 8/34 提升到 12/34，T4 出源从 146 提升到 150；`电影港` 分类 30 条、详情 6 线路正常。剩余失败仍以站点 503、加密包、缺少 `ext.host` 为主。
+
+## v3.6.5
+
+源兼容修复与手机包模块恢复，不新增入口。
+
+- drpy 适配器修掉 6 类真实解析缺口：钩子返回 JSON 字符串被当空结果、只看 `home` 不看 `homeVod`、脚本内 `host` 推断、TVBox `__jsEvalReturn` 从未执行、源 `init(cfg)` 从未执行、`pdfa` 无属性时只回文本。
+- 沙箱补齐 `muban` / `local` / `Crypto` / `lodash` 全局；夸克影院、灯泡网盘、爱看机器人、去看吧等不再在初始化阶段直接报 `ReferenceError`。
+- 源池统计新增 `byEngine`：每个引擎的 total/ok/bad/纯出口成功率，区分“解析器退化”和“站点 503 / 缺 token”。
+- 前端顶栏显示当前版本，管理台与 `/app/` 都可直接确认装的是哪一版。
+- `hongguo`、`musicbox` 的 `requireArch` 补齐 `arm64`，手机包不会再因为架构声明把已经打进去的 arm64 二进制判成“本机不支持”。
+
+验证：`npm test` 196/196；drpy2 复检 8/34，drpy3 1/2；具体剩余失败以源池体检原因为准（站点 503、缺 ext.host、加密包不计入解析器问题）。
+
+## v3.6.4
+
+- 修复手机 arm64 包“开源模块变少”：打包不再删除 `jdd`（聚多多）、`hongguo`（短剧网关）、`musicbox`（多平台音乐）。
+- 新增 `hongguo-multi-tv-openapi-arm64` 与 `music-dl-arm64` 两个 Linux arm64 二进制；`pack:plugin:arm64` 会用它们替换 x64 版本。
+- 聚多多补齐 `koffi-linux-arm64` / `nice-linux-arm64` 原生依赖，手机打包只保留 arm64，不再夹带 x64 / Windows / macOS 包。
+- 打包脚本缺少 arm64 产物时直接失败，避免再产出“模块静默消失”的残包。
+- 手机模块页保持紧凑行布局，阅读 / 音乐入口保留在源池第一屏。
+- `/app/` 支持 `hashchange`：已打开阅读页时再跳 `#music` 会立即切到音乐，不用整页重载。
+
+## v3.6.3
+
+- `/t4.json` 与 `/export/t4.json` 共用 `buildT4ForRequest()`：只保留一套参数映射（`cat`、`quality`、`only_working`、出口频道），底层仍由 `buildExportPayload()` 和 `buildT4Config()` 出配置。
+- 分类归一收进 `core/taxonomy.js` 的 `categoryIdOf()`，写错分类仍当没写，不会返回空配置。
+- 新增 T4 请求适配层测试，锁住 `cat → group` 映射与书架标签。
+
+- 源池第一屏恢复**阅读 / 音乐**成品前端入口；系统页快捷入口列全所有已就绪子服务（含 LX 原版、多平台音乐、短剧网关、弹幕接口），不再只在模块树里可见。
+- 手机端模块行收成「标题 + 状态」一行、动作一行；移除会压住卡片的悬浮指令键。
+- `withToken()` 支持 `#hash`，`/app/#music` 的令牌会拼在 hash 前。
+
+验证：`npm test` 193/193、`lint` 196 文件、`arch` 295 条跨层 import、`ui` 284 个 id / 251 处引用 / 137 条路由。
+
+## v3.6.2
+
+- `/api/v1/export` 恢复为兼容别名：旧外部脚本仍能取到地址与条数，但数据直接复用 `buildShells()`，不再单独算一套。
+- 兼容接口标记 `deprecated: true`，新代码与页面统一走 `/api/v1/shells`。
+
+## v3.6.1
+
+主线再收口：源池统计只算一次，接入页只认一份地址与条数。
+
+- 源池快照抽成 `buildPool()`：`/api/v1/pool` 和 `/api/v1/shells` 共用同一份 total / registry / trusted / failed / untested 统计。
+- 接入页计数改成「纯净出口口径」：`trusted + untrusted = pure`，圣人源不再混进纯净未可信数；成人出口单独用 `adult / adultT4` 表示。
+- 修正源池快照函数缩进，保持可读性。
+
+验证：`npm test` 191/191、`lint` 195 文件、`arch` 294 条跨层 import、`ui` 137 条路由；主服务 `/api/v1/pool` 与 `/api/v1/shells` 实测 total=445、registry=434、trusted=144、pure=341、untrusted=197 完全对齐（条数随源池体检/启停变化，以接口实时值为准）。
+
+## v3.6.0
+
+主线收口：把「源」当成唯一入口，把「接入」和「系统」从源管理里彻底拆开。
+
+- 顶层从「源池 / 媒体 / 系统」再收为 **源 / 接入 / 系统**：
+  - 源：源池是唯一源清单，导入、仓库、体检、分类、凭证都在这一页；
+  - 接入：DSPlayer 只主推一条 T4 地址；TVBox / Legado 降为兼容导出；
+  - 系统：只保留模块生命周期与自动化。
+- 阅读源、影视源、直播不再作为并列入口，降为源池行「管理」打开的单条源详情；旧 `#sources`、`#tvbox`、`#tv` 深链继续可用。
+- 源池工具栏增加「导入源」「源仓库」，导入面板和仓库不再需要先切到另一张表。
+- 阅读源不再单独列第二张表：`#sources` 收成「源仓库」页，书源/漫画/听书/订阅的清单只在源池看；旧深链仍可回源池。
+- 纯净出口不再强制 token：`/t4.json`、`/json/all.json`、`/export/{t4,tvbox,legado}.json` 直接给壳子填；圣人出口仍需 token 且频道已开（403），不再出现“地址对了但返回空配置”。
+- LX 网页与根 API 直开：`/m/music/`、`/api/custom-source/*` 交给 LX 自身登录；桥接层重写 PWA manifest 的 `start_url/scope/icons`，修掉 `/assets/logo.svg` 401 和安装到桌面跳到根路径。
+- 接入页兜底只保留主 T4，删掉前端硬编码的 8 张壳子卡；T4 地址和条数仍由 `/api/v1/shells` 唯一计算。
+- 手机端指标卡改为两列并收起序号，详情页无指标时整块 `#cardHost` 隐藏，去掉顶部空洞。
+- LX 仍是主音乐入口；musicbox 保留在模块树作兜底，不再占用启动台。
+- `/app/` 合并前端保留为备用直链，不再占启动台，避免和 Legado + LX 抢入口。
+- LX 页面内写死的 `/api/custom-source/*` 不再被 drpy 的 `/api/<token>/<key>` 路由误判成 401：根 API 转给 music 子服务，模块 Cookie 的 Path 放到 `/`。
+- 本次不改导入、T4、导出的数据结构；只收口入口与鉴权边界。
+
+## v3.5.3
+
+- 导航聚合：底部/侧栏从 6 个顶层入口收为 3 个——**源池 / 媒体 / 系统**。
+- 源池：原「源库」「AI 工坊」收进源池子页，统一为「总览 / 阅读源 / AI 工具」；旧 `#sources`、`#ai` 深链继续可用。
+- 媒体：影视源与直播合并到「媒体」子页，统一为「影视源 / 直播」；旧 `#tvbox`、`#tv` 深链继续可用。
+- 系统：模块 / 接口 / 自动化仍共用「系统」入口，行为不变。
+- 只改信息架构，不改接口、数据与业务逻辑；源池、阅读源、AI 工具仍操作同一份源。
+- 验证：`npm test`、`lint`、`arch`、`ui` 与手机宽度 390px 导航实测通过。
+
+## v3.5.2
+
+- 导出：补齐 `/export/t4.json`、`/export/tvbox.json`、`/export/legado.json` 三条裸 JSON 路由；不再套 `{code,msg,data}`，管理台公告与实际下载一一对应。
+- 导出：T4 写 `/t4/<token>/<key>`，TVBox 写 `/api/<token>/<key>`，两种格式不再共用同一份内容；Legado 只导出有原始书源 JSON 的源。
+- 导出：默认纯净 + 可信；`?channel=adult|all` 与 `-adult.json` 走同一道闸门，圣人出口关闭时统一 403，纯净导出不含圣人源。
+- 统计：公告条数改用 `buildExportPayload()` 的真实输出；页面统一显示「已发 / 全池」，悬停拆出注册表、直播、猫源与未测/失败/停用明细。
+- 壳子：新增 `GET /api/v1/shells`，服务端计算 base、端口、自动带 token 的地址与真实条数；管理台不再自己拼地址。
+- 端口：管理台所有可见端口改为动态锚点，换端口后按当前地址回填，不再写死 7788。
+- 启动：服务启动前探测端口，第二个实例直接提示「端口已被占用」并 exit 1；`EADDRINUSE` 同样给两条出路。
+- 发布：新增 `scripts/check-release.mjs`，对暂存包跑 11 项发布断言；`build-portable.sh` 闸门失败即停止打包并清理工作目录。
+- LX：LX 数据目录迁到 `data/modules/music/lx`（可写目录），首次启动从包内旧数据迁移；手机包保留 `music-tag-native` Android 回退补丁。
+- LX：模块前端首次带 token 打开时种 `Path=/m/` 的 HttpOnly Cookie，解决页面 CSS/JS 绝对路径子请求 401 导致“裸 HTML”；补齐缺失图标字体；默认关闭 LX 遥测外联。
+- 验证：`npm test` 190/190、`lint` 194 文件、`arch` 295 条 import、`ui` 275 id / 245 处引用 / 137 路由、发布闸门全部通过。
+
 ## v3.5.1
 
 - DSPlayer 手机服务包（arm64）补齐 LX 兼容：`music-tag-native` 的 Linux arm64 绑定时回退到 Android arm64；原生绑定仍不可用时，LX 只停用标签写入，不再导致整个子服务退出。

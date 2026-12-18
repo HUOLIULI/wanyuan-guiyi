@@ -19,13 +19,16 @@
     "同步"
   ],
   "env": {
+    "DATA_PATH": "{dataDir}/lx",
     "BIND_IP": "127.0.0.1",
     "LX_USER_wanyuan": "wanyuan",
     "SUBSONIC_PUBLIC_LEADERBOARDS": "true",
-    "SUBSONIC_LEADERBOARD_SOURCE": "tx"
+    "SUBSONIC_LEADERBOARD_SOURCE": "tx",
+    "DISABLE_TELEMETRY": "true"
   },
   "infoRoot": false,
   "bridgeRewrite": true,
+  "rewriteManifest": true,
   "outlets": [
     {
       "label": "LX 网页版",

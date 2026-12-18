@@ -329,6 +329,28 @@ code{font:12px/1.5 var(--mono);color:var(--ink2);word-break:break-all}
 .confirm-box p{margin:8px 0 0 31px;color:var(--muted);font-size:12.5px;line-height:1.7;white-space:pre-line}
 .confirm-acts{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 
+
+/* 源池单条详情：不跳页，先把这条源的状态和动作讲清楚 */
+.pooldetail-box{width:min(560px,100%);max-height:calc(100dvh - 28px);overflow:auto;overscroll-behavior:contain}
+.pooldetail-head{display:flex;flex-direction:column;gap:3px;min-width:0}
+.pooldetail-head b{font-size:15px;line-height:1.4}
+.pooldetail-head span{font:11px/1.5 var(--mono);color:var(--muted);word-break:break-all}
+.pooldetail-body{display:grid;gap:11px;margin-top:14px}
+.pd-tags{display:flex;flex-wrap:wrap;gap:5px}
+.pd-status{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel2)}
+.pd-detail{flex:1 1 190px;font-size:12px;line-height:1.55;color:var(--ink2);word-break:break-word}
+.pd-rows{display:grid;gap:6px;padding:1px 0}
+.pd-row{display:grid;grid-template-columns:48px minmax(0,1fr);gap:10px;align-items:start;font-size:12px;line-height:1.55}
+.pd-k{color:var(--faint);font:10.5px/1.7 var(--mono);letter-spacing:.04em}
+.pd-v{color:var(--ink2);word-break:break-word}
+.pooldetail-acts{flex-wrap:wrap;justify-content:flex-start}
+.pooldetail-acts .btn{flex:0 1 auto}
+@media (max-width:600px){
+  .pooldetail-box{width:100%;max-height:calc(100dvh - 20px);padding:15px 14px 12px}
+  .pooldetail-acts{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  .pooldetail-acts .btn{width:100%;justify-content:center}
+}
+
 #toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,10px);opacity:0;
   pointer-events:none;transition:.2s;background:#26323E;color:#EAF0F7;
   padding:9px 16px;border-radius:8px;font-size:13px;z-index:60;
@@ -4724,4 +4746,83 @@ body[data-skin] .tag.src-fail,
 @media (max-width:640px){
   /* 手机上把复制/打开抬到 36px，避免小按钮难点 */
   .api-card-head>.btn,.api-mod-url .btn,.api-mod-foot .btn{min-height:36px}
+}
+
+/* 手机上的实时指标：两列就够，序号会压在数字上，直接收起；
+   详情页没有指标时 #cardHost 会被 JS 整块隐藏，不再留一条空洞。 */
+@media (max-width:720px){
+  #cardHost .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #cardHost .card{min-height:88px;padding:12px 12px 10px}
+  #cardHost .card::before{display:none}
+  #cardHost .card b{font-size:23px}
+  #cardHost .cards::before{padding:8px 12px}
+}
+.detail-back{position:relative;z-index:2;margin:0 0 12px 4px}
+
+/* 底部导航是 fixed：手机上留出安全区，别把最后一张卡/按钮压在导航下面。 */
+@media (max-width:720px){
+  main{padding-bottom:calc(92px + env(safe-area-inset-bottom, 0px))}
+}
+
+/* ── 内容前端入口：阅读 / 音乐 ─────────────────────────────────────
+   源、接入、系统是管理区；这两个是用户真正消费内容的成品页面。
+   放在源池第一屏，不再让入口只存在于模块树或旧书签里。 */
+.frontdock{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0 0 14px}
+.frontcard{
+  --fc:#2ef2ff;
+  position:relative;display:flex;align-items:center;gap:10px;min-width:0;min-height:66px;
+  padding:12px 13px;border:1px solid rgba(46,242,255,.20);border-radius:16px;
+  background:
+    linear-gradient(135deg,rgba(255,255,255,.10),rgba(255,255,255,.02) 42%,transparent 70%),
+    radial-gradient(120% 100% at 100% 0%,color-mix(in srgb,var(--fc) 14%,transparent),transparent 62%),
+    rgba(10,14,30,.62);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 16px 36px -28px rgba(0,0,0,.9);
+  color:var(--ink);text-decoration:none;overflow:hidden;
+  -webkit-backdrop-filter:blur(16px) saturate(1.3);backdrop-filter:blur(16px) saturate(1.3);
+  transition:border-color .16s,transform .16s,box-shadow .16s;
+}
+.frontcard::before{
+  content:"";position:absolute;left:12px;right:12px;top:0;height:1px;
+  background:linear-gradient(90deg,var(--fc),transparent 78%);opacity:.7;
+}
+.frontcard:hover{transform:translateY(-1px);border-color:color-mix(in srgb,var(--fc) 52%,transparent);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.20),0 16px 36px -24px color-mix(in srgb,var(--fc) 28%,transparent)}
+.frontcard:active{transform:translateY(0)}
+.front-music{--fc:#ff4fd8;border-color:rgba(255,79,216,.20)}
+.front-ic{
+  width:34px;height:34px;flex:none;border-radius:10px;display:grid;place-items:center;
+  color:var(--fc);background:color-mix(in srgb,var(--fc) 11%,transparent);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--fc) 22%,transparent),0 0 18px color-mix(in srgb,var(--fc) 12%,transparent);
+}
+.front-ic svg{width:18px;height:18px;display:block}
+.front-copy{display:flex;flex-direction:column;min-width:0;line-height:1.35}
+.front-copy b{font-size:14px;font-weight:680;letter-spacing:.01em;color:#f2fbff}
+.front-copy em{font:500 10px/1.45 var(--mono);font-style:normal;color:var(--muted);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.front-go{margin-left:auto;flex:none;font:600 15px/1 var(--mono);color:var(--fc);opacity:.72}
+@media (max-width:430px){
+  .frontdock{gap:8px;margin-bottom:11px}
+  .frontcard{min-height:58px;padding:9px 10px;gap:8px;border-radius:14px}
+  .front-ic{width:30px;height:30px;border-radius:9px}
+  .front-ic svg{width:16px;height:16px}
+  .front-copy b{font-size:13px}
+  .front-copy em{font-size:9px;max-width:112px}
+  .front-go{display:none}
+}
+
+/* 手机模块行：标题 + 状态同一行，动作单独一行；不再让状态徽标被迫换行。 */
+@media (max-width:560px){
+  .modhead{grid-template-columns:1fr;gap:5px}
+  .modlead{flex-wrap:nowrap;min-width:0;gap:6px}
+  .modlead .modname{flex:1 1 auto;min-width:0;max-width:100%;flex-wrap:nowrap}
+  .modlead .modname b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .modlead .modname .mono{display:none}
+  .modacts{justify-content:flex-start;flex-wrap:wrap;margin-top:1px;padding-left:18px}
+  .modacts .btn.mini{min-height:30px;padding:4px 10px}
+  .modrow{padding:8px 0 7px}
+}
+
+/* 手机端的悬浮指令键会压住模块卡/源卡，收回到顶部栏之外；手机不需要第二个入口。 */
+@media (max-width:900px){
+  .cmd-fab{display:none!important}
 }

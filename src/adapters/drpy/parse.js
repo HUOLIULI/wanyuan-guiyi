@@ -20,12 +20,15 @@ export function ruleKind(rule) {
  * 例：`'.module-item;a&&Text;img&&data-src;.remark&&Text;a&&href'`
  * 返回 [{ title, cover, remark, url, extra }]
  */
-export async function extractList({ html, rule, baseUrl = '', sandbox = null }) {
+export async function extractList({ html, rule, baseUrl = '', sandbox = null, input = '' }) {
   const kind = ruleKind(rule);
   if (kind === 'empty') return [];
 
   if (kind === 'js') {
-    const out = await sandbox.runHook(rule, html, { baseUrl });
+    // drpy 的 `一级`/`搜索` 是脚本规则：input 是请求地址，不是已经抓到的 HTML。
+    // 以前把 HTML 当 input，脚本里的 fetch(input) 会把整段 HTML 当 URL 再请求一次，
+    // 结果 VODS 永远是空数组（电影港、腾腾、芒果等一批老 drpy 源都受影响）。
+    const out = await sandbox.runHook(rule, input || baseUrl || html, { baseUrl });
     return normalizeJsList(out);
   }
   if (kind === 'json') {
@@ -72,11 +75,12 @@ function toListItem(vals, baseUrl) {
 }
 
 /** 解析二级（详情）规则为对象；字段按 drpy 约定顺序尽力映射。 */
-export async function extractDetail({ html, rule, baseUrl = '', sandbox = null }) {
+export async function extractDetail({ html, rule, baseUrl = '', sandbox = null, input = '' }) {
   const kind = ruleKind(rule);
   if (kind === 'empty') return {};
   if (kind === 'js') {
-    const out = await sandbox.runHook(rule, html, { baseUrl });
+    // 二级脚本的 input 通常是列表里的 `id@名称@图片@备注`，不是详情页 HTML。
+    const out = await sandbox.runHook(rule, input || baseUrl || html, { baseUrl });
     return normalizeDetailObject(out);
   }
   if (kind === 'json') {

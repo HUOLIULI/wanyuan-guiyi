@@ -30,6 +30,7 @@ import { ChannelService } from './kernel/channel.js';
 import { JxStore } from './jx/store.js';
 import { killAllSupervisors } from './kernel/supervisor.js';
 import dns from 'node:dns';
+import net from 'node:net';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -249,8 +250,47 @@ export async function boot({ configDir = process.env.WANYUAN_CONFIG || path.join
   return ctx;
 }
 
+/**
+ * 端口预检必须在 boot 之前：模块宿主会先起一批子进程，等 listen 失败再报错，
+ * 用户看到的是「模块全坏了」，真正的原因只是另一个实例占着端口。
+ */
+function probePort(host, port, timeout = 900) {
+  return new Promise((resolve) => {
+    const target = !host || host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
+    const socket = net.createConnection({ host: target, port });
+    let done = false;
+    const finish = (busy) => {
+      if (done) return;
+      done = true;
+      socket.destroy();
+      resolve(busy);
+    };
+    socket.setTimeout(timeout);
+    socket.once('connect', () => finish(true));
+    socket.once('timeout', () => finish(false));
+    socket.once('error', () => finish(false));
+  });
+}
+
+async function preflightPort(configDir) {
+  // 与 boot 完全同源：命令行 > .env > config/sources.json > 默认 7788
+  loadEnvFile(defaultEnvPaths({ configDir, root: ROOT }));
+  const fileConfig = await readJson(path.join(configDir, 'sources.json'), {});
+  const port = Number(process.env.WANYUAN_PORT || fileConfig.server?.port || 7788);
+  const host = process.env.WANYUAN_HOST || fileConfig.server?.host || '127.0.0.1';
+  if (!port || port === 0) return;
+  if (!(await probePort(host, port))) return;
+  console.error(`执行失败： 端口 ${port} 已被占用（可能已经有一个万源归一在跑）。`);
+  console.error('两种处理：');
+  console.error('  1) 停掉旧实例后再启动；');
+  console.error(`  2) 换一个端口启动：WANYUAN_PORT=${port + 1} npm start（或改 config/sources.json 的 server.port）`);
+  process.exit(1);
+}
+
 async function cmdServe(args) {
-  const ctx = await boot({ configDir: argValue(args, '--config') });
+  const configDir = argValue(args, '--config') || process.env.WANYUAN_CONFIG || path.join(ROOT, 'config');
+  await preflightPort(configDir);
+  const ctx = await boot({ configDir });
 
   // 插件跑在手机壳子里，进程一挂用户看到的就是「服务没了、要手动重启」。
   // 单个请求里的漏网异常不该带走整个服务：记下来继续跑。

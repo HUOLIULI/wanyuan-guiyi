@@ -15,24 +15,18 @@
   </div>
   <div class="rail-tag">UNIFIED SOURCE CONSOLE</div>
 
-  <div class="rail-cap"><span>NAV / 控制台</span><em>01—06</em></div>
+  <div class="rail-cap"><span>NAV / 控制台</span><em>01—03</em></div>
   <nav aria-label="主导航">
     <button data-tab="pool" data-en="SOURCE POOL" class="on" aria-current="page">
       <svg class="ic" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M128,24C74.17,24,32,37.43,32,54V202c0,16.57,42.17,30,96,30s96-13.43,96-30V54C224,37.43,181.83,24,128,24Zm80,178c0,6.59-32.43,18-80,18s-80-11.41-80-18V170.6c15.06,7.5,45.9,15.4,80,15.4s64.94-7.9,80-15.4Zm0-56c0,6.59-32.43,18-80,18s-80-11.41-80-18V114.6c15.06,7.5,45.9,15.4,80,15.4s64.94-7.9,80-15.4Zm0-56c0,6.59-32.43,18-80,18S48,96.59,48,90V58.6C63.06,66.1,93.9,74,128,74s64.94-7.9,80-15.4Z"/></svg>
-      <span>源池</span>
+      <span>源</span>
     </button>
-    <button data-tab="sources" data-en="LIBRARY">
-      <svg class="ic" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M232,48H160a40,40,0,0,0-32,16A40,40,0,0,0,96,48H24a8,8,0,0,0-8,8V200a8,8,0,0,0,8,8H96a24,24,0,0,1,24,24,8,8,0,0,0,16,0,24,24,0,0,1,24-24h72a8,8,0,0,0,8-8V56A8,8,0,0,0,232,48ZM96,192H32V64H96a24,24,0,0,1,24,24V200A39.81,39.81,0,0,0,96,192Zm128,0H160a39.81,39.81,0,0,0-24,8V88a24,24,0,0,1,24-24h64Z"/></svg>
-      <span>源库</span>
-    </button>
-    __TVBOX_TAB__
-    __TV_TAB__
-    __AI_TAB__
+    __API_TAB__
     __SYS_TAB__
   </nav>
 
   <div class="rail-foot">
-    <div class="rail-stat"><span class="status" title="服务运行中"><i></i><span>运行中</span></span><b>7788</b></div>
+    <div class="rail-stat"><span class="status" title="服务运行中"><i></i><span>运行中</span></span><b id="railPort">--</b></div>
     <div class="rail-stat"><span>LOCAL TIME</span><b id="railClock">--:--:--</b></div>
     <div class="rail-foot-line"><span>T4 GATEWAY</span><span class="sig" aria-hidden="true"><i></i><i></i><i></i><i></i></span></div>
   </div>
@@ -43,7 +37,7 @@
   <div class="page-id">
     <span class="page-kicker" id="pageKicker">01 / SOURCE POOL</span>
     <div class="page-titleline">
-      <h1 id="pageTitle">总源池</h1>
+      <h1 id="pageTitle">全部源</h1>
       <span class="page-live"><i></i>LIVE INDEX</span>
     </div>
     <p class="page-desc" id="pageDesc">跨阅读、影视、直播的统一索引；启停、分类和体检都在同一张表里。</p>
@@ -66,36 +60,54 @@
 <main>
   <div class="mobile-context" id="mobileContext">
     <span id="mobileKicker">01 / SOURCE POOL</span>
-    <b id="mobileTitle">总源池</b>
+    <b id="mobileTitle">全部源</b>
     <em id="mobileDesc">跨阅读、影视、直播的统一索引</em>
   </div>
+  <div id="sourceHub" class="subtabs hubbar" role="tablist" aria-label="源管理子页">
+    <button data-hub="pool" class="on" role="tab">全部源</button>
+    <button data-hub="ai" role="tab">维护</button>
+  </div>
+  <button id="detailBack" class="btn mini ghost detail-back hidden" type="button">← 返回全部源</button>
   <div id="cardHost">__CARDS__</div>
 
   <div id="sysBar" class="sysbar hidden">
     <span class="syslabel">系统</span>
     <div class="subtabs" id="sysSub">
       <button data-sys="modules" class="on">模块</button>
-      <button data-sys="api">接口</button>
       <button data-sys="auto">自动化</button>
     </div>
   </div>
 
   <section class="view on" id="view-pool">
+    <!-- 阅读 / 音乐是成品前端，不是“源管理”的附属页；固定放在源池顶部，
+         避免收口成「源 / 接入 / 系统」后用户找不到入口。 -->
+    <div class="frontdock" id="frontDock" aria-label="内容前端">
+      <a class="frontcard front-read" id="frontRead" href="/app/" target="_blank" rel="noopener">
+        <span class="front-ic" aria-hidden="true"><svg viewBox="0 0 256 256" fill="currentColor"><path d="M232,48H160a40,40,0,0,0-32,16A40,40,0,0,0,96,48H24a8,8,0,0,0-8,8V200a8,8,0,0,0,8,8H96a24,24,0,0,1,24,24,8,8,0,0,0,16,0,24,24,0,0,1,24-24h72a8,8,0,0,0,8-8V56A8,8,0,0,0,232,48ZM96,192H32V64H96a24,24,0,0,1,24,24V200A39.81,39.81,0,0,0,96,192Zm128,0H160a39.81,39.81,0,0,0-24,8V88a24,24,0,0,1,24-24h64Z"/></svg></span>
+        <span class="front-copy"><b>阅读</b><em>Legado · 发现与阅读</em></span>
+        <span class="front-go" aria-hidden="true">↗</span>
+      </a>
+      <a class="frontcard front-music" id="frontMusic" href="/app/#music" target="_blank" rel="noopener">
+        <span class="front-ic" aria-hidden="true"><svg viewBox="0 0 256 256" fill="currentColor"><path d="M210.3,56.34l-80-24A8,8,0,0,0,120,40V148.26A48,48,0,1,0,136,184V98.75l69.7,20.91A8,8,0,0,0,216,112V64A8,8,0,0,0,210.3,56.34ZM88,216a32,32,0,1,1,32-32A32,32,0,0,1,88,216ZM200,101.25l-64-19.2V50.75L200,70Z"/></svg></span>
+        <span class="front-copy"><b>音乐</b><em>LX 榜单 · 搜索 · 播放</em></span>
+        <span class="front-go" aria-hidden="true">↗</span>
+      </a>
+    </div>
     <div class="pool-hero pool-bento">
       <button class="bento-main" id="poolTotalCard" type="button" title="重置筛选，查看全部源">
         <div class="bento-head">
           <span class="bento-icon"><svg class="ic" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M128,24C74.17,24,32,37.43,32,54V202c0,16.57,42.17,30,96,30s96-13.43,96-30V54C224,37.43,181.83,24,128,24Zm80,178c0,6.59-32.43,18-80,18s-80-11.41-80-18V170.6c15.06,7.5,45.9,15.4,80,15.4s64.94-7.9,80-15.4Zm0-56c0,6.59-32.43,18-80,18s-80-11.41-80-18V114.6c15.06,7.5,45.9,15.4,80,15.4s64.94-7.9,80-15.4Zm0-56c0,6.59-32.43,18-80,18S48,96.59,48,90V58.6C63.06,66.1,93.9,74,128,74s64.94-7.9,80-15.4Z"/></svg></span>
-          <span>可信出源</span>
+          <span>T4 可信出源</span>
           <span class="bento-live"><i></i>LIVE</span>
         </div>
         <div class="bento-score">
           <div class="bento-total"><b id="poolTotal">—</b><em>条</em></div>
-          <div class="quality-ring" id="poolQualityRing" role="img" aria-label="可信出源占比">
+          <div class="quality-ring" id="poolQualityRing" role="img" aria-label="T4 可信出源占比">
             <b id="poolRingPct">—</b><em>可信率</em>
           </div>
         </div>
         <div class="bento-meter"><i id="poolEnableBar"></i></div>
-        <div class="bento-sub"><span id="poolEnableSub">默认出源 · 已拦截 —</span><strong id="poolEnablePct">—</strong></div>
+        <div class="bento-sub"><span id="poolEnableSub">T4 默认出源 · 已拦截 —</span><strong id="poolEnablePct">—</strong></div>
         <div class="bento-meta" id="poolMeta">全池 — · 纯净 — / 圣人 — · 体检 —</div>
       </button>
 
@@ -133,15 +145,17 @@
           <div class="ws-title"><b>源清单</b><span id="poolCount" class="ws-count">—</span></div>
         </div>
         <div class="ws-actions">
+          <button class="btn primary" id="poolImport" title="导入任何格式的源：Legado / TVBox / drpy / Python / 猫源 / 订阅">导入源</button>
+          <button class="btn" id="poolRepo" title="拉上游源仓库，去重、探活后入库">源仓库</button>
           <button class="btn" id="poolCheck" title="体检当前筛选里的普通源（含首屏/翻页/搜索/详情/正文），可同时让 AI 分类">体检</button>
           <button class="btn" id="poolAi" title="按模型或本地规则判断选中源的一级分类；手改过的源不覆盖">AI 分类</button>
-          <button class="btn primary" id="poolReload">刷新</button>
+          <button class="btn" id="poolReload">刷新</button>
         </div>
       </div>
 
       <div class="quality-gate" id="poolGate" hidden>
         <div class="qg-copy">
-          <b id="poolGateTitle">可信出源已开启</b>
+          <b id="poolGateTitle">T4 可信出源已开启</b>
           <span id="poolGateText">T4 默认只出体检通过的源</span>
           <div class="qg-causes" id="poolGateCauses"></div>
           <div class="qg-causes qg-remedies" id="poolGateRemedies" hidden></div>
@@ -208,7 +222,7 @@
       </table></div>
       <button class="btn pool-more hidden" type="button" id="poolMore">显示更多</button>
     </div>
-    <p class="hint">源池只管“有哪些源、开没开、归哪类、能不能用”。导入、仓库、订阅仍归阅读；猫源包归影视下的「猫源」，外部接口也在影视页单独管理。这样总表不复制各板块的业务动作。</p>
+    <p class="hint">源池是唯一源清单：导入、仓库、体检、分类、凭证都从这一页进。阅读源 / 影视源 / 直播只在点「管理」时打开单条详情，不再和总表并排。</p>
   </section>
 
 
@@ -271,7 +285,7 @@
         <div class="moddeck-label"><b>快捷入口</b><span class="muted">已就绪的服务</span></div>
         <div id="modLaunch" class="launchrow" hidden></div>
       </div>
-      <p class="moddeck-note muted">接口地址与导出格式在「接口」页；这里只管模块启停与上游更新。</p>
+      <p class="moddeck-note muted">客户端接入地址在「接入」页；这里只管模块启停与上游更新。</p>
     </div>
 
     <div id="modTree" class="modtree"></div>
@@ -279,14 +293,10 @@
 
   <section class="view" id="view-sources">
     <div class="subtabs" id="legadoSub">
-      <button class="on" data-sub="novel">书源</button>
-      <button data-sub="comic">漫画</button>
-      <button data-sub="audio">听书</button>
-      <button data-sub="rss">订阅源</button>
-      <button data-sub="repo">源仓库</button>
+      <button class="on" data-sub="repo">源仓库</button>
     </div>
 
-    <div id="paneList" class="data-shell">
+    <div id="paneList" class="data-shell" hidden>
     <div class="workspace-head">
       <div class="ws-id">
         <span class="ws-kicker">02 / LIBRARY INDEX</span>
@@ -670,24 +680,24 @@
   <section class="view" id="view-api">
     <div class="api-hero">
       <div class="api-hero-copy">
-        <span class="api-kicker">GATEWAY // 7788</span>
+        <span class="api-kicker">GATEWAY // <span id="apiPortKicker">--</span></span>
         <h2>一个端口，所有入口</h2>
-        <p>壳子配置、模块前端、直播与扩展接口都收在这里。地址只保留一份，复制后直接填进对应客户端。</p>
+        <p>DSPlayer 只需要一条 T4 地址；TVBox / Legado 是兼容出口，不再是第二套主线。</p>
         <div class="api-hero-stats">
-          <span class="api-stat"><b id="apiSiteCount">-</b><em>源</em></span>
+          <span class="api-stat" id="apiSiteStat"><b id="apiSiteCount">-</b><em id="apiSiteHint">已发 / 总源</em></span>
           <span class="api-stat"><b id="apiModuleCount">-</b><em>模块入口</em></span>
-          <span class="api-stat"><b>7788</b><em>唯一端口</em></span>
+          <span class="api-stat"><b id="apiPortStat">--</b><em>唯一端口</em></span>
         </div>
       </div>
       <div class="api-port" aria-hidden="true">
-        <span class="api-port-core"><b>7788</b><em>UNIFIED</em></span>
+        <span class="api-port-core"><b id="apiPortCore">--</b><em>UNIFIED</em></span>
       </div>
     </div>
 
     <div class="api-section">
       <div class="api-sec-head">
         <div><span class="api-kicker">01 / CLIENT ROUTES</span><h3>壳子接入</h3></div>
-        <p>同一份 T4 配置给 DSPlayer、TVBox、影视仓和猫影视，不再按壳子重复列地址。</p>
+        <p>主入口只有 T4：小说、漫画、影视都在里面；老壳子才看下面的兼容配置。</p>
       </div>
       <div id="shellLinks" class="api-cards"><p class="muted">读取中…</p></div>
     </div>
@@ -695,10 +705,10 @@
     <div class="api-section">
       <div class="api-sec-head">
         <div><span class="api-kicker">02 / MODULE GATEWAYS</span><h3>模块入口</h3></div>
-        <p>只列模块自己的前端或接口；产出的源已并入主 T4，不用再单独添加。</p>
+        <p>LX、弹幕这类外部项目保留自己的入口；它们产出的源已并入主 T4，不用再单独添加。</p>
       </div>
       <div id="moduleLinks" class="api-modules"><p class="muted">读取中…</p></div>
-      <p class="api-note">所有模块只在内部回环运行，对外仍然只有 7788 这一个端口。</p>
+      <p class="api-note">所有模块只在内部回环运行，对外仍然只有 <span id="apiPortNote">--</span> 这一个端口。</p>
     </div>
   </section>
 
@@ -787,6 +797,17 @@
       <button class="btn" type="button" id="confirmCancel">取消</button>
       <button class="btn primary" type="button" id="confirmOk">确认</button>
     </div>
+  </div>
+</div>
+
+<div class="confirm-mask" id="poolDetailMask" hidden>
+  <div class="confirm-box pooldetail-box" role="dialog" aria-modal="true" aria-labelledby="poolDetailTitle">
+    <div class="confirm-head">
+      <span class="confirm-dot" id="poolDetailDot" aria-hidden="true">源</span>
+      <div class="pooldetail-head"><b id="poolDetailTitle">源详情</b><span id="poolDetailSub"></span></div>
+    </div>
+    <div id="poolDetailBody" class="pooldetail-body"></div>
+    <div class="confirm-acts pooldetail-acts" id="poolDetailActs"></div>
   </div>
 </div>
 <div id="toast" role="status" aria-live="polite" aria-atomic="true"></div>

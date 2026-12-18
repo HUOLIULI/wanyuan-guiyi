@@ -53,7 +53,19 @@
       });
   }
 
-  /** 本机代理地址补 token：旧缓存里可能存着没口令的 /proxy 地址。 */
+  function postApi(path, body) {
+    var u = new URL(path, location.origin);
+    if (TOKEN) u.searchParams.set('token', TOKEN);
+    return fetch(u.toString(), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify(body || {})
+    }).then(function (r) { return r.json().catch(function () { return null; }); })
+      .then(function (j) { return j && j.data !== undefined ? j.data : j; })
+      .catch(function () { return null; });
+  }
+
+
   function withProxyToken(url) {
     if (!url || !TOKEN) return url;
     try {
@@ -382,6 +394,7 @@
     body.onclick = function (e) {
       if (e.target.closest('[data-recent-clear]')) {
         try { localStorage.removeItem('wy-recent'); } catch (_) {}
+        postApi('/api/v1/shelf', { clear: true });
         renderDiscover(S.read.discover || {});
         return;
       }
@@ -500,7 +513,38 @@
     } catch (e) { return []; }
   }
 
-  /** 记最近读过的书：只留 12 条，按最近打开排序；同一本只保留一条。 */
+  /** 服务端书架：跨设备共用最近阅读；本机 localStorage 仍是离线兜底。 */
+  function loadShelf() {
+    if (!TOKEN) return Promise.resolve();
+    return api('/api/v1/shelf').then(function (data) {
+      if (!data || !Array.isArray(data.items)) return;
+      var local = recentList();
+      var merged = data.items.concat(local).filter(function (x, i, arr) {
+        return x && x.key && arr.findIndex(function (y) { return y.key === x.key; }) === i;
+      }).sort(function (a, b) { return (b.at || 0) - (a.at || 0); }).slice(0, 12);
+      try { localStorage.setItem('wy-recent', JSON.stringify(merged)); } catch (e) { /* 无痕模式忽略 */ }
+      var progress = data.progress || {};
+      var pos = readPosMap();
+      Object.keys(progress).forEach(function (k) {
+        if (!pos[k] || (progress[k].at || 0) > (pos[k].at || 0)) pos[k] = progress[k];
+      });
+      try { localStorage.setItem('wy-read-pos', JSON.stringify(pos)); } catch (e) { /* 无痕模式忽略 */ }
+    }).catch(function () { /* 服务端书架不可用不影响本地阅读 */ });
+  }
+
+  function syncShelf(item) {
+    if (!TOKEN || !item) return;
+    postApi('/api/v1/shelf', { item: item });
+  }
+
+  function syncProgress(key, value) {
+    if (!TOKEN || !key || !value) return;
+    var body = {};
+    body[key] = value;
+    postApi('/api/v1/shelf', { progress: body });
+  }
+
+
   function rememberRead() {
     var d = S.read.detail;
     if (!d || !d.id) return;
@@ -510,7 +554,7 @@
     var chapters = d.chapters || [];
     var ch = chapters[chapter] || null;
     var list = recentList().filter(function (x) { return x.key !== key; });
-    list.unshift({
+    var row = {
       key: key,
       source: source,
       id: d.id,
@@ -522,14 +566,16 @@
       chapterTitle: (ch && ch.title) || (chapter >= 0 ? '第 ' + (chapter + 1) + ' 章' : ''),
       total: chapters.length,
       at: Date.now()
-    });
+    };
+    list.unshift(row);
     try { localStorage.setItem('wy-recent', JSON.stringify(list.slice(0, 12))); } catch (e) { /* 无痕模式写不进去就算了 */ }
+    syncShelf(row);
   }
 
   function recentHtml() {
     var list = recentList().slice(0, 8);
     if (!list.length) return '';
-    return '<div class="recent"><div class="recent-h"><b>接着上次读</b><span class="recent-meta">' + list.length + ' 本 · 本机记录<button class="recent-clear" type="button" data-recent-clear>清空</button></span></div>' +
+    return '<div class="recent"><div class="recent-h"><b>接着上次读</b><span class="recent-meta">' + list.length + ' 本 · ' + (TOKEN ? '书架同步' : '本机记录') + '<button class="recent-clear" type="button" data-recent-clear>清空</button></span></div>' +
       '<div class="recent-row">' + list.map(function (x, i) {
         var sub = x.chapterTitle || (x.chapter >= 0 ? '读到第 ' + (x.chapter + 1) + ' 章' : '上次打开');
         return '<button class="recent-book" type="button" data-recent="' + i + '">' +
@@ -546,11 +592,13 @@
     var sc = $('#rdScroll');
     var max = sc.scrollHeight - sc.clientHeight;
     var map = readPosMap();
-    map[key] = { pct: max > 0 ? Math.min(1, sc.scrollTop / max) : 0, at: Date.now() };
+    var entry = { pct: max > 0 ? Math.min(1, sc.scrollTop / max) : 0, at: Date.now() };
+    map[key] = entry;
     var keys = Object.keys(map).sort(function (a, b) { return (map[b].at || 0) - (map[a].at || 0); }).slice(0, 40);
     var out = {};
     keys.forEach(function (k) { out[k] = map[k]; });
     try { localStorage.setItem('wy-read-pos', JSON.stringify(out)); } catch (e) { /* 无痕模式写不进去就算了 */ }
+    syncProgress(key, entry);
   }
 
   function restoreReadPos() {
@@ -1388,6 +1436,10 @@
     var b = e.target.closest('button[data-tab]');
     if (b) switchTab(b.dataset.tab);
   };
+  // 已经打开 /app/ 时，从管理台或外链再跳到 #music 只改 hash，不会重载页面
+  window.addEventListener('hashchange', function () {
+    switchTab((location.hash || '').replace('#', '') || 'read');
+  });
   $('#readSeg').onclick = function (e) {
     var b = e.target.closest('button[data-mode]');
     if (b) setReadMode(b.dataset.mode);
@@ -1474,6 +1526,7 @@
 
   setReadMode('discover', { render: false });
   setMusicMode('board', false);
+  loadShelf();
   loadDiscover();
   loadSources().then(function () {
     switchTab((location.hash || '').replace('#', '') || 'read');

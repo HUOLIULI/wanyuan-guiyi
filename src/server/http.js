@@ -67,6 +67,12 @@ function isHead(res) {
   return res.req && res.req.method === 'HEAD';
 }
 
+/** 给可复制地址追加 token：已带 query 的地址用 &，避免拼出两个 ?。 */
+export function withToken(rawUrl, token) {
+  if (!token) return rawUrl;
+  return `${rawUrl}${rawUrl.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`;
+}
+
 export function sendJson(res, status, payload, extraHeaders = {}) {
   const body = JSON.stringify(payload);
   return sendBody(res, status, body, 'application/json; charset=utf-8', { 'Cache-Control': 'no-store', ...extraHeaders });
@@ -161,10 +167,40 @@ export function checkAuth(req, url, token, pathToken = '') {
   if (!token) return true;
   const header = req.headers.authorization || '';
   // pwd 是 drpy-node 的口令参数名，照它习惯配置的人会带 ?pwd=
-  const provided =
-    pathToken ||
-    url.searchParams.get('token') ||
-    url.searchParams.get('pwd') ||
-    (header.startsWith('Bearer ') ? header.slice(7) : '');
-  return provided === token;
+  // 路径里的段不一定是 token：/api/custom-source/list 会被壳子路由误当成
+  // /api/<token>/<key>。这里按候选值逐个比，只要有一个命中就放行，
+  // 不能让一个误判的路径段把有效 Cookie 顶掉。
+  const provided = [
+    pathToken,
+    url.searchParams.get('token'),
+    url.searchParams.get('pwd'),
+    header.startsWith('Bearer ') ? header.slice(7) : '',
+    readAuthCookie(req)
+  ].filter(Boolean);
+  return provided.includes(token);
+}
+
+/**
+ * 模块前端（/m/<id>/）的静态资源是绝对路径，浏览器请求它们时不会带 ?token=。
+ * 首次带 token 打开页面后种一个同源 HttpOnly Cookie，后续 css/js/font 才能过鉴权。
+ * 只给 GET 页面种，且 HttpOnly + SameSite=Lax，脚本读不到，跨站也不会自动带。
+ * Path 必须是 /：LX 页面会调根上的 /api/custom-source/list，只写 /m/ 会 401。
+ */
+export function authCookie(token) {
+  return `wy_token=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`;
+}
+
+export function readAuthCookie(req) {
+  const raw = String(req.headers.cookie || '');
+  for (const part of raw.split(';')) {
+    const at = part.indexOf('=');
+    if (at < 0) continue;
+    if (part.slice(0, at).trim() !== 'wy_token') continue;
+    try {
+      return decodeURIComponent(part.slice(at + 1).trim());
+    } catch {
+      return '';
+    }
+  }
+  return '';
 }

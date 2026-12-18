@@ -21,7 +21,20 @@ export async function ensureMusicSource({ root, logger = null } = {}) {
 
   const lxRoot = path.join(root, 'vendor', 'projects', 'lx-music-sync-server');
   const bundled = path.join(root, 'apps', 'builtin', 'music', 'source', SOURCE_ID);
-  const sourceDir = path.join(lxRoot, 'data', 'users', 'source', 'wanyuan');
+  // 包目录可能是只读的（手机插件把它解在 assets 里）：LX 自己的 data 一旦不可写，
+  // 启动阶段就会在 users/config 上失败。数据统一放到模块可写目录，首次把旧数据搬一次。
+  const vendorData = path.join(lxRoot, 'data');
+  const moduleData = path.join(root, 'data', 'modules', 'music', 'lx');
+  try {
+    await fs.access(moduleData);
+  } catch {
+    try {
+      await fs.cp(vendorData, moduleData, { recursive: true, force: false });
+    } catch {
+      await fs.mkdir(moduleData, { recursive: true }).catch(() => {});
+    }
+  }
+  const sourceDir = path.join(moduleData, 'users', 'source', 'wanyuan');
   const metaFile = path.join(sourceDir, 'sources.json');
 
   try {

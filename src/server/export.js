@@ -5,37 +5,52 @@
  * 一改口径就影响所有用户；导出是「带走一份」，允许按板块/分组/可用性切片，
  * 也允许导成 Legado 原始书源。两者的过滤逻辑不该缠在一起。
  *
- * 三种格式：
- *   tvbox  —— 标准 TVBox/DSPlayer 配置（api 指回本机 /api/<key>），任何板块的源都能导
- *   legado —— 原始书源 JSON 数组，只对 legado 板块有意义（别的引擎没有书源结构）
- *   t4     —— 本机 T4 原始配置，调试用
+ * 三种格式，三种真实形态，不能互相冒充：
+ *   tvbox  —— TVBox/DSPlayer 配置，api 指回 /api/<key>
+ *   t4     —— 万源 T4 配置，api 指回 /t4/<key>
+ *   legado —— 原始书源 JSON 数组，只对 legado 板块有意义
+ *
+ * 所有导出默认走「纯净 + 可信」口径，与 /t4.json 完全一致：
+ *   - 未测/失败/停用的源默认不出（?quality=all 才看全量）
+ *   - 纯净出口永远不含圣人源
+ *   - ?channel=adult / ?channel=all 必须圣人出口已开，否则 403
  */
 import { AppError, ErrorCode } from '../core/errors.js';
-import { loadHealth } from './health.js';
+import { loadHealth, untrustedSourceIds } from './health.js';
 import { buildT4Config } from './t4.js';
+import { buildDsConfig } from './site-api.js';
 import { boardOf } from '../core/registry.js';
+import { categoryIdOf } from '../core/taxonomy.js';
 
 /**
- * 按板块/分组/媒体类型挑源；only=ok 时剔除「已知不可用」的。
+ * 按板块/分组/媒体类型/质量/出口挑源。
  *
- * 「已知」有两个来源，缺一不可：
- *   1. 运行时熔断（这个进程里刚失败过）
- *   2. 体检记录（这台机器重启了，但上次体检结论还管用）
- * 只认第 1 个的话，重启后所有源都「没失败过」，only=ok 就等于全部——
- * 名字写着「只含可用」，导出来一堆死站，用户没法分辨。
+ * 「默认可信」与「only=ok」不是一回事：
+ *   - 默认 trusted 用 untrustedSourceIds()，未测也会被排除（没有证据就不出源）
+ *   - only=ok 只剔除明确失败，保留未测（排障时想看「还有哪些没跑」）
+ * 这里的 exclude 由调用方算好传进来，避免每次导出都重新读一遍体检。
  */
-export function pickEntries(ctx, { board = '', group = '', mediaType = '', only = '', includeDisabled = false, health = null } = {}) {
-  // 默认只导出启用的：停用是「明确不让壳子看」的意思，导出里带上就自相矛盾。
-  // 但巡检按规则停掉的那批（影视站目前有 50 多条）用户可能想连停用的一起带走，
-  // 所以留 all=1 这条口子，且数量差异在 /api/v1/export 里直接写出来。
-  let list = ctx.registry.list(includeDisabled ? {} : { enabled: true });
+export function pickEntries(ctx, {
+  board = '',
+  group = '',
+  mediaType = '',
+  only = '',
+  includeDisabled = false,
+  health = null,
+  channel = 'pure',
+  exclude = null
+} = {}) {
+  const listOpts = includeDisabled ? {} : { enabled: true };
+  if (channel) listOpts.channel = channel;
+  let list = ctx.registry.list(listOpts);
   if (!includeDisabled) list = list.filter((e) => e.enabled !== false);
   if (board) list = list.filter((e) => boardOf(e.engine) === board);
   if (group) list = list.filter((e) => (e.group || '') === group);
   if (mediaType) list = list.filter((e) => e.mediaType === mediaType);
+  if (exclude && exclude.size) list = list.filter((e) => !exclude.has(e.id));
   if (only === 'ok') {
     // 运行时统计里明确不可用的才剔掉。没跑过一次的源不算坏——
-    // 那是「不知道」，不是「不能用」，悄悄删掉会让导出的配置莫名少源
+    // 那是「不知道」，不是「不能用」，悄悄删掉会让导出的配置莫名少源。
     const dead = new Set(
       (ctx.gateway?.health?.()?.sources || []).filter((s) => s.available === false).map((s) => s.id)
     );
@@ -51,18 +66,31 @@ export function pickEntries(ctx, { board = '', group = '', mediaType = '', only 
   return list;
 }
 
+/** 一次性注册表：把已经筛好的 entries 交给配置构建器，避免复制拼装逻辑。 */
+function entriesRegistry(entries) {
+  return { list: () => entries };
+}
+
 export function exportTvbox(ctx, opts = {}) {
   const entries = pickEntries(ctx, opts);
-  // 当前内核的 buildT4Config 只认 registry.list()，这里用一次性注册表包住筛选结果，
-  // 避免为了「导出」再复制一套 T4 拼装逻辑。
-  const config = buildT4Config({
-    registry: { list: () => entries },
+  return buildDsConfig({
+    registry: entriesRegistry(entries),
     baseUrl: opts.baseUrl || '',
     token: opts.token || '',
     liveUrl: opts.liveUrl || '',
     parses: ctx.jx?.t4Parses({ baseUrl: opts.baseUrl || '', token: opts.token || '' }) || []
   });
-  return config;
+}
+
+export function exportT4(ctx, opts = {}) {
+  const entries = pickEntries(ctx, opts);
+  return buildT4Config({
+    registry: entriesRegistry(entries),
+    baseUrl: opts.baseUrl || '',
+    token: opts.token || '',
+    liveUrl: opts.liveUrl || '',
+    parses: ctx.jx?.t4Parses({ baseUrl: opts.baseUrl || '', token: opts.token || '' }) || []
+  });
 }
 
 export function exportLegado(ctx, opts = {}) {
@@ -74,67 +102,116 @@ export function exportLegado(ctx, opts = {}) {
       skipped.push({ id: e.id, name: e.name, why: `${e.engine} 没有 Legado 书源结构` });
       continue;
     }
-    sources.push(e.raw || {});
+    if (!e.raw || typeof e.raw !== 'object' || Array.isArray(e.raw)) {
+      skipped.push({ id: e.id, name: e.name, why: '缺少可导出的 Legado 书源 JSON' });
+      continue;
+    }
+    sources.push(e.raw);
   }
   return { sources, skipped, total: sources.length };
 }
 
-export function registerExport(router, ctx) {
-  const baseOf = (req) => {
-    // 服务器可能挂在反代后面：优先用配置里的 publicBase，其次按请求头还原
-    const conf = ctx.config?.server || {};
-    if (conf.publicBase) return String(conf.publicBase).replace(/\/+$/, '');
-    const host = req?.headers?.host || '';
-    const proto = String(req?.headers?.['x-forwarded-proto'] || 'http').split(',')[0].trim();
-    return host ? `${proto}://${host}` : `http://127.0.0.1:${conf.port || 7788}`;
+/**
+ * 统一生成并返回「实际写出」的条数。
+ * 公告数量必须来自这里，不能再用 pickEntries().length 另算一套口径。
+ */
+export function buildExportPayload(ctx, kind, opts = {}) {
+  if (kind === 'tvbox') {
+    const data = exportTvbox(ctx, opts);
+    return { kind, data, count: data.sites.length, channel: opts.channel || 'pure' };
+  }
+  if (kind === 't4') {
+    const data = exportT4(ctx, opts);
+    return { kind, data, count: data.sites.length, channel: opts.channel || 'pure' };
+  }
+  if (kind === 'legado') {
+    const data = exportLegado(ctx, opts);
+    return { kind, data: data.sources, count: data.total, skipped: data.skipped, channel: opts.channel || 'pure' };
+  }
+  throw new AppError(ErrorCode.NOT_FOUND, `未知导出格式：${kind}`, 404);
+}
+
+export const EXPORT_ROUTES = Object.freeze({
+  '/export/tvbox.json': { kind: 'tvbox' },
+  '/export/t4.json': { kind: 't4' },
+  '/export/legado.json': { kind: 'legado' },
+  '/export/tvbox.preview.json': { kind: 'tvbox' },
+  '/export/t4.preview.json': { kind: 't4' },
+  '/export/legado.preview.json': { kind: 'legado' },
+  '/export/tvbox-adult.json': { kind: 'tvbox', channel: 'adult' },
+  '/export/t4-adult.json': { kind: 't4', channel: 'adult' },
+  '/export/legado-adult.json': { kind: 'legado', channel: 'adult' }
+});
+
+/** 从查询串生成一套完整导出参数；成人出口的闸门也在这里，所有入口共用。 */
+export async function exportOptions(ctx, q, { baseUrl = '', forcedChannel = '' } = {}) {
+  const rawChannel = String(forcedChannel || q.get('channel') || 'pure').toLowerCase();
+  if (!['pure', 'adult', 'all'].includes(rawChannel)) {
+    throw new AppError(ErrorCode.BAD_REQUEST, `未知出口：${rawChannel}（可用 pure/adult/all）`, 400);
+  }
+  // all 也包含圣人源：只要不是纯纯净出口，就必须先打开圣人出口。
+  if (rawChannel !== 'pure' && !ctx.channels?.isOpen('adult')) {
+    ctx.channels?.assertOpen?.('adult');
+    throw new AppError(ErrorCode.FORBIDDEN, '圣人出口未启用，不能导出成人源', 403);
+  }
+  const only = String(q.get('only') || '').toLowerCase();
+  if (only && only !== 'ok') {
+    throw new AppError(ErrorCode.BAD_REQUEST, `未知 only 口径：${only}（只支持 ok）`, 400);
+  }
+  const includeDisabled = q.get('all') === '1' || q.get('includeDisabled') === '1';
+  // 默认 trusted；只有用户明确要看「全量/含停用/只含可用」时才放开质量闸门。
+  // 否则 all=1 会被 trusted 二次过滤成和默认一样多，公告又会说谎。
+  const defaultQuality = only === 'ok' || includeDisabled ? 'all' : 'trusted';
+  const quality = String(q.get('quality') || defaultQuality).toLowerCase();
+  if (!['trusted', 'all'].includes(quality)) {
+    throw new AppError(ErrorCode.BAD_REQUEST, `未知质量口径：${quality}（可用 trusted/all）`, 400);
+  }
+  // 只有 only=ok 才需要读体检明细；trusted 直接要 untrusted 集合。
+  const health = only === 'ok' ? (await loadHealth(ctx).catch(() => null))?.sources || null : null;
+  const exclude = quality === 'all' ? null : await untrustedSourceIds(ctx);
+  return {
+    board: String(q.get('board') || ''),
+    group: String(q.get('group') || ''),
+    mediaType: String(q.get('mediaType') || ''),
+    only,
+    includeDisabled,
+    channel: rawChannel,
+    health,
+    exclude,
+    baseUrl,
+    token: ctx.config?.token || '',
+    liveUrl: String(q.get('live') || '')
   };
+}
 
-  // 注意：/export/*.json 的裸输出在 app.js 里（Router 会统一包成 {code,data}，
-  // 壳子读不了）。这里只留管理台用的地址清单。
-  router.get('/export/tvbox.preview.json', async (req, url) => {
-    const q = url.searchParams;
-    const health = (await loadHealth(ctx).catch(() => null))?.sources || null;
-    return exportTvbox(ctx, {
-      health,
-      board: q.get('board') || '',
-      group: q.get('group') || '',
-      mediaType: q.get('mediaType') || '',
-      only: q.get('only') || '',
-      baseUrl: baseOf(req),
-      token: '',
-      apiPath: 'api',
-      liveUrl: q.get('live') || ''
-    });
-  });
+/**
+ * 统一 T4 请求适配层：/t4.json 和 /export/t4.json 都走这里。
+ * 只做参数映射（cat→group、出口/质量闸门），真正的条数与配置由 buildExportPayload 出。
+ */
+export async function buildT4ForRequest(ctx, { baseUrl = '', query = null, forcedChannel = '', liveUrl = '' } = {}) {
+  const params = new URLSearchParams(query || undefined);
+  // 兼容旧参数：only_working=1 等价于只剔除明确失败、保留未测。
+  if (params.get('only_working') === '1') params.set('only', 'ok');
+  if (!params.get('group')) {
+    const cat = categoryIdOf(params.get('cat'));
+    if (cat) params.set('group', cat);
+  }
+  const opts = await exportOptions(ctx, params, { baseUrl, forcedChannel });
+  if (liveUrl) opts.liveUrl = liveUrl;
+  return buildExportPayload(ctx, 't4', opts);
+}
 
-  router.get('/export/legado.preview.json', async (req, url) => {
-    const q = url.searchParams;
-    const health = (await loadHealth(ctx).catch(() => null))?.sources || null;
-    const r = exportLegado(ctx, {
-      health,
-      board: q.get('board') || 'legado',
-      group: q.get('group') || '',
-      mediaType: q.get('mediaType') || '',
-      only: q.get('only') || ''
-    });
-    return r.sources;
-  });
-
-  // 给管理台用：把可复制的地址算好，别让用户自己拼参数
-  router.get('/api/v1/export', async (req) => {
-    const base = baseOf(req);
-    const health = (await loadHealth(ctx).catch(() => null))?.sources || null;
-    const board = (b) => pickEntries(ctx, { board: b, health }).length;
-    const rows = [
-      { name: '全部（TVBox/DSPlayer 配置）', url: `${base}/export/tvbox.json`, count: pickEntries(ctx, { health }).length },
-      { name: '全部·只含可用', url: `${base}/export/tvbox.json?only=ok`, count: pickEntries(ctx, { only: 'ok', health }).length },
-      { name: 'Legado 板块', url: `${base}/export/tvbox.json?board=legado`, count: board('legado') },
-      { name: '影视站板块', url: `${base}/export/tvbox.json?board=tvbox`, count: board('tvbox') },
-      { name: 'Legado 原始书源', url: `${base}/export/legado.json`, count: pickEntries(ctx, { board: 'legado', health }).length },
-      { name: '全部（含已停用）', url: `${base}/export/tvbox.json?all=1`, count: pickEntries(ctx, { includeDisabled: true, health }).length }
-    ];
-    return { base, items: rows };
-  });
+/** 裸导出入口：返回壳子能直接吃的 JSON，不套 {code,msg,data}。 */
+export async function handleExport(ctx, pathname, url, baseUrl) {
+  const route = EXPORT_ROUTES[pathname];
+  if (!route) throw new AppError(ErrorCode.NOT_FOUND, `导出不存在：${pathname}`, 404);
+  if (route.kind === 't4') {
+    return buildT4ForRequest(ctx, { baseUrl, query: url.searchParams, forcedChannel: route.channel || '' });
+  }
+  const opts = await exportOptions(ctx, url.searchParams, { baseUrl, forcedChannel: route.channel || '' });
+  // Legado 原始书源按板块挑；T4/TVBox 不强制板块，想切就带 ?board=
+  if (route.kind === 'legado' && !opts.board) opts.board = 'legado';
+  return buildExportPayload(ctx, route.kind, opts);
 }
 
 export { AppError, ErrorCode };

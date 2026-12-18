@@ -59,6 +59,12 @@ export function categoryOf(id) {
   return CAT_BY_ID.get(String(id || '')) || null;
 }
 
+/** 只接受分类字典里的 id；写错返回空串，出口不因错参数变成空配置。 */
+export function categoryIdOf(raw) {
+  const id = String(raw || '').trim().toLowerCase();
+  return CAT_BY_ID.has(id) ? id : '';
+}
+
 export function groupOf(id) {
   return GROUP_BY_ID.get(String(id || '')) || null;
 }

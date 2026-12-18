@@ -209,7 +209,7 @@ export class ModuleHost {
 
     // 子服务并行后台起，谁都别挡住监听
     for (const mod of deferred) mod.status = MODULE_STATUS.STARTING;
-    this.activating = Promise.allSettled(
+    const activating = Promise.allSettled(
       deferred.map(async (mod) => {
         try {
           await this.#activateOne(mod);
@@ -219,7 +219,15 @@ export class ModuleHost {
           this.logger?.warn('模块启用失败', { module: mod.id, err: err.message });
         }
       })
-    ).then(() => this.syncChannels());
+    )
+      .then(() => this.syncChannels())
+      .catch((err) => this.logger?.warn('模块启动收尾失败', { err: err.message }));
+    // 暴露「还在起」的状态：管理台/导出接口可以等它落定再报总数，
+    // 否则页面会先看到 318 源、两秒后变 449，公告和实际又对不上。
+    this.activating = activating;
+    activating.finally(() => {
+      if (this.activating === activating) this.activating = null;
+    });
     return this.list();
   }
 

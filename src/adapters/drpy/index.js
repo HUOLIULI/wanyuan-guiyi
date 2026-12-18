@@ -45,16 +45,53 @@ export class DrpyAdapter extends BaseAdapter {
     const { exports, rule } = this.sandbox.init();
     this.exports = exports || {};
     // TVBox 的 JS spider 用 `export function __jsEvalReturn(){ return {home, category...} }`，
-    // 不是 drpy 的 home/category 导出；能识别，但需要 cfg.ext 才能初始化。
-    this.spiderHooks = typeof this.exports?.__jsEvalReturn === 'function';
+    // 不是 drpy 的 home/category 导出。以前只记了一个 spiderHooks 标记却从没调用，
+    // 这类源（爱看机器人、布布、灯泡网盘等一大批）会永远空首页。
+    // 先取回钩子集合，再统一走下面的 init。
+    if (typeof this.exports?.__jsEvalReturn === 'function') {
+      const hooks = await this.exports.__jsEvalReturn();
+      if (hooks && typeof hooks === 'object') {
+        this.exports = { ...this.exports, ...hooks };
+        this.spiderHooks = true;
+      }
+    }
     this.rule = rule || {};
-    this.host = normalizeHost(this.meta.host || this.rule.host || this.exports?.meta?.host || '');
+    // 很多 drpy3 脚本把站点写在模块内的 `let host = 'https://...'`，既不在
+    // meta 也不在 rule 里。以前这里只能拿到空 host，接下来凡是相对地址、
+    // Referer、图片补全都会退回「源文件路径」这种非法 URL。把脚本里明确的
+    // host/baseUrl 变量兜底读出来，别让适配层比源本身还瞎。
+    this.host = normalizeHost(
+      this.meta.host || this.rule.host || this.exports?.meta?.host || inferHost(code) || ''
+    );
     if (this.host) this.source.host = this.host;
+
+    // drpy2 的模板源（APPV2 一类）把真实站点放在 hostJs 里，由 rule.params
+    // 在运行时拆出来；不执行 hostJs 就永远没有 host，后续分类/搜索全是非法 URL。
+    // 这里只取 host，不跑 预处理（避免首屏请求在 init 阶段重复/产生副作用）。
+    if (this.rule?.hostJs) {
+      try {
+        const hostValue = await this.sandbox.runHook(this.rule.hostJs, this.source, { rule: this.rule });
+        const next = normalizeHost(hostValue || this.sandbox.ctx?.HOST || this.sandbox.ctx?.HOST_URL || '');
+        if (next) {
+          this.host = next;
+          this.source.host = next;
+        }
+      } catch {
+        // hostJs 失败不阻断加载：保留 meta/脚本推断出的 host，让体检给出真实错误。
+      }
+    }
 
     // 规则里的 headers 支持 MOBILE_UA / PC_UA 占位
     const headers = { ...(this.rule.headers || {}), ...(this.source.headers || {}) };
     for (const [k, v] of Object.entries(headers)) this.client.headers[k] = uaOf(v);
     this.source.headers = headers;
+
+    // 脚本自己的 init(cfg) 必须真的跑：TVBox JS spider 的 HOST、请求头、
+    // cookie 基本都在这里设置；不跑就等于拿一个没配置的源去请求。
+    if (typeof this.exports?.init === 'function') {
+      const ext = parseExt(this.source.extend ?? this.source.ext ?? this.source.raw?.site?.ext ?? {});
+      await this.exports.init({ ...this.source, ext, cfg: { ext } });
+    }
 
     // 脚本顶层可能异步初始化（少数源用 top-level await 的变体），这里交给钩子首调
     this.title = this.meta.title || this.rule.title || this.source.name || this.id;
@@ -83,11 +120,27 @@ export class DrpyAdapter extends BaseAdapter {
   async home() {
     if (this.#has('home')) {
       const ctx = this.sandbox.buildCtx({ rule: this.rule, page: 1 });
-      const result = await this.#exclusive(() => this.exports.home(ctx, {}));
-      const home = normalizeHome(result ?? ctx.__result);
+      // TVBox JS spider 的签名是 home(filter)，drpy 的签名是 home(ctx)。
+      // 之前统一按 drpy 传 ctx，TVBox 源会把 ctx 当成 filter，虽然多数源不用参数，
+      // 但像布布/火云这种把 filter 传进 URL 的源会直接出错。
+      const args = this.spiderHooks ? [{}] : [ctx, {}];
+      const result = parseMaybeJson(
+        (await this.#exclusive(() => this.exports.home(...args))) ?? (this.spiderHooks ? null : ctx.__result)
+      );
+      const home = normalizeHome(result);
+      // drpy3 常见拆法：home() 只回分类，homeVod() 才回首屏内容。
+      // 只调 home 会把「有分类、有内容」的源判成空源，体检直接红。
+      if (!home.items.length && this.#has('homeVod')) {
+        const vodCtx = this.sandbox.buildCtx({ rule: this.rule, page: 1 });
+        const vod = parseMaybeJson(
+          (await this.#exclusive(() => this.exports.homeVod(...(this.spiderHooks ? [] : [vodCtx])))) ??
+            (this.spiderHooks ? null : vodCtx.__result)
+        );
+        home.items = normalizeHome(vod).items;
+      }
       return makeHome({ ...home, items: home.items.map((it) => this.#toMedia(it)) });
     }
-    const classes = parseClasses(this.rule);
+    const classes = await this.#scriptClasses();
     const filters = parseFilters(this.rule.filter);
     return makeHome({ classes, filters, items: [] });
   }
@@ -99,15 +152,26 @@ export class DrpyAdapter extends BaseAdapter {
 
     if (this.#has('category')) {
       const ctx = this.sandbox.buildCtx({ rule: this.rule, page: pg, filter, extend: filter, classId: tid });
-      const result = await this.#exclusive(() => this.exports.category(ctx, tid, pg, filter, filter));
-      return toList(result ?? ctx.__result, pg, this.id, this.host);
+      const result = parseMaybeJson(
+        (await this.#exclusive(() =>
+          this.spiderHooks
+            ? this.exports.category(tid, pg, filter, filter)
+            : this.exports.category(ctx, tid, pg, filter, filter)
+        )) ?? (this.spiderHooks ? null : ctx.__result)
+      );
+      return toList(result, pg, this.id, this.host);
     }
 
     const url = this.#categoryUrl(tid, pg, filter);
     if (!url) throw new AppError(ErrorCode.BAD_REQUEST, `源 ${this.id} 缺少分类地址规则`, 400);
     const html = await this.#fetch(url);
     const listRule = this.rule.一级 || this.rule.推荐;
-    const rows = await extractList({ html, rule: listRule, baseUrl: url, sandbox: this.sandbox });
+    Object.assign(this.sandbox.ctx, {
+      KEY: '', key: '', MY_CATE: tid, MY_PAGE: pg, page: pg, classId: tid
+    });
+    const rows = await extractList({
+      html, rule: listRule, baseUrl: url, sandbox: this.sandbox, input: url
+    });
     return makeList({ items: rows.map((r) => this.#toMedia(r)), page: pg, pageCount: rows.length ? pg + 1 : pg });
   }
 
@@ -118,15 +182,26 @@ export class DrpyAdapter extends BaseAdapter {
 
     if (this.#has('search')) {
       const ctx = this.sandbox.buildCtx({ rule: this.rule, page: pg, key: wd });
-      const result = await this.#exclusive(() => this.exports.search(ctx, wd, quick ? 1 : 0, pg));
-      return toList(result ?? ctx.__result, pg, this.id, this.host);
+      const result = parseMaybeJson(
+        (await this.#exclusive(() =>
+          this.spiderHooks
+            ? this.exports.search(wd, quick ? 1 : 0, pg)
+            : this.exports.search(ctx, wd, quick ? 1 : 0, pg)
+        )) ?? (this.spiderHooks ? null : ctx.__result)
+      );
+      return toList(result, pg, this.id, this.host);
     }
 
     if (!this.rule.searchUrl) throw this.unsupported('search');
     const url = this.#searchUrl(wd, pg);
     const html = await this.#fetch(url);
     const listRule = this.rule.搜索 || this.rule.一级;
-    const rows = await extractList({ html, rule: listRule, baseUrl: url, sandbox: this.sandbox });
+    Object.assign(this.sandbox.ctx, {
+      KEY: wd, key: wd, MY_CATE: '', MY_PAGE: pg, page: pg
+    });
+    const rows = await extractList({
+      html, rule: listRule, baseUrl: url, sandbox: this.sandbox, input: url
+    });
     return makeList({ items: rows.map((r) => this.#toMedia(r)), page: pg, pageCount: rows.length ? pg + 1 : pg });
   }
 
@@ -136,8 +211,12 @@ export class DrpyAdapter extends BaseAdapter {
 
     if (this.#has('detail')) {
       const ctx = this.sandbox.buildCtx({ rule: this.rule, page: 1 });
-      const result = await this.#exclusive(() => this.exports.detail(ctx, rawId));
-      return this.#toDetail(pickDetailObject(result ?? ctx.__result), rawId);
+      const result = parseMaybeJson(
+        (await this.#exclusive(() =>
+          this.spiderHooks ? this.exports.detail(rawId) : this.exports.detail(ctx, rawId)
+        )) ?? (this.spiderHooks ? null : ctx.__result)
+      );
+      return this.#toDetail(pickDetailObject(result), rawId);
     }
 
     const url = this.#detailUrl(rawId);
@@ -148,7 +227,9 @@ export class DrpyAdapter extends BaseAdapter {
     const html = await this.#fetch(url);
     let obj = {};
     if (this.rule.二级) {
-      obj = await extractDetail({ html, rule: this.rule.二级, baseUrl: url, sandbox: this.sandbox });
+      obj = await extractDetail({
+        html, rule: this.rule.二级, baseUrl: url, sandbox: this.sandbox, input: rawId
+      });
     } else {
       obj = guessDetail(html, url);
     }
@@ -167,7 +248,13 @@ export class DrpyAdapter extends BaseAdapter {
 
     if (this.#has('play')) {
       const ctx = this.sandbox.buildCtx({ rule: this.rule, page: 1 });
-      const result = await this.#exclusive(() => this.exports.play(ctx, flag || '', epId, flags || [], vipFlags || []));
+      const result = parseMaybeJson(
+        (await this.#exclusive(() =>
+          this.spiderHooks
+            ? this.exports.play(flag || '', epId, flags || [])
+            : this.exports.play(ctx, flag || '', epId, flags || [], vipFlags || [])
+        )) ?? (this.spiderHooks ? null : ctx.__result)
+      );
       const out = typeof result === 'string' ? { url: result } : result || {};
       const url = out.playUrl || out.url || epId;
       return makePlay({
@@ -212,6 +299,29 @@ export class DrpyAdapter extends BaseAdapter {
     const s = String(url || '').trim();
     if (!s || /^https?:\/\//i.test(s)) return s;
     return this.host ? resolveUrl(this.host, s) : s;
+  }
+
+  /** drpy2 的 class_parse 是脚本分类：`rule.classes = [...]; input = rule.classes`。 */
+  async #scriptClasses() {
+    const run = async (code) => {
+      const ctx = this.sandbox.buildCtx({ rule: this.rule, page: 1 });
+      const result = await this.#exclusive(() =>
+        this.sandbox.runHook(code, null, { rule: this.rule })
+      );
+      const raw = result || this.rule.classes || this.sandbox.ctx?.rule?.classes || ctx.__result;
+      return normalizeHome(Array.isArray(raw) ? { classes: raw } : raw).classes;
+    };
+
+    for (const code of [this.rule?.class_parse, this.rule?.['预处理']]) {
+      if (!code) continue;
+      try {
+        const classes = await run(code);
+        if (classes.length) return classes;
+      } catch {
+        // 继续尝试下一个入口；最后回落到静态 class_name
+      }
+    }
+    return parseClasses(this.rule);
   }
 
   #has(name) {
@@ -286,21 +396,22 @@ export class DrpyAdapter extends BaseAdapter {
     tpl = applyFilterUrl(tpl, this.rule.filter_url, extend);
     tpl = tpl
       .replace(/fyclass/g, encodeURIComponent(classId))
-      .replace(/fypage/g, String(page))
       .replace(/\{cateId\}/g, encodeURIComponent(classId))
       .replace(/\{catePg\}/g, String(page))
       .replace(/\{\{fl\.(\w+)\}\}/g, (_, k) => encodeURIComponent(extend[k] ?? ''));
+    tpl = fillPage(tpl, page);
     return absolutize(tpl, this.host);
   }
 
   #searchUrl(wd, page) {
     let tpl = String(this.rule.searchUrl || '');
     if (!tpl) return '';
-    tpl = tpl
-      .replace(/\*\*/g, encodeURIComponent(wd))
-      .replace(/\{wd\}/g, encodeURIComponent(wd))
-      .replace(/fypage/g, String(page))
-      .replace(/\{pg\}/g, String(page));
+    tpl = fillPage(
+      tpl
+        .replace(/\*\*/g, encodeURIComponent(wd))
+        .replace(/\{wd\}/g, encodeURIComponent(wd)),
+      page
+    ).replace(/\{pg\}/g, String(page));
     return absolutize(tpl, this.host);
   }
 
@@ -308,10 +419,7 @@ export class DrpyAdapter extends BaseAdapter {
     const tpl0 = String(this.rule.detailUrl || '');
     if (!tpl0) return /^https?:\/\//i.test(id) ? id : this.host ? absolutize(id, this.host) : '';
     const fyid = id.includes('$') ? id.split('$').filter(Boolean).pop() : id;
-    const tpl = tpl0
-      .replace(/fyid/g, fyid)
-      .replace(/\{id\}/g, fyid)
-      .replace(/fypage/g, '1');
+    const tpl = fillPage(tpl0.replace(/fyid/g, fyid).replace(/\{id\}/g, fyid), 1);
     return absolutize(tpl, this.host);
   }
 }
@@ -319,6 +427,7 @@ export class DrpyAdapter extends BaseAdapter {
 /** drpy3 home 结果 → 统一 Home。 */
 export function normalizeHome(input = {}) {
   const out = { classes: [], items: [], filters: [] };
+  input = parseMaybeJson(input);
   if (!input || typeof input !== 'object') return out;
 
   const classes = input.class || input.classes || input.categories || [];
@@ -395,6 +504,7 @@ export function parseFilters(input) {
 }
 
 function toList(result, page, sourceId = '', base = '') {
+  result = parseMaybeJson(result);
   const items = normalizeListItems(result, sourceId, base);
   return makeList({
     items,
@@ -427,6 +537,7 @@ function isPlainObject(value) {
 }
 
 function pickDetailObject(result) {
+  result = parseMaybeJson(result);
   if (!result) return {};
   if (Array.isArray(result)) return result[0] || {};
   if (Array.isArray(result.list)) return result.list[0] || {};
@@ -447,12 +558,37 @@ function toObject(extend) {
 
 function applyFilterUrl(tpl, filterUrl, extend) {
   if (!filterUrl) return tpl;
-  const filled = String(filterUrl).replace(
-    /\{\{\s*fl\.(\w+)\s*(?:or\s*["']([^"']*)["'])?\s*\}\}/g,
-    (_, key, fallback) => encodeURIComponent(extend[key] ?? fallback ?? '')
-  );
+  // `{{fl.sort or 75}}` 这种不带引号的默认值在 drpy 源里非常常见；
+  // 之前只认 `or "75"`，模板原样发给站点，分类页必然 404/空。
+  const filled = String(filterUrl)
+    .replace(
+      /\{\{\s*fl\.(\w+)\s*(?:or\s*["']([^"']*)["'])?\s*\}\}/g,
+      (_, key, fallback) => encodeURIComponent(extend[key] ?? fallback ?? '')
+    )
+    .replace(
+      /\{\{\s*fl\.(\w+)\s*or\s*([\w.-]+)\s*\}\}/g,
+      (_, key, fallback) => encodeURIComponent(extend[key] ?? fallback)
+    );
   if (!filled) return tpl;
-  return tpl + (tpl.includes('?') ? '&' : '?') + filled.replace(/^[?&]/, '');
+  const body = filled.replace(/^[?&]/, '');
+  // drpy 的 filter_url 不是追加参数：`url` 里的 `fyfilter` 就是它的占位符。
+  // 以前直接拼成 `?fyfilter&classid=...`，站点拿到一个字面量 fyfilter，分类页永远空。
+  if (/fyfilter/.test(tpl)) return tpl.replace(/fyfilter/g, body);
+  return tpl + (tpl.includes('?') ? '&' : '?') + body;
+}
+
+/** drpy 的 fypage 允许算术，如 `(fypage-1)*21`；不能把表达式原样发给站点。 */
+function fillPage(tpl, page) {
+  const pg = Math.max(1, Number(page) || 1);
+  let out = String(tpl);
+  out = out.replace(/\(?\s*fypage\s*-\s*1\s*\)?\s*\*\s*(\d+)/gi, (_, n) => String((pg - 1) * Number(n)));
+  out = out.replace(/\(?\s*fypage\s*\+\s*(\d+)\s*\)?/gi, (_, n) => String(pg + Number(n)));
+  out = out.replace(/\(?\s*fypage\s*-\s*1\s*\)?/gi, String(pg - 1));
+  out = out.replace(/fypage\s*\*\s*(\d+)/gi, (_, n) => String(pg * Number(n)));
+  out = out.replace(/fypage/gi, String(pg));
+  // `offset=((fypage-1)*21)` 替换后是 `(0)`，部分站点不接受带括号的数值。
+  out = out.replace(/\((\d+)\)/g, '$1');
+  return out;
 }
 
 function absolutize(url, host) {
@@ -475,6 +611,47 @@ function normalizeHost(host) {
   }
   if (!/^https?:\/\//i.test(h)) h = 'https://' + h;
   return h.replace(/\/+$/, '');
+}
+
+/**
+ * drpy3 的钩子大量返回 `JSON.stringify({...})`，不是对象。
+ * 以前直接把字符串丢给 normalizeHome / toList，读 `.list` 永远是空，
+ * 结果就是「脚本明明返回了 20 条，体检却记 0 条」。这里只解析“看起来像
+ * JSON 的字符串”，普通播放地址、HTML 片段原样返回，避免误伤。
+ */
+/** TVBox 的 ext 可能是对象，也可能是 JSON 字符串；别把字符串直接丢给 cfg.ext.host。 */
+function parseExt(value) {
+  if (value && typeof value === 'object') return value;
+  if (typeof value !== 'string' || !value.trim()) return {};
+  const text = value.trim();
+  if (!text.startsWith('{')) return { ext: text };
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { ext: text };
+  }
+}
+
+function parseMaybeJson(value) {
+  if (typeof value !== 'string') return value;
+  const text = value.trim();
+  if (!text || !/^[[{]/.test(text)) return value;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return value;
+  }
+}
+
+/** 从不带 meta 的脚本里兜底找站点根，优先 host/baseUrl 变量，其次首个绝对地址。 */
+function inferHost(code) {
+  const text = String(code || '');
+  const named = /(?:^|\n)\s*(?:let|var|const)?\s*(?:host|HOST|baseUrl|BASE_URL|siteUrl|SITE_URL)\s*=\s*['"](https?:\/\/[^'"]+)['"]/i.exec(
+    text
+  );
+  if (named) return named[1];
+  const first = /['"](https?:\/\/[^'"\s]+)['"]/i.exec(text);
+  return first ? first[1] : '';
 }
 
 function guessDetail(html = '', url = '') {

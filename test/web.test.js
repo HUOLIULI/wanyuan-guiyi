@@ -78,3 +78,16 @@ test('模块自带前端必须成对声明', () => {
     assert.ok(m.webEntry.startsWith(m.webAlias), `${id} 的 webEntry 必须挂在 webAlias 下`);
   }
 });
+
+test('管理台第一屏保留阅读 / 音乐前端入口', () => {
+  const page = fs.readFileSync(path.join(ROOT, 'src/server/admin/page.html'), 'utf8');
+  const core = fs.readFileSync(path.join(ROOT, 'src/server/admin/app/00-core.js'), 'utf8');
+  // 收口成「源 / 接入 / 系统」后，成品前端仍必须能从第一屏点进去，不能只留旧书签。
+  assert.match(page, /id="frontRead"[^>]*href="\/app\/"/);
+  assert.match(page, /id="frontMusic"[^>]*href="\/app\/#music"/);
+  assert.match(core, /#frontRead/);
+  assert.match(core, /#frontMusic/);
+  // 带 #hash 的地址不能把 token 拼到 hash 后面，否则服务端收不到。
+  assert.match(core, /var hash = ''/);
+  assert.match(core, /\+ hash/);
+});

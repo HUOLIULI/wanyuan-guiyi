@@ -177,6 +177,7 @@ export function normalizeManifest(raw = {}, { dir = '', origin = '' } = {}) {
       shim: Boolean(svc.shim),
       // 原包把回环地址写进 JSON/HTML 时，桥把它改写成对外地址
       rewriteUrls: Boolean(svc.rewriteUrls),
+      rewriteManifest: Boolean(svc.rewriteManifest),
       // 原包把完整模块前缀写进自己的路由（go-music-dl 的 /m/musicbox/...），桥转发时保留前缀
       keepPrefix: Boolean(svc.keepPrefix),
       // 子服务固定鉴权头（hongguo 的 Bearer），只由模块声明注入

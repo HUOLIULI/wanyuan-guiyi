@@ -4,11 +4,11 @@
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { Readable } from 'node:stream';
-import { Router, sendJson, sendText, sendBody, parseQuery, baseUrlOf, corsHeaders, checkAuth } from './http.js';
+import { Router, sendJson, sendText, sendBody, parseQuery, baseUrlOf, corsHeaders, checkAuth, authCookie } from './http.js';
 import { registerV1 } from './v1.js';
 import { registerRepo } from './repo.js';
-import { CATEGORIES } from '../core/taxonomy.js';
-import { handleT4, buildT4Config, findEntryByKey } from './t4.js';
+import { categoryIdOf } from '../core/taxonomy.js';
+import { handleT4, findEntryByKey } from './t4.js';
 import { registerPool } from './pool.js';
 import { registerHealth, untrustedSourceIds } from './health.js';
 import { registerIptv, handleTv } from './iptv.js';
@@ -21,7 +21,8 @@ import { registerClassScan } from './classes.js';
 import { registerPrune } from './prune.js';
 import { registerPatrol } from './patrol.js';
 import { registerRevive } from './revive.js';
-import { registerExport } from './export.js';
+import { handleExport, buildT4ForRequest } from './export.js';
+import { registerShells } from './shells.js';
 import { registerTaxonomy } from './taxonomy.js';
 import { registerMusic } from './music.js';
 import { buildDsConfig, buildSingleConfig, handleSiteApi } from './site-api.js';
@@ -29,10 +30,12 @@ import { handleCms } from './cms.js';
 import { handleJddCms, handleJddPlay } from './routes/jdd.js';
 import { handleHgCms, handleHgPlay } from './routes/hongguo.js';
 import { registerJx, handleJxParse } from './routes/jx.js';
+import { registerShelf } from './routes/shelf.js';
 import { renderIndex } from './admin.js';
 import { readAdminFont } from './admin-assets.js';
 import { APP_HTML, APP_CSS, APP_JS } from './web.js';
 import { AppError, ErrorCode, toErrorPayload } from '../core/errors.js';
+import { isAuthFreePath } from './auth-paths.js';
 import { assertPublicUrl, assertSafeBind } from '../core/http.js';
 import { isPlaylist, rememberBase, recentPlaylistBases, rewritePlaylist } from '../core/hls.js';
 import { proxyTailOf, proxyTokenOf } from '../core/proxy-path.js';
@@ -64,10 +67,11 @@ export function createServer(ctx) {
   registerPrune(router, ctx);
   registerPatrol(router, ctx);
   registerRevive(router, ctx);
-  registerExport(router, ctx);
+  registerShells(router, ctx);
   registerTaxonomy(router, ctx);
   registerMusic(router, ctx);
   registerJx(router, ctx);
+  registerShelf(router, ctx);
   // 模块自己声明的原生路由（/api/v1/modules/<id>/...）。模块在启动时就全部登记，
   // 启用/停用只影响动作能不能跑，不影响路由表 —— 改路由表要重启，那是壳子最烦的事。
   for (const route of ctx.modules?.routes?.() || []) router.add(route.method, route.path, route.handler);
@@ -163,21 +167,25 @@ export function createServer(ctx) {
         }
         return false;
       })();
-      const authFree =
-        pathname === '/' ||
-        pathname === '/admin/fonts' ||
-        pathname.startsWith('/admin/fonts/') ||
-        pathname === '/app' ||
-        pathname.startsWith('/app/') ||
-        moduleWebAlias ||
-        pathname === '/tv' ||
-        pathname.startsWith('/tv/') ||
-        pathname === '/cat' ||
-        pathname.startsWith('/cat/') ||
-        pathname === '/favicon.ico' ||
-        pathname === '/healthz';
+      const authFree = isAuthFreePath(pathname, moduleWebAlias);
       if (config.token && !authFree && !checkAuth(req, url, config.token, pathToken)) {
         throw new AppError(ErrorCode.UNAUTHORIZED, '缺少或错误的访问令牌', 401);
+      }
+      // 模块前端资源是绝对路径，子请求不带 ?token=：首次带 token 打开 /m/<id>/ 时种同源 Cookie。
+      // 只种模块页，不把 token 扩散到全站静态资源；HttpOnly 防脚本读取。
+      if (config.token && pathname.startsWith('/m/') && req.method === 'GET'
+        && url.searchParams.get('token') === config.token) {
+        res.setHeader('Set-Cookie', authCookie(config.token));
+      }
+
+      // ---- LX 根路径 API：页面里写死 /api/custom-source/*、/api/user/* ----
+      // 这些不是万源的源接口，不能落到 /api/<key> 的 drpy 路由；原样转给 music 子服务。
+      const lxRootApi = /^\/api\/(?:custom-source|user|admin)(?:\/|$)/.test(pathname) || pathname === '/api/status';
+      if (lxRootApi) {
+        const lx = ctx.modules && typeof ctx.modules.get === 'function' ? ctx.modules.get('music') : null;
+        if (!lx) throw new AppError(ErrorCode.NOT_FOUND, 'LX 音乐模块未安装', 404);
+        await lx.handleRaw(req, res, pathname);
+        return;
       }
 
       // ---- 出口频道：?channel=adult 或 /t4-adult.json、/json/adult.json 这类别名 ----
@@ -195,6 +203,12 @@ export function createServer(ctx) {
         Boolean(jsonFile) ||
         pathname === '/api.php/provide/vod' ||
         Boolean(cmsWithToken);
+      // 纯净出口免 token，但同一个 URL 加 ?channel=adult 不能绕开鉴权；
+      // 否则 /t4.json?channel=adult 会变成一条白拿圣人源的旁路。
+      if (config.token && isOutlet && outletChannel !== 'pure'
+        && !checkAuth(req, url, config.token, pathToken)) {
+        throw new AppError(ErrorCode.UNAUTHORIZED, '缺少或错误的访问令牌', 401);
+      }
       if (outletChannel === 'adult' && isOutlet) ctx.channels?.assertOpen('adult');
 
       // ---- 静态噪音：壳子会反复探 favicon，回 204 免得刷日志 ----
@@ -265,29 +279,26 @@ export function createServer(ctx) {
         return await handleJxParse(ctx, req, res, jxName, parseQuery(url));
       }
 
+      // ---- 导出（裸 JSON，不套 {code,msg,data}）----
+      // 页面公告统一读 /api/v1/shells；这里只保留真正给壳子的裸导出。
+      if (isRead && pathname.startsWith('/export/') && pathname.endsWith('.json')) {
+        const out = await handleExport(ctx, pathname, url, baseUrlOf(req, config));
+        logger?.info('配置导出', { path: pathname, count: out.count, channel: out.channel || 'pure' });
+        return sendJson(res, 200, out.data);
+      }
+
       // ---- T4 配置 ----
+      // 与 /export/t4.json 共用同一套筛源与构建器；这里只做出口/查询参数适配，
+      // 不再维护第二份“哪些源该出”的判断。
       if (isRead && (pathname === '/t4.json' || pathname === '/t4-adult.json' || pathname === '/api/v1/t4.json' || pathname === '/t4/pure.json' || pathname === '/t4/adult.json' || pathname === '/t4/all.json')) {
-        // 默认就是可信出源：未测、失败、停用的源都不进入 T4 配置。
-        // 需要排障时显式加 ?quality=all 才看全量；only_working=1 保留兼容。
-        const qualityMode = url.searchParams.get('quality') || 'trusted';
-        const exclude = qualityMode === 'all' ? null : await untrustedSourceIds(ctx);
-        return sendJson(
-          res,
-          200,
-          buildT4Config({
-            registry: ctx.registry,
-            baseUrl: baseUrlOf(req, config),
-            token: config.token,
-            liveUrl: hasLiveChannels(ctx) ? `${baseUrlOf(req, config)}/tv/all.txt` : '',
-            exclude,
-            // JX 解析器随配置下发；没有规则时就是空数组，壳子不会多出一个空解析器
-            parses: ctx.jx?.t4Parses({ baseUrl: baseUrlOf(req, config), token: config.token }) || [],
-            // 一个出口一套配置：圣人出口只列圣人源，纯净出口永不列圣人源，all 才两边都要
-            channel: outletChannel,
-            // ?cat=film 只出这一类：分类不再只是页面上的标签，壳子也能按类拿配置
-            group: normalizeCat(url.searchParams.get('cat'))
-          })
-        );
+        const base = baseUrlOf(req, config);
+        const out = await buildT4ForRequest(ctx, {
+          baseUrl: base,
+          query: url.searchParams,
+          forcedChannel: outletChannel,
+          liveUrl: hasLiveChannels(ctx) ? `${base}/tv/all.txt` : ''
+        });
+        return sendJson(res, 200, out.data);
       }
 
       // ---- DSPlayer / TVBox 配置（drpy-node 同结构：type=4，每源一条 api） ----
@@ -301,7 +312,7 @@ export function createServer(ctx) {
           token: config.token,
           liveUrl: hasLiveChannels(ctx) ? `${base}/tv/all.txt` : '',
           channel: outletChannel,
-          group: normalizeCat(url.searchParams.get('cat')),
+          group: categoryIdOf(url.searchParams.get('cat')),
           parses: ctx.jx?.t4Parses({ baseUrl: base, token: config.token }) || [],
           // 聚合配置与 T4 同步默认闸门；单源配置不排除，否则用户点名单条会拿到空配置。
           exclude: aggregate && url.searchParams.get('quality') !== 'all' ? await untrustedSourceIds(ctx) : null
@@ -729,7 +740,14 @@ export function startServer(ctx) {
   // 直接调用 startServer 的入口也要过同一道安全闸门，不能只靠 CLI。
   assertSafeBind(config);
   return new Promise((resolve, reject) => {
-    server.once('error', reject);
+    server.once('error', (err) => {
+      if (err?.code === 'EADDRINUSE') {
+        const port = Number(config.port) || 8080;
+        err.message = `端口 ${port} 已被占用（可能已经有一个万源归一在跑）。` +
+          `可停掉旧实例，或换端口启动：WANYUAN_PORT=${port + 1} npm start`;
+      }
+      reject(err);
+    });
     server.listen(Number(config.port) || 8080, config.host || '127.0.0.1', () => {
       const addr = server.address();
       const proxy = String(process.env.WANYUAN_PROXY || '').trim();
@@ -754,11 +772,6 @@ export function startServer(ctx) {
  *   /json/pure.json、?channel=pure                    → pure
  * 其余一律纯净：默认安全，错判的代价最小。
  */
-/** ?cat= 只接受字典里的分类 id；写错就当没写，别让壳子拿到空配置还以为是源没了。 */
-function normalizeCat(raw) {
-  const id = String(raw || '').trim().toLowerCase();
-  return CATEGORIES.some((c) => c.id === id) ? id : '';
-}
 
 function outletChannelOf(url, pathname) {
   const q = String(url.searchParams.get('channel') || '').toLowerCase();

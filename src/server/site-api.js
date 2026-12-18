@@ -10,7 +10,7 @@
  *   1. /api/<key|源名>  → 与 /t4/<key> 同一实现（T4/CMS 两套参数都吃）
  *   2. /json/all.json   → 与 drpy-node 的 /json 输出同结构的配置（type=4，每源一条）
  */
-import { buildT4Config, categoryOf, findEntryByKey, handleT4, t4KeyOf, tagNameOf } from './t4.js';
+import { buildT4Config, findEntryByKey, handleT4 } from './t4.js';
 import { AppError, ErrorCode } from '../core/errors.js';
 
 /**
@@ -28,27 +28,23 @@ export async function handleSiteApi(ctx, target, query, baseUrl) {
  * type=4 是 drpy-node 的固定值：纯 HTTP，不需要插件，壳子按 T4 参数发请求。
  */
 export function buildDsConfig({ registry, baseUrl, token = '', only = '', liveUrl = '', channel = '', group = '', exclude = null, parses = [] }) {
-  const sites = [];
-  for (const entry of registry.list({ enabled: true, channel, group: group || undefined })) {
-    if (exclude && exclude.has(entry.id)) continue;
-    const key = t4KeyOf(entry.id);
-    if (only && only !== key && only !== entry.id) continue;
-    sites.push({
-      key,
-      name: tagNameOf(entry.name, entry.mediaType),
-      类型: categoryOf(entry.mediaType),
-      type: 4,
-      api: `${baseUrl}/api${token ? `/${token}` : ''}/${key}`,
-      searchable: 1,
-      quickSearch: 1,
-      filterable: 1,
-      ext: ''
-    });
-  }
-  // 直播挂到 lives：TVBox 系壳子读这里就能看到频道表；不吃 lives 的壳子忽略这个字段，无副作用。
-  // type=0 是 txt（DIYP 口径），与 /tv/all.txt 的输出格式对应
-  const lives = liveUrl ? [{ name: '万源归一', type: 0, url: liveUrl, playerType: 1 }] : [];
-  return { sites, parses: Array.isArray(parses) ? parses : [], lives, flags: [], spider: '', rule: '' };
+  // 兼容层不再维护第二套 sites 结构：T4 才是唯一协议，/api 只是同一批站点
+  // 换一条 api 路径。这样 searchable/filterable/类型/[书] 标签不会两边漂移。
+  const t4 = buildT4Config({ registry, baseUrl, token, liveUrl, channel, group, exclude, parses });
+  const sites = t4.sites
+    .filter((site) => !only || only === site.key || only === site.wanyuanId)
+    .map((site) => ({
+      ...site,
+      api: `${baseUrl}/api${token ? `/${encodeURIComponent(token)}` : ''}/${site.key}`
+    }));
+  return {
+    sites,
+    parses: t4.parses,
+    lives: t4.lives,
+    flags: t4.flag,
+    spider: '',
+    rule: ''
+  };
 }
 
 /** 单源配置：/json/<key>.json，只含这一条。 */
