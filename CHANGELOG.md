@@ -1,3 +1,8 @@
+## v3.5.1
+
+- DSPlayer 手机服务包（arm64）补齐 LX 兼容：`music-tag-native` 的 Linux arm64 绑定时回退到 Android arm64；原生绑定仍不可用时，LX 只停用标签写入，不再导致整个子服务退出。
+- `npm run pack:plugin:arm64` 自动应用 LX 手机补丁。
+
 ## v3.5.0
 
 - 解析：新增 drpy-node 兼容的 JX 规则层，支持 `const jx + lazy()` 形态的 `config/jx/*.js`、CommonJS `.cjs` 和声明式 `*.json`
