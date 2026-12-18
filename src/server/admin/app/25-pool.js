@@ -184,7 +184,16 @@
     var pct = total ? Math.round(trusted / total * 100) : 0;
     var totalEl = $('#poolTotal'); if (totalEl) totalEl.textContent = String(trusted);
     var bar = $('#poolEnableBar'); if (bar) bar.style.width = pct + '%';
-    var pctEl = $('#poolEnablePct'); if (pctEl) pctEl.textContent = pct + '%';
+    var pctEl = $('#poolEnablePct'); if (pctEl) pctEl.textContent = trusted + ' / ' + total;
+    // 质量环：可信 / 异常 / 未测三段。数字不是装饰，直接对应闸门口径。
+    var ring = $('#poolQualityRing');
+    if (ring) {
+      var badPct = total ? Math.round(((s.bad || 0) / total) * 100) : 0;
+      var badEnd = Math.min(100, pct + badPct);
+      ring.style.background = 'conic-gradient(var(--ok-ink) 0 ' + pct + '%, var(--bad-ink) ' + pct + '% ' + badEnd + '%, rgba(255,255,255,.08) ' + badEnd + '% 100%)';
+      ring.setAttribute('aria-label', '可信出源 ' + trusted + ' 条，占 ' + pct + '%；异常 ' + (s.bad || 0) + ' 条；未测 ' + (s.untested || 0) + ' 条');
+    }
+    var ringPct = $('#poolRingPct'); if (ringPct) ringPct.textContent = pct + '%';
     var sub = $('#poolEnableSub'); if (sub) sub.textContent = '默认出源 · 拦截 ' + (s.bad || 0) + ' · 未测 ' + (s.untested || 0);
     var ai = s.ai || {};
     var live = s.live || 0;

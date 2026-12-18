@@ -36,6 +36,34 @@
     }, { passive: true });
   }
 
+  // v2.9.2：只给首屏 Bento 做 1.4° 以内的指针倾斜与局部高光。
+  // 表格、筛选、按钮不动——数据区一歪，阅读成本立刻上来。
+  function initGlassTilt(){
+    if (!window.matchMedia || !window.matchMedia('(pointer:fine)').matches) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    var cards = document.querySelectorAll('.pool-bento .bento-main,.pool-bento .bento-types,.pool-bento .bento-mini');
+    Array.prototype.forEach.call(cards, function(card){
+      function move(ev){
+        var r = card.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        var px = Math.max(0, Math.min(100, (ev.clientX - r.left) / r.width * 100));
+        var py = Math.max(0, Math.min(100, (ev.clientY - r.top) / r.height * 100));
+        card.style.setProperty('--lx', px.toFixed(1) + '%');
+        card.style.setProperty('--ly', py.toFixed(1) + '%');
+        card.style.setProperty('--rx', ((0.5 - py / 100) * 1.4).toFixed(2) + 'deg');
+        card.style.setProperty('--ry', ((px / 100 - 0.5) * 1.4).toFixed(2) + 'deg');
+      }
+      function leave(){
+        card.style.setProperty('--rx', '0deg');
+        card.style.setProperty('--ry', '0deg');
+        card.style.setProperty('--lx', '18%');
+        card.style.setProperty('--ly', '0%');
+      }
+      card.addEventListener('pointermove', move, { passive: true });
+      card.addEventListener('pointerleave', leave, { passive: true });
+    });
+  }
+
   function initSkins(){
     var saved = '';
     try { saved = localStorage.getItem('wy.skin') || ''; } catch (e) {}
@@ -191,6 +219,7 @@
   }
 
   initSkins();
+  initGlassTilt();
   initLiquidPointer();
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', function(){ initCommandDeck(); initMobileFilterDeck(); });

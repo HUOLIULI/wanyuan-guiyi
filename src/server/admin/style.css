@@ -4221,3 +4221,144 @@ body[data-skin]{
   #poolBody td.l-status .sub{margin:0;white-space:normal;overflow:visible;text-overflow:clip}
   #poolBody td.l-act{margin-top:8px}
 }
+
+/* ═══════════════════════════════════════════════════════════════════════
+   v2.9.2 · Glass Engine
+   把前面几轮叠上去的紫色雾光收掉，改成一套可复用的玻璃 token：
+   - 玻璃本体：一层冷色折射底 + 一层局部高光，不再四层渐变互相打架
+   - 边缘：conic 折射rim（不是普通 1px 边框），只作用在首屏 Bento
+   - 光源：指针位置写入 --lx/--ly，倾斜限制在 1.4° 内
+   - 表格/筛选/按钮不参与倾斜，数据区优先保证可读
+   ═══════════════════════════════════════════════════════════════════════ */
+
+body[data-skin]{
+  --glass-blur:30px;
+  --glass-sat:1.72;
+  --glass-bright:1.06;
+  --glass-fill:color-mix(in srgb,var(--sk-panel) 72%,transparent);
+  --glass-fill2:color-mix(in srgb,var(--sk-bg) 84%,transparent);
+  --glass-edge:color-mix(in srgb,var(--sk-rim) 72%,transparent);
+  --glass-edge-hi:color-mix(in srgb,var(--sk-rim) 92%,#fff 8%);
+  --glass-shadow:0 30px 74px -46px #000,0 0 46px -26px var(--sk-halo);
+}
+
+.bento-score{display:flex;align-items:center;justify-content:space-between;gap:12px;position:relative;z-index:1;margin:10px 0 4px}
+.bento-score .bento-total{margin:0;min-width:0}
+.quality-ring{
+  --p:0;--b:0;
+  position:relative;flex:0 0 auto;width:84px;height:84px;border-radius:50%;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+  background:conic-gradient(rgba(255,255,255,.08) 0 100%);
+  box-shadow:
+    0 0 0 1px var(--sk-rim2),
+    0 18px 42px -28px #000,
+    inset 0 0 20px rgba(255,255,255,.05);
+}
+.quality-ring::before{
+  content:"";position:absolute;inset:8px;border-radius:50%;
+  background:
+    radial-gradient(100% 100% at 30% 0%,rgba(255,255,255,.09),transparent 58%),
+    color-mix(in srgb,var(--sk-bg) 86%,transparent);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.18),inset 0 0 22px rgba(0,0,0,.58);
+  pointer-events:none;
+}
+.quality-ring b,.quality-ring em{position:relative;z-index:1;font-style:normal;line-height:1}
+.quality-ring b{font:680 18px/1 var(--mono);letter-spacing:-.04em;color:var(--sk-ink)}
+.quality-ring em{font:500 7px/1 var(--mono);letter-spacing:.06em;color:var(--sk-muted)}
+
+body[data-skin] .bento-main,
+body[data-skin] .bento-types,
+body[data-skin] .bento-mini{
+  border:1px solid var(--glass-edge);
+  border-top-color:var(--glass-edge-hi);
+  background:
+    radial-gradient(130% 100% at var(--lx,18%) var(--ly,0%),rgba(255,255,255,.11),transparent 46%),
+    linear-gradient(145deg,color-mix(in srgb,var(--sk-acc) 7%,transparent),transparent 42%),
+    linear-gradient(180deg,var(--glass-fill),var(--glass-fill2));
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.36),
+    inset 0 -1px 0 rgba(255,255,255,.035),
+    inset 0 0 0 1px rgba(255,255,255,.035),
+    var(--glass-shadow);
+  -webkit-backdrop-filter:blur(var(--glass-blur)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
+  backdrop-filter:blur(var(--glass-blur)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
+  transform:perspective(1200px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));
+  transform-style:preserve-3d;
+  will-change:transform;
+  transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease;
+}
+
+/* 折射边：用 conic 渐变在 1px 环上跑一圈冷光，代替普通边框 */
+body[data-skin] .bento-main::before,
+body[data-skin] .bento-types::before,
+body[data-skin] .bento-mini::before{
+  content:"";position:absolute;inset:0;z-index:2;border-radius:inherit;padding:1px;pointer-events:none;
+  background:conic-gradient(from 210deg at 50% 50%,
+    transparent 0 58%,
+    color-mix(in srgb,var(--sk-acc) 62%,transparent) 66%,
+    transparent 74%,
+    transparent 100%);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+  -webkit-mask-composite:xor;
+  mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+  mask-composite:exclude;
+  opacity:.92;
+}
+
+/* 镜面高光：跟随指针，慢扫；只叠光，不改变内容对比 */
+body[data-skin] .bento-main::after,
+body[data-skin] .bento-types::after,
+body[data-skin] .bento-mini::after{
+  content:"";position:absolute;inset:0;width:100%;height:100%;z-index:3;border-radius:inherit;pointer-events:none;
+  background:
+    radial-gradient(240px circle at var(--lx,22%) var(--ly,0%),rgba(255,255,255,.15),transparent 60%),
+    linear-gradient(112deg,transparent 38%,rgba(255,255,255,.10) 48%,transparent 58%);
+  background-size:auto,260% 100%;
+  opacity:.55;mix-blend-mode:screen;
+  animation:wy-specular 11s ease-in-out infinite;
+}
+
+body[data-skin] .bento-main:hover,
+body[data-skin] .bento-types:hover,
+body[data-skin] .bento-mini:hover{
+  border-color:var(--glass-edge-hi);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.46),
+    inset 0 -1px 0 rgba(255,255,255,.04),
+    inset 0 0 0 1px rgba(255,255,255,.05),
+    0 34px 80px -46px #000,
+    0 0 58px -24px var(--sk-halo);
+}
+
+body[data-skin] .pool-bento::before{
+  inset:-42px -26px -34px;
+  background:
+    radial-gradient(42% 58% at 10% 0%,var(--sk-glow),transparent 68%),
+    radial-gradient(38% 54% at 94% 8%,var(--sk-glow2),transparent 70%),
+    radial-gradient(46% 60% at 58% 108%,var(--sk-glow),transparent 72%);
+  filter:blur(42px);opacity:.68;
+}
+
+@media (max-width:900px){
+  body[data-skin] .bento-main,
+  body[data-skin] .bento-types,
+  body[data-skin] .bento-mini{
+    transform:none;will-change:auto;
+    --glass-blur:26px;
+  }
+  .quality-ring{width:72px;height:72px}
+  .quality-ring::before{inset:7px}
+  .quality-ring b{font-size:15px}
+  .quality-ring em{font-size:7px}
+}
+@media (max-width:380px){
+  .bento-score{gap:8px}
+  .bento-score .bento-total b{font-size:40px}
+  .quality-ring{width:64px;height:64px}
+  .quality-ring b{font-size:14px}
+}
+@media (prefers-reduced-motion:reduce){
+  body[data-skin] .bento-main,
+  body[data-skin] .bento-types,
+  body[data-skin] .bento-mini{transform:none;will-change:auto}
+}
