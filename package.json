@@ -22,6 +22,7 @@
     "demo": "node scripts/demo.mjs",
     "lint": "node scripts/lint.mjs",
     "pack:plugin": "bash scripts/build-plugin.sh",
+    "pack:plugin:arm64": "bash scripts/build-plugin.sh --arm64",
     "pack:green": "bash scripts/build-portable.sh",
     "arch": "node scripts/check-arch.mjs",
     "ui": "node scripts/check-ui.mjs",

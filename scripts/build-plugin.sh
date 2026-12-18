@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # 打一个 DSPlayer 服务包（type=server）：跑在手机/盒子本机，不需要公网、不需要隧道。
 #
-# 用法：bash scripts/build-plugin.sh
-# 产物：dist/wanyuan-<version>.zip
+# 用法：bash scripts/build-plugin.sh [--arm64]
+# 产物：dist/wanyuan-<version>.zip（--arm64 时为 wanyuan-<version>-arm64.zip）
 # 安装：DSPlayer → 插件 → 导入（选该 zip）→ 先装 nodejs 运行时插件 → 服务页启动「万源归一」
 #
 # 包结构必须严格按 DSPlayer 的服务包规范（lib/services/plugin_market/market_manager.dart
@@ -15,8 +15,17 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+# --arm64：只打 Android arm64 的 DSPlayer 服务包，去掉 x64/macOS/Windows 二进制和
+# x64 专用子模块（jdd / hongguo / musicbox）。不传时保持原来的全平台服务包。
+MOBILE=0
+for a in "$@"; do
+  case "$a" in --arm64|--mobile|--phone) MOBILE=1 ;; esac
+done
+
 VER="$(node -p "require('./package.json').version")"
-NAME="wanyuan-$VER"
+SUFFIX=""
+if [ "$MOBILE" = "1" ]; then SUFFIX="-arm64"; fi
+NAME="wanyuan-$VER$SUFFIX"
 OUT="$ROOT/dist"
 WORK="$(mktemp -d)"
 APP="$WORK/wanyuan"
@@ -28,6 +37,10 @@ mkdir -p "$APP" "$OUT"
 cp -r src "$APP/"
 # 通用应用：apps/builtin 声明 + apps/local 用户项目入口
 [ -d apps ] && cp -r apps "$APP/" || true
+if [ "$MOBILE" = "1" ]; then
+  # 这三个模块带 x64 专用二进制，DSPlayer 的 node24-arm64 启动不了
+  for m in jdd hongguo musicbox; do rm -rf "$APP/apps/builtin/$m"; done
+fi
 # 示例源随包走：Python / drpy 源是文件形态，不带着就只剩配置里一条空壳
 [ -d examples ] && cp -r examples "$APP/" || true
 [ -d scripts ] && cp -r scripts "$APP/" || true
@@ -56,6 +69,9 @@ if [ -d vendor/projects ]; then
   for d in vendor/projects/*/; do
     [ -d "$d" ] || continue
     name="$(basename "$d")"
+    if [ "$MOBILE" = "1" ]; then
+      case "$name" in djnode|hongguo-multi-tv-openapi|go-music-dl) continue ;; esac
+    fi
     cp -r "$d" "$APP/vendor/projects/$name"
     rm -rf "$APP/vendor/projects/$name/data" \
            "$APP/vendor/projects/$name/logs" \
@@ -70,6 +86,17 @@ if [ -d vendor/projects ]; then
   done
 fi
 [ -d vendor/collections ] && mkdir -p "$APP/vendor" && cp -r vendor/collections "$APP/vendor/" || true
+
+# 手机 arm64：fpcalc 只留 Linux arm64，music-tag 只留 Android arm64，去掉 win/mac/x64 原生包
+if [ "$MOBILE" = "1" ]; then
+  LX="$APP/vendor/projects/lx-music-sync-server"
+  if [ -d "$LX" ]; then
+    rm -f "$LX/public/music/bin/fpcalc-macos"           "$LX/public/music/bin/fpcalc-win-x64.exe"           "$LX/public/music/bin/fpcalc-linux-x64"
+    rm -rf "$LX/node_modules/music-tag-native-linux-x64-gnu"
+    find "$LX/node_modules" -type d \( -name 'win32-*' -o -name 'darwin-*' -o -name 'linux-x64' \) -prune -exec rm -rf {} + 2>/dev/null || true
+  fi
+  echo "   手机裁剪：已去掉 x64/macOS/Windows 二进制与 x64 专用模块"
+fi
 
 # ---- 配置：清掉口令、只带启用中的源 ----
 mkdir -p "$APP/config"
@@ -146,9 +173,10 @@ for (const f of [
       if (fs.existsSync(path.join(dir, name, 'manifest.json'))) ids.push(name);
     }
   }
-  // 通用应用只有 app.json：漏掉它们，装到壳子里会看到四个子服务「没装」。
+  // 通用应用只有 app.json：漏掉它们，装到壳子里会看到子服务「没装」。
+  // 这里必须扫打包后的 app 目录，而不是源仓库，否则 --arm64 删掉的 x64 模块又会被写回来。
   for (const base of ['apps/builtin', 'apps/local']) {
-    const dir = path.join(root, base);
+    const dir = path.join(app, base);
     if (!fs.existsSync(dir)) continue;
     for (const name of fs.readdirSync(dir)) {
       const f = path.join(dir, name, 'app.json');
