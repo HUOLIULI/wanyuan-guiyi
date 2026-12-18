@@ -18,9 +18,15 @@
     sources: [],
     read: {
       source: '', items: [], detail: null, chapter: -1, mode: 'discover',
-      discover: null, discoverAt: 0, readingType: '', pages: 0, restoring: 0
+      discover: null, discoverAt: 0, readingType: '', pages: 0, restoring: 0,
+      browse: { source: '', classId: '', className: '', page: 1, items: [], classes: [], hasMore: false, loading: false },
+      search: { q: '', page: 1, source: '', items: [], hasMore: false }
     },
-    music: { queue: [], index: -1, songs: [], mode: 'board', boards: [], boardId: '', boardName: '', query: '', ready: false }
+    music: {
+      queue: [], index: -1, songs: [], mode: 'board', boards: [], boardId: '', boardName: '', query: '', ready: false,
+      boardPage: 1, boardPageSize: 30, searchAll: [], searchPage: 1, searchPageSize: 24, searchQ: '',
+      recs: [], recsAt: 0, recLoading: false, recActive: '', recName: ''
+    }
   };
 
   function esc(v) {
@@ -65,6 +71,90 @@
       .catch(function () { return null; });
   }
 
+
+  /** DSPlayer 的 window.ds 只在壳子的 Web 源/动作页里注入；普通手机浏览器打开
+   *  /app/ 时不存在。所有书架/壳子动作都必须先探测，不能无条件调用。 */
+  function dsBridge() {
+    var ds = window.ds;
+    return ds && (typeof ds.tab === 'function' || typeof ds.openVod === 'function') ? ds : null;
+  }
+
+  var toastTimer = null;
+  function toast(msg) {
+    var el = document.getElementById('wyToast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'wyToast';
+      el.className = 'wy-toast';
+      document.body.appendChild(el);
+    }
+    el.textContent = String(msg || '');
+    el.classList.add('on');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove('on'); }, 2200);
+  }
+
+  /** 壳子书架：DSPlayer 没有暴露 shelf.add，唯一稳定入口是切到它自己的书架 Tab。
+   *  前端只负责把用户送过去；真正的写入发生在壳子详情页的收藏动作。 */
+  function openDsShelf() {
+    var ds = dsBridge();
+    if (!ds || typeof ds.tab !== 'function') {
+      toast('当前不在 DSPlayer 内，先看本机书架');
+      openShelfPanel();
+      return;
+    }
+    try {
+      var ret = ds.tab('shelf');
+      if (ret && ret.catch) ret.catch(function (e) { toast((e && e.message) || 'DSPlayer 书架打不开'); });
+    } catch (e) {
+      toast(e.message || 'DSPlayer 书架打不开');
+    }
+  }
+
+  /** 前端自己的书架抽屉：服务端 /api/v1/shelf + 本机最近阅读。
+   *  用原生 <dialog> 进 top layer：普通 fixed 遮罩在本页的长滚动容器上会被
+   *  合成层压在正文下面（实测只露出顶栏上方一条），dialog 不会再被盖住。 */
+  function openShelfPanel() {
+    var old = document.getElementById('shelfPanel');
+    if (old) old.remove();
+    var list = recentList();
+    var rows = list.length ? list.map(function (x, i) {
+      var sub = x.chapterTitle || (x.chapter >= 0 ? '读到第 ' + (x.chapter + 1) + ' 章' : '上次打开');
+      return '<button class="sp-row" type="button" data-recent="' + i + '">' +
+        '<span class="sp-cover">' + coverImg(x.cover, '书') + '</span>' +
+        '<span class="sp-t"><b>' + esc(x.title) + '</b><small>' + esc(sub) + '</small></span>' +
+        '<span class="sp-go">继续</span></button>';
+    }).join('') : '<div class="sp-empty"><b>书架还是空的</b><span>打开一本书读一章，就会出现在这里。</span></div>';
+    var mask = document.createElement('dialog');
+    mask.id = 'shelfPanel';
+    mask.className = 'sp-mask';
+    mask.innerHTML = '<div class="sp-box" role="dialog" aria-label="书架">' +
+      '<div class="sp-head"><div><span class="eyebrow">BOOKSHELF</span><b>我的书架</b><span>' + list.length + ' 本 · 跨设备同步</span></div>' +
+      '<div class="sp-acts">' + (dsBridge() ? '<button class="btn sm primary" id="spDs" type="button">DSPlayer 书架</button>' : '') +
+      '<button class="btn sm" id="spClose" type="button">关闭</button></div></div>' +
+      '<div class="sp-list">' + rows + '</div></div>';
+    document.body.appendChild(mask);
+    var close = function () {
+      if (typeof mask.close === 'function') mask.close();
+      else mask.remove();
+    };
+    if (typeof mask.showModal === 'function') mask.showModal();
+    else mask.setAttribute('open', '');
+    mask.addEventListener('click', function (e) { if (e.target === mask) close(); });
+    mask.addEventListener('close', function () { mask.remove(); });
+    var btnClose = mask.querySelector('#spClose');
+    if (btnClose) btnClose.onclick = close;
+    var ds = mask.querySelector('#spDs');
+    if (ds) ds.onclick = function () { close(); openDsShelf(); };
+    mask.querySelector('.sp-list').onclick = function (e) {
+      var row = e.target.closest('[data-recent]');
+      if (!row) return;
+      var r = recentList()[Number(row.dataset.recent)];
+      if (!r) return;
+      close();
+      openReadDetail({ sourceId: r.source, id: r.id, title: r.title, cover: r.cover, author: r.author }, r.chapter);
+    };
+  }
 
   function withProxyToken(url) {
     if (!url || !TOKEN) return url;
@@ -173,26 +263,33 @@
     var count = $('#' + tab + 'Count');
     if (count) count.textContent = list.length ? list.length + ' 个' : '';
     var rows = [{ id: '', name: '全部源', mediaType: '' }].concat(list);
-    // 手机上没有空间摆 170 个横向 chip：给一个原生下拉，选中即切源。
-    // 桌面仍用 chip 条，两套控件共用同一个 S[tab].source。
-    var pick = document.getElementById(tab + 'Pick');
-    if (!pick) {
+    // 手机上没有空间摆 170 个横向 chip：用一个原生下拉，选中即切源。
+    // 下拉放在阅读工具条里（不在 aside），发现模式隐藏侧栏时也仍然可以切源。
+    // 桌面继续保留 chip 条，两套控件共用同一个 S[tab].source。
+    var pick = document.getElementById('readPick');
+    if (!pick && tab === 'read') {
       pick = document.createElement('select');
-      pick.id = tab + 'Pick';
+      pick.id = 'readPick';
       pick.className = 'srcpick';
       pick.setAttribute('aria-label', '选择阅读源');
-      host.parentNode.insertBefore(pick, host);
-      pick.addEventListener('change', function () {
+      var bar = $('#readSourceBar') || host.parentNode;
+      bar.appendChild(pick);
+    }
+    if (pick) {
+      pick.innerHTML = rows.map(function (s) {
+        return '<option value="' + esc(s.id) + '">' + esc(s.name || s.id) + (s.mediaType ? ' · ' + sourceLabel(s.mediaType) : '') + '</option>';
+      }).join('');
+      pick.value = S[tab].source || '';
+      pick.hidden = !list.length;
+      pick.onchange = function () {
         S[tab].source = pick.value;
         renderSources(tab, list);
-        if (tab === 'read') showReadHome();
-      });
+        if (tab === 'read') {
+          if (!pick.value) { setReadMode('discover', { render: false }); loadDiscover(); }
+          else browseSource({ source: pick.value, page: 1 });
+        }
+      };
     }
-    pick.innerHTML = rows.map(function (s) {
-      return '<option value="' + esc(s.id) + '">' + esc(s.name || s.id) + (s.mediaType ? ' · ' + sourceLabel(s.mediaType) : '') + '</option>';
-    }).join('');
-    pick.value = S[tab].source || '';
-    pick.hidden = !list.length;
     host.innerHTML = rows.map(function (s) {
       return '<div class="src' + (S[tab].source === s.id ? ' on' : '') + '" data-id="' + esc(s.id) + '" title="' + esc(s.id) + '">' +
         '<b>' + esc(s.name || s.id) + '</b><small>' + sourceLabel(s.mediaType) + '</small></div>';
@@ -202,8 +299,120 @@
       if (!row) return;
       S[tab].source = row.dataset.id;
       renderSources(tab, list);
-      if (tab === 'read') showReadHome();
+      if (tab === 'read') {
+        if (!row.dataset.id) { setReadMode('discover', { render: false }); loadDiscover(); }
+        else browseSource({ source: row.dataset.id, page: 1 });
+      }
     };
+  }
+
+  function readSourceMeta(id) {
+    return S.sources.filter(function (s) { return s.id === id; })[0] || null;
+  }
+
+  /**
+   * 书源浏览：home 给分类 + 首屏，点分类后走 /api/v1/category?page=N。
+   * 之前只切了 S.read.source 却没请求首页，用户看到的是「输入关键词开始」，
+   * 体感就是「换了源也看不到书、列表不能翻页」。
+   */
+  function browseSource(opts) {
+    opts = opts || {};
+    var source = opts.source || S.read.source;
+    if (!source) {
+      S.read.mode = 'discover';
+      paintReadMode('discover');
+      return loadDiscover();
+    }
+    S.read.source = source;
+    var pick = document.getElementById('readPick');
+    if (pick) pick.value = source;
+    var meta = readSourceMeta(source);
+    var page = Math.max(1, Number(opts.page) || 1);
+    var classId = opts.classId !== undefined ? opts.classId : (S.read.browse.classId || '');
+    var className = opts.className !== undefined ? opts.className : (S.read.browse.className || '');
+    S.read.mode = 'search';
+    paintReadMode('search');
+    S.read.browse = {
+      source: source, classId: classId, className: className, page: page,
+      items: [], classes: S.read.browse.classes || [], hasMore: false, loading: true
+    };
+    var body = $('#readBody');
+    body.innerHTML = '<div class="browse"><div class="browse-head"><div><span class="eyebrow">SOURCE</span>' +
+      '<h2>' + esc((meta && meta.name) || source) + '</h2><p>' + (classId ? '分类 · ' + esc(className || classId) : '书源首屏') + ' · 正在取书…</p></div></div>' +
+      '<div class="browse-grid">' + [0, 1, 2, 3, 4, 5].map(function () {
+        return '<div class="book sk-book"><div class="bcover sk"></div><b class="sk"></b><span class="sk"></span></div>';
+      }).join('') + '</div></div>';
+    var req = classId
+      ? api('/api/v1/category', { source: source, class: classId, page: page }, 18000)
+      : api('/api/v1/home', { source: source }, 18000);
+    req.then(function (d) {
+      d = d || {};
+      var items = (d.items || []).map(function (it) {
+        return Object.assign({}, it, { sourceId: it.sourceId || source, sourceName: it.sourceName || (meta && meta.name) || source });
+      });
+      var classes = (d.classes || S.read.browse.classes || []).map(function (c) {
+        return { id: c.id || c.url || c.name, name: c.name || c.title || c.id };
+      });
+      S.read.browse.classes = classes;
+      S.read.browse.items = items;
+      S.read.browse.hasMore = items.length >= 12 || (Number(d.pageCount) || 0) > page;
+      S.read.browse.loading = false;
+      renderBrowse(meta);
+    }).catch(function (e) {
+      S.read.browse.loading = false;
+      body.innerHTML = viewEmpty('这个源没打开', '<span class="err">' + esc(e.message) + '</span><br>源站维护很常见，换一个书源或直接搜索。', 'read',
+        '<button class="btn primary" id="browseRetry">重试</button><button class="btn ghost" id="browsePick">换书源</button>');
+      var r = $('#browseRetry');
+      if (r) r.onclick = function () { browseSource({ source: source, classId: classId, className: className, page: page }); };
+      var p = $('#browsePick');
+      if (p) p.onclick = function () { var el = document.getElementById('readPick'); if (el) el.focus(); };
+    });
+  }
+
+  function browseBook(it, i) {
+    var sub = [it.author || '', it.lastChapter || it.remarks || ''].filter(Boolean).join(' · ');
+    return '<button class="book browse-book" type="button" data-i="' + i + '">' +
+      '<div class="bcover">' + coverImg(it.cover, '书') + '</div>' +
+      '<b>' + esc(it.title || '未命名') + '</b><span>' + esc(sub) + '</span></button>';
+  }
+
+  function renderBrowse(meta) {
+    var b = S.read.browse;
+    var body = $('#readBody');
+    var name = (meta && meta.name) || b.source;
+    var chips = '<button class="bchip' + (!b.classId ? ' on' : '') + '" data-cid="" data-cname="">全部</button>' +
+      (b.classes || []).map(function (c) {
+        return '<button class="bchip' + (String(c.id) === String(b.classId) ? ' on' : '') + '" data-cid="' + esc(c.id) + '" data-cname="' + esc(c.name) + '">' + esc(c.name) + '</button>';
+      }).join('');
+    var html = '<div class="browse"><div class="browse-head"><div><span class="eyebrow">SOURCE / ' + esc(b.classId ? 'CATEGORY' : 'HOME') + '</span>' +
+      '<h2>' + esc(name) + '</h2><p>' + (b.classId ? '分类 · ' + esc(b.className || b.classId) : '书源首屏') + ' · ' + b.items.length + ' 本 · 第 ' + b.page + ' 页</p></div>' +
+      '<div class="browse-acts"><button class="btn sm" id="browseReload" type="button">刷新</button></div></div>' +
+      (b.classes.length ? '<div class="browse-classes" id="browseClasses">' + chips + '</div>' : '') +
+      (b.items.length ? '<div class="browse-grid" id="browseGrid">' + b.items.map(browseBook).join('') + '</div>' :
+        '<div class="empty"><b>这个分类没有书</b><span>换一个分类，或回搜索直接搜书名。</span></div>') +
+      '<div class="pager" id="browsePager">' +
+      '<button class="btn sm" id="browsePrev" type="button"' + (b.page <= 1 ? ' disabled' : '') + '>上一页</button>' +
+      '<span class="pager-n">第 ' + b.page + ' 页</span>' +
+      '<button class="btn sm" id="browseNext" type="button"' + (b.hasMore ? '' : ' disabled') + '>下一页</button>' +
+      '</div></div>';
+    body.innerHTML = html;
+    var cls = $('#browseClasses');
+    if (cls) cls.onclick = function (e) {
+      var c = e.target.closest('.bchip');
+      if (!c) return;
+      browseSource({ source: b.source, classId: c.dataset.cid, className: c.dataset.cname, page: 1 });
+    };
+    var grid = $('#browseGrid');
+    if (grid) grid.onclick = function (e) {
+      var card = e.target.closest('.browse-book');
+      if (card && b.items[Number(card.dataset.i)]) openReadDetail(b.items[Number(card.dataset.i)]);
+    };
+    var prev = $('#browsePrev');
+    if (prev) prev.onclick = function () { browseSource({ source: b.source, classId: b.classId, className: b.className, page: Math.max(1, b.page - 1) }); };
+    var next = $('#browseNext');
+    if (next) next.onclick = function () { browseSource({ source: b.source, classId: b.classId, className: b.className, page: b.page + 1 }); };
+    var re = $('#browseReload');
+    if (re) re.onclick = function () { browseSource({ source: b.source, classId: b.classId, className: b.className, page: b.page }); };
   }
 
   /** 深链要的源可能还没注册（模块源要等子服务起来），先记着，源出现再开。 */
@@ -413,19 +622,59 @@
     };
   }
 
-  function searchRead() {
+  function renderReadSearch() {
+    var st = S.read.search;
+    var srcName = st.source ? ((readSourceMeta(st.source) || {}).name || st.source) : '全部源';
+    var html = '<div class="search-read"><div class="search-read-head"><div>' +
+      '<span class="eyebrow">SEARCH / ' + esc(srcName) + '</span>' +
+      '<h2>“' + esc(st.q) + '”</h2><p>第 ' + st.page + ' 页 · 已显示 ' + st.items.length + ' 本</p></div>' +
+      '<button class="btn sm" id="readSearchAgain" type="button">重新搜</button></div>' +
+      readItemsHtml(st.items, st.source) +
+      '<div class="pager"><span class="pager-n">第 ' + st.page + ' 页</span>' +
+      '<button class="btn sm" id="readSearchMore" type="button"' + (st.hasMore ? '' : ' disabled') + '>加载更多</button></div></div>';
+    $('#readBody').innerHTML = html;
+    bindReadCards(st.items);
+    var more = $('#readSearchMore');
+    if (more) more.onclick = function () { searchRead(st.page + 1); };
+    var again = $('#readSearchAgain');
+    if (again) again.onclick = function () { searchRead(1, true); };
+  }
+
+  function searchRead(page, force) {
     var q = $('#readQ').value.trim();
     if (!q) return showReadHome();
-    showReadSearching(q);
-    api('/api/v1/search', { wd: q, source: S.read.source || undefined, limit: 36 }, 7000)
+    page = Math.max(1, Number(page) || 1);
+    if (page === 1 || force) showReadSearching(q);
+    var source = S.read.source || '';
+    api('/api/v1/search', { wd: q, source: source || undefined, limit: 24, page: page }, 15000)
       .then(function (d) {
-        S.read.items = d.items || [];
+        var items = (d.items || []).map(function (it) {
+          return Object.assign({}, it, { sourceId: it.sourceId || source || undefined });
+        });
         S.read.mode = 'search';
+        if (page === 1) {
+          S.read.search = { q: q, page: 1, source: source, items: items, hasMore: items.length >= 24 };
+        } else {
+          var seen = {};
+          S.read.search.items.forEach(function (x) { seen[(x.title || '') + '|' + (x.author || '')] = 1; });
+          items.forEach(function (x) {
+            var k = (x.title || '') + '|' + (x.author || '');
+            if (!seen[k]) { seen[k] = 1; S.read.search.items.push(x); }
+          });
+          S.read.search.page = page;
+          S.read.search.hasMore = items.length >= 24;
+        }
+        S.read.items = S.read.search.items;
         if (!S.read.items.length) return readEmpty(q);
-        $('#readBody').innerHTML = readItemsHtml(S.read.items, S.read.source);
-        bindReadCards(S.read.items);
+        renderReadSearch();
       })
-      .catch(function (e) { $('#readBody').innerHTML = viewEmpty('搜索失败', '<span class="err">' + esc(e.message) + '</span>'); });
+      .catch(function (e) {
+        if (page === 1) $('#readBody').innerHTML = viewEmpty('搜索失败', '<span class="err">' + esc(e.message) + '</span><br>全部源聚合会慢，换单个书源再搜会更快。', 'read',
+          '<button class="btn primary" id="readSearchFallback">换书源再搜</button>');
+        else $('#readBody').insertAdjacentHTML('beforeend', '<div class="empty" style="padding:18px"><span class="err">第 ' + page + ' 页失败：' + esc(e.message) + '</span></div>');
+        var fb = $('#readSearchFallback');
+        if (fb) fb.onclick = function () { var el = document.getElementById('readPick'); if (el) el.focus(); };
+      });
   }
 
   function searchReadAlternates(q, alts) {
@@ -446,18 +695,17 @@
         });
       });
       S.read.items = items;
+      S.read.search = { q: q, page: 1, source: S.read.source, items: items, hasMore: false };
       S.read.mode = 'search';
       if (!items.length) return readEmpty(q, '这几个源也没有，换个关键词，或点上面的书源下拉换一个源', true);
-      $('#readBody').innerHTML = readItemsHtml(items, S.read.source);
-      bindReadCards(items);
+      renderReadSearch();
     });
   }
 
   function showReadHome() {
-    S.read.mode = 'search';
     S.read.detail = null;
-    var src = S.sources.filter(function (s) { return s.id === S.read.source; })[0];
-    $('#readBody').innerHTML = viewEmpty(src ? (src.name + ' · 输入关键词开始') : '先选一个书源', '搜索之后点开就能读；小说出正文，漫画出图，听书直接播。', 'read');
+    if (!S.read.source) { S.read.mode = 'discover'; paintReadMode('discover'); return loadDiscover(); }
+    browseSource({ source: S.read.source, page: 1 });
   }
 
   function openReadDetail(item, at) {
@@ -471,18 +719,40 @@
         S.read.detail = d;
         S.read.chapter = -1;
         var chapters = d.chapters || [];
+        var srcName = (d.sourceName || (readSourceMeta(d.sourceId || S.read.source) || {}).name || '');
+        var metaText = [d.author, d.kind, d.status].filter(Boolean).join(' · ');
         body.innerHTML =
-          '<div class="detail"><div class="poster">' + coverImg(d.cover, '书') + '</div>' +
-          '<div><h2>' + esc(d.title || item.title) + '</h2>' +
-          '<div class="sub">' + esc([d.author, d.kind, d.status].filter(Boolean).join(' · ')) + '</div>' +
+          '<div class="detail">' +
+          '<div class="detail-hero"><div class="poster">' + coverImg(d.cover, '书') + '</div>' +
+          '<div class="detail-copy"><div class="detail-top">' +
+          '<span class="badge-src">' + esc(srcName || '书源') + '</span>' +
+          '<span class="badge-len">' + (chapters.length ? chapters.length + ' 章' : '单页') + '</span></div>' +
+          '<h2>' + esc(d.title || item.title) + '</h2>' +
+          '<div class="sub">' + esc(metaText || '作者/状态未标注') + '</div>' +
+          '<div class="detail-actions">' +
+          '<button class="btn primary" id="rdStart" type="button">' + (chapters.length ? '开始阅读' : '直接打开') + '</button>' +
+          '<button class="btn sm" id="rdAddShelf" type="button">加入书架</button>' +
+          '<button class="btn sm ds-only hidden" id="rdDsShelf" type="button">DSPlayer 书架</button>' +
+          '</div></div></div>' +
           '<p class="intro">' + esc(d.intro || '暂无简介') + '</p>' +
-          '<div class="chips"><span class="chip on">' + (chapters.length ? chapters.length + ' 章' : '暂无目录') + '</span>' +
-          '<button class="chip" id="rdStart">' + (chapters.length ? '从第一章开始' : '直接打开') + '</button></div>' +
-          (chapters.length ? '<div class="episodes" id="rdChs">' + chapters.map(function (c, i) {
-            return '<button class="ep" data-i="' + i + '">' + esc(c.title || ('第 ' + (i + 1) + ' 章')) + '</button>';
-          }).join('') + '</div>' : '') +
-          '</div></div>';
+          (chapters.length ? '<div class="chapter-head"><b>目录</b><span>' + chapters.length + ' 章 · 点章直接读</span></div>' +
+            '<div class="episodes" id="rdChs">' + chapters.map(function (c, i) {
+              return '<button class="ep" data-i="' + i + '"><i>' + String(i + 1).padStart(2, '0') + '</i><span>' + esc(c.title || ('第 ' + (i + 1) + ' 章')) + '</span></button>';
+            }).join('') + '</div>' : '') +
+          '</div>';
         $('#rdStart').onclick = function () { openChapter(0); };
+        var add = $('#rdAddShelf');
+        if (add) add.onclick = function () {
+          rememberRead();
+          add.textContent = '已加入';
+          add.disabled = true;
+          toast('已加入本机书架');
+        };
+        var dss = $('#rdDsShelf');
+        if (dss) {
+          if (dsBridge()) dss.classList.remove('hidden');
+          dss.onclick = function () { openDsShelf(); };
+        }
         var chs = $('#rdChs');
         if (chs) chs.onclick = function (e) {
           var b = e.target.closest('.ep');
@@ -848,7 +1118,7 @@
     $('#musicTip').textContent = '正在连 LX 同步服务…';
     subApi('ping').then(function () {
       $('#musicTip').textContent = 'LX 同步服务 · ' + SUB.user;
-      if (S.music.mode === 'board') loadBoards();
+      if (S.music.mode === 'board') { loadBoards(); loadRecommend(); }
       else if (!S.music.songs.length) $('#musicList').innerHTML = '<div class="empty"><b>搜一首歌</b><span>输入歌名或歌手，回车开始</span></div>';
     }).catch(function (e) {
       $('#musicBoard').innerHTML = '<div class="board-empty"><b>LX 服务未就绪</b><span class="err">' + esc(e.message) + '</span></div>';
@@ -927,6 +1197,74 @@
       '<span class="dur">' + fmtDur(s.duration) + '</span></div></div>';
   }
 
+  /** 推荐歌单：来自内置 musicbox 的 /recommend，不依赖 LX 是否登录。 */
+  function loadRecommend(force) {
+    if (!force && S.music.recs.length && Date.now() - S.music.recsAt < 10 * 60_000) return renderRecRow();
+    if (S.music.recLoading) return;
+    S.music.recLoading = true;
+    api('/api/v1/music/recommend', { limit: 12, refresh: force ? '1' : undefined }, 20000)
+      .then(function (d) {
+        S.music.recs = (d && d.playlists) || [];
+        S.music.recsAt = Date.now();
+        S.music.recLoading = false;
+        renderRecRow();
+      })
+      .catch(function () {
+        S.music.recLoading = false;
+        var host = $('#recRow');
+        if (host) host.innerHTML = '';
+      });
+  }
+
+  function renderRecRow() {
+    var host = $('#recRow');
+    if (!host) return;
+    var recs = S.music.recs || [];
+    if (!recs.length) { host.innerHTML = ''; host.classList.add('hidden'); return; }
+    host.classList.remove('hidden');
+    host.innerHTML = '<div class="rec-head"><div><span class="eyebrow">FOR YOU / PLAYLISTS</span><b>推荐歌单</b></div>' +
+      '<button class="rec-refresh" id="recRefresh" type="button">换一批</button></div>' +
+      '<div class="rec-row">' + recs.map(function (r, i) {
+        var cover = r.cover ? '<img src="' + esc(proxyImg(r.cover)) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">' : '<span class="rec-note">' + esc((r.name || '歌').slice(0, 1)) + '</span>';
+        return '<button class="rec-card" type="button" data-ri="' + i + '">' +
+          '<span class="rec-cover">' + cover + '<i class="rec-play">' + ICONS.play + '</i></span>' +
+          '<b>' + esc(r.name) + '</b><small>' + esc([r.creator, r.sourceName].filter(Boolean).join(' · ')) + '</small></button>';
+      }).join('') + '</div>';
+    host.onclick = function (e) {
+      var refresh = e.target.closest('#recRefresh');
+      if (refresh) { loadRecommend(true); return; }
+      var card = e.target.closest('.rec-card');
+      if (!card) return;
+      var r = recs[Number(card.dataset.ri)];
+      if (r) loadRecPlaylist(r);
+    };
+  }
+
+  function loadRecPlaylist(rec) {
+    if (!rec) return;
+    S.music.recActive = rec.source + '|' + rec.id;
+    S.music.recName = rec.name || '推荐歌单';
+    S.music.boardPage = 1;
+    var sub = $('#boardSub');
+    if (sub) sub.textContent = S.music.recName + ' · 正在取歌…';
+    var host = $('#boardBody');
+    if (host) host.innerHTML = '<div class="board-empty"><b>正在打开歌单…</b><span>' + esc(rec.name) + '</span></div>';
+    api('/api/v1/music/playlist', {
+      source: rec.source, id: rec.id, name: rec.name,
+      cover: rec.cover, creator: rec.creator, link: rec.link
+    }, 25000).then(function (d) {
+      var songs = uniqueTracks((d && d.songs) || []);
+      S.music.songs = songs;
+      S.music.index = -1;
+      $$('#boardTabs .board-tab').forEach(function (b) { b.classList.remove('on'); });
+      if (sub) sub.textContent = S.music.recName + ' · 共 ' + songs.length + ' 首';
+      $('#musicTip').textContent = '推荐歌单 · ' + S.music.recName + ' ' + songs.length + ' 首';
+      renderBoardBody();
+    }).catch(function (e) {
+      if (host) host.innerHTML = '<div class="board-empty"><b>歌单没打开</b><span class="err">' + esc(e.message) + '</span></div>';
+    });
+  }
+
   function loadBoards() {
     if (S.music.boards.length) { renderBoard(); return; }
     $('#musicBoard').innerHTML = '<div class="board-empty"><b>正在取榜单…</b><span>从 LX 同步服务读取公开榜单</span></div>';
@@ -936,6 +1274,7 @@
       var mine = raw.filter(function (p) { return String(p.id || '') === 'love'; });
       var boards = raw.filter(function (p) { return String(p.id || '').indexOf('lb_') === 0; });
       S.music.boards = mine.concat(boards);
+      loadRecommend();
       if (!boards.length) {
         $('#musicBoard').innerHTML = '<div class="board-empty"><b>榜单还没开</b><span>LX 的公开榜单开关没打开，仍可直接搜歌。</span>' +
           '<div style="margin-top:14px"><button class="btn primary" id="boardToSearch">去搜索</button></div></div>';
@@ -965,13 +1304,15 @@
       '<p id="boardSub">' + esc(boardDisplay(activeBoard)) + ' · 实时热歌</p></div>' +
       '<div class="board-head-side"><div class="board-date">' + date + ' · ' + boards.length + ' 个歌单</div>' +
       '<button class="btn sm primary" id="boardPlayAll" type="button">' + ICONS.play + '<span>播放全部</span></button></div></div>' +
+      '<div id="recRow" class="rec-shelf"></div>' +
       '<div class="board-tabs" id="boardTabs">' + boards.map(function (b) {
         return '<button class="board-tab' + (b.id === active ? ' on' : '') + '" data-bid="' + esc(b.id) + '">' + esc(boardDisplay(b)) + '</button>';
       }).join('') + '</div><div id="boardBody"></div>';
     $('#boardTabs').onclick = function (e) {
       var b = e.target.closest('.board-tab');
-      if (b) loadBoard(b.dataset.bid);
+      if (b) { S.music.recActive = ''; loadBoard(b.dataset.bid); }
     };
+    renderRecRow();
     $('#musicBoard').onclick = function (e) {
       var row = e.target.closest('[data-i]');
       if (row && row.dataset.i !== '') playSong(Number(row.dataset.i));
@@ -985,6 +1326,8 @@
     var board = S.music.boards.filter(function (b) { return b.id === id; })[0];
     if (!board) return;
     S.music.boardId = id;
+    S.music.recActive = '';
+    S.music.boardPage = 1;
     S.music.boardName = boardDisplay(board);
     $$('#boardTabs .board-tab').forEach(function (b) { b.classList.toggle('on', b.dataset.bid === id); });
     var sub = $('#boardSub');
@@ -1027,25 +1370,46 @@
         : '<div class="board-empty"><b>这个榜单是空的</b><span>换一个榜单看看</span></div>';
       return;
     }
-    var top = songs.slice(0, 3);
-    var slots = [
-      { n: 1, cls: 'p1', i: 0, s: top[0] },
-      { n: 2, cls: 'p2', i: 1, s: top[1] },
-      { n: 3, cls: 'p3', i: 2, s: top[2] }
-    ].filter(function (x) { return x.s; });
-    // 领奖台视觉顺序：2 / 1 / 3，中间最高
-    var order = slots.slice().sort(function (a, b) { return (a.cls === 'p1' ? 1 : a.cls === 'p2' ? 0 : 2) - (b.cls === 'p1' ? 1 : b.cls === 'p2' ? 0 : 2); });
-    var podium = '<div class="podium">' + order.map(function (x) {
-      var s = x.s;
-      return '<div class="podium-item ' + x.cls + '" data-i="' + x.i + '">' +
-        '<div class="pcover">' + songCoverMarkup(songCover(s), '音') + '</div>' +
-        '<div class="prank">0' + x.n + '</div><b title="' + esc(s.title || s.name) + '">' + esc(s.title || s.name) + '</b><span>' + esc(s.artist || '') + '</span></div>';
+    var size = S.music.boardPageSize || 30;
+    var totalPages = Math.max(1, Math.ceil(songs.length / size));
+    var page = Math.min(totalPages, Math.max(1, Number(S.music.boardPage) || 1));
+    S.music.boardPage = page;
+    var start = (page - 1) * size;
+    var pageSongs = songs.slice(start, start + size);
+    var podium = '';
+    var restStart = start;
+    if (page === 1) {
+      var top = pageSongs.slice(0, 3);
+      var slots = [
+        { n: 1, cls: 'p1', i: 0, s: top[0] },
+        { n: 2, cls: 'p2', i: 1, s: top[1] },
+        { n: 3, cls: 'p3', i: 2, s: top[2] }
+      ].filter(function (x) { return x.s; });
+      // 领奖台视觉顺序：2 / 1 / 3，中间最高
+      var order = slots.slice().sort(function (a, b) { return (a.cls === 'p1' ? 1 : a.cls === 'p2' ? 0 : 2) - (b.cls === 'p1' ? 1 : b.cls === 'p2' ? 0 : 2); });
+      podium = '<div class="podium">' + order.map(function (x) {
+        var s = x.s;
+        return '<div class="podium-item ' + x.cls + '" data-i="' + x.i + '">' +
+          '<div class="pcover">' + songCoverMarkup(songCover(s), '音') + '</div>' +
+          '<div class="prank">0' + x.n + '</div><b title="' + esc(s.title || s.name) + '">' + esc(s.title || s.name) + '</b><span>' + esc(s.artist || '') + '</span></div>';
+      }).join('') + '</div>';
+      pageSongs = pageSongs.slice(3);
+      restStart = 3;
+    }
+    var list = '<div class="board-list">' + pageSongs.map(function (s, k) {
+      return trackRow(s, restStart + k, true);
     }).join('') + '</div>';
-    var rest = songs.slice(3, 53);
-    var list = '<div class="board-list">' + rest.map(function (s, k) {
-      return trackRow(s, k + 3, true);
-    }).join('') + '</div>';
-    host.innerHTML = podium + list;
+    var pager = totalPages > 1
+      ? '<div class="pager board-pager">' +
+        '<button class="btn sm" id="boardPrev" type="button"' + (page <= 1 ? ' disabled' : '') + '>上一页</button>' +
+        '<span class="pager-n">第 ' + page + ' / ' + totalPages + ' 页</span>' +
+        '<button class="btn sm" id="boardNext" type="button"' + (page >= totalPages ? ' disabled' : '') + '>下一页</button></div>'
+      : '';
+    host.innerHTML = podium + list + pager;
+    var prev = $('#boardPrev');
+    if (prev) prev.onclick = function () { S.music.boardPage = page - 1; renderBoardBody(); var b = $('#boardBody'); if (b) b.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
+    var next = $('#boardNext');
+    if (next) next.onclick = function () { S.music.boardPage = page + 1; renderBoardBody(); var b = $('#boardBody'); if (b) b.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
   }
 
   /** 同一首歌多平台出现时，优先留直链成功率高的版本（酷我/QQ/咪咕），
@@ -1079,20 +1443,56 @@
     return out;
   }
 
+  function renderSearchPage() {
+    var all = S.music.searchAll || [];
+    var size = S.music.searchPageSize || 24;
+    var totalPages = Math.max(1, Math.ceil(all.length / size));
+    var page = Math.min(totalPages, Math.max(1, Number(S.music.searchPage) || 1));
+    S.music.searchPage = page;
+    var start = (page - 1) * size;
+    var pageSongs = all.slice(start, start + size);
+    S.music.songs = all;
+    var tip = 'LX + 多平台 · 合并后 ' + all.length + ' 首';
+    $('#musicTip').textContent = tip;
+    $('#musicList').innerHTML = '<div class="search-head"><div><span class="eyebrow">SEARCH RESULT / MULTI-SOURCE</span>' +
+      '<b>“' + esc(S.music.searchQ) + '”</b><span>共 ' + all.length + ' 首 · 第 ' + page + ' / ' + totalPages + ' 页 · 同曲版本已合并</span></div>' +
+      '<button class="btn sm primary" id="searchPlayAll" type="button">' + ICONS.play + '<span>播放全部</span></button></div>' +
+      '<div class="songlist">' + pageSongs.map(function (s, i) { return trackRow(s, start + i, false); }).join('') + '</div>' +
+      (totalPages > 1 ? '<div class="pager board-pager">' +
+        '<button class="btn sm" id="searchPrev" type="button"' + (page <= 1 ? ' disabled' : '') + '>上一页</button>' +
+        '<span class="pager-n">第 ' + page + ' / ' + totalPages + ' 页</span>' +
+        '<button class="btn sm" id="searchNext" type="button"' + (page >= totalPages ? ' disabled' : '') + '>下一页</button></div>' : '');
+    $('#musicList').onclick = function (e) {
+      var row = e.target.closest('.song');
+      if (row) playSong(Number(row.dataset.i));
+    };
+    var pa = $('#searchPlayAll');
+    if (pa) pa.onclick = function () { playSong(0); };
+    var prev = $('#searchPrev');
+    if (prev) prev.onclick = function () { S.music.searchPage = page - 1; renderSearchPage(); $('#musicList').scrollIntoView({ block: 'start', behavior: 'smooth' }); };
+    var next = $('#searchNext');
+    if (next) next.onclick = function () { S.music.searchPage = page + 1; renderSearchPage(); $('#musicList').scrollIntoView({ block: 'start', behavior: 'smooth' }); };
+  }
+
   function searchMusic(q) {
+    q = String(q || '').trim();
     if (!q) return;
     S.music.query = q;
+    S.music.searchQ = q;
+    S.music.searchPage = 1;
+    S.music.searchAll = [];
     setMusicMode('search', false);
     $('#musicList').innerHTML = '<div class="empty"><b>搜索中…</b><span>正在向 LX + 多平台曲库取结果</span></div>';
-    var lx = subApi('search3', { query: q, songCount: 60, artistCount: 0, albumCount: 0 })
+    var lx = subApi('search3', { query: q, songCount: 80, artistCount: 0, albumCount: 0 })
       .then(function (res) { return (res.searchResult3 && res.searchResult3.song) || []; })
       .catch(function () { return []; });
-    var box = api('/api/v1/music/search', { q: q, limit: 30, sources: 'kuwo,qq,migu,kugou,netease' }, 16000)
+    var box = api('/api/v1/music/search', { q: q, limit: 50, page: 1, sources: 'kuwo,qq,migu,kugou,netease' }, 16000)
       .then(function (res) { return (res && res.songs) || []; })
       .catch(function () { return []; });
     Promise.all([lx, box]).then(function (both) {
       var raw = (both[0] || []).concat(both[1] || []);
       var songs = uniqueTracks(raw);
+      S.music.searchAll = songs;
       S.music.songs = songs;
       S.music.index = -1;
       if (!songs.length) {
@@ -1102,16 +1502,7 @@
       var lxCount = (both[0] || []).length;
       var boxCount = (both[1] || []).length;
       $('#musicTip').textContent = 'LX ' + lxCount + ' 首 · 多平台 ' + boxCount + ' 首 · 合并后 ' + songs.length + ' 首';
-      $('#musicList').innerHTML = '<div class="search-head"><div><span class="eyebrow">SEARCH RESULT / MULTI-SOURCE</span>' +
-        '<b>“' + esc(q) + '”</b><span>找到 ' + songs.length + ' 首，同曲版本已合并</span></div>' +
-        '<button class="btn sm primary" id="searchPlayAll" type="button">' + ICONS.play + '<span>播放全部</span></button></div>' +
-        songs.map(function (s, i) { return trackRow(s, i, false); }).join('');
-      $('#musicList').onclick = function (e) {
-        var row = e.target.closest('.song');
-        if (row) playSong(Number(row.dataset.i));
-      };
-      var pa = $('#searchPlayAll');
-      if (pa) pa.onclick = function () { playSong(0); };
+      renderSearchPage();
     }).catch(function (e) {
       $('#musicList').innerHTML = '<div class="empty"><b>搜索失败</b><span class="err">' + esc(e.message) + '</span></div>';
     });
@@ -1168,6 +1559,8 @@
     btn.innerHTML = has && !a.paused ? ICONS.pause : ICONS.play;
     btn.setAttribute('aria-label', has && !a.paused ? '暂停' : '播放');
     btn.classList.toggle('is-playing', !!(has && !a.paused));
+    var now = $('#musicNow');
+    if (now) now.classList.toggle('playing', !!(has && !a.paused));
   }
 
   function updateProgress() {
@@ -1445,6 +1838,8 @@
     if (b) setReadMode(b.dataset.mode);
   };
   $('#readGo').onclick = function () { setReadMode('search', { render: false }); searchRead(); };
+  var shelfBtn = $('#readShelfBtn');
+  if (shelfBtn) shelfBtn.onclick = function () { dsBridge() ? openDsShelf() : openShelfPanel(); };
   $('#readQ').addEventListener('keydown', function (e) {
     if (e.key === 'Enter') { setReadMode('search', { render: false }); searchRead(); }
   });

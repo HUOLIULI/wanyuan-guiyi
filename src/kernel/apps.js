@@ -126,7 +126,12 @@ export async function buildAppManifest(dir, opts = {}) {
       restartLimit: Number(app.restartLimit) || 3,
       requireDeps: Array.isArray(app.requireDeps) ? app.requireDeps.map(String) : [],
       requireArch: Array.isArray(app.requireArch) ? app.requireArch.map(String) : [],
-      requireBins: Array.isArray(app.requireBins) ? app.requireBins.map(String) : [],
+      requireBins: (function () {
+        const list = Array.isArray(app.requireBins) ? app.requireBins.map(String) : [];
+        // bin 本身就是可执行体；不显式写 requireBins 也要预检，否则报错只剩 spawn EACCES/ENOENT。
+        if (bin && !list.includes(bin)) list.unshift(bin);
+        return list;
+      })(),
       seedFiles: app.seedFiles && typeof app.seedFiles === 'object' ? app.seedFiles : null,
       sources: Array.isArray(app.sources) ? app.sources : [],
       // 子服务自己暴露一份 TVBox/T4 配置（如 hghubx 的 /config）：启动后按纯净/圣人分流并入源表，

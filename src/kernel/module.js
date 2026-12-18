@@ -9,6 +9,7 @@
  *   2. 自带 index.js 的原生模块：只实现自己的业务（比如主题解析），其余能力从 mod.api 拿。
  */
 import fs from 'node:fs/promises';
+import { constants as FS } from 'node:fs';
 import { categoryLabel, groupOf } from '../core/taxonomy.js';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -354,10 +355,19 @@ export class ServiceModule extends BaseModule {
       };
     }
     for (const bin of svc.requireBins) {
+      const file = path.resolve(svc.cwd, bin);
       try {
-        await fs.access(path.resolve(svc.cwd, bin));
+        await fs.access(file);
       } catch {
         return { ok: false, status: MODULE_STATUS.MISSING, reason: `缺少可执行体：${bin}` };
+      }
+      // 安卓解压/模块更新常把 0755 弄丢，文件明明在却 spawn EACCES；
+      // 这里统一补执行位，失败不阻断（只读包仍交给 supervisor 报真实错误）。
+      await fs.chmod(file, 0o755).catch(() => {});
+      try {
+        await fs.access(file, FS.X_OK);
+      } catch {
+        return { ok: false, status: MODULE_STATUS.ERROR, reason: `可执行体没有执行权限：${bin}` };
       }
     }
     if (svc.requireDeps.length) {

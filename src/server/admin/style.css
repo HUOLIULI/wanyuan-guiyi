@@ -4826,3 +4826,27 @@ body[data-skin] .tag.src-fail,
 @media (max-width:900px){
   .cmd-fab{display:none!important}
 }
+
+/* 源池/源列表手机卡：勾选框不再被旧规则 absolute 到右缘，给它一条 34px 的明确
+   左侧操作槽，和状态色条共用同一条基线。 */
+@media (max-width:900px){
+  #view-pool .pool-table-wrap tbody tr,
+  #view-sources #srcTableWrap tbody tr{
+    grid-template-columns:34px minmax(0,1fr) auto;
+    padding:12px 12px 12px 9px;
+  }
+  #view-pool .pool-table-wrap td.l-sw,
+  #view-sources #srcTableWrap td.l-sw{
+    position:static!important; right:auto!important; top:auto!important; left:auto!important;
+    display:flex; align-items:flex-start; justify-content:center;
+    align-self:stretch; padding-top:2px; border-radius:6px 0 0 6px;
+  }
+  #view-pool .pool-table-wrap td.l-sw input[type=checkbox],
+  #view-sources #srcTableWrap td.l-sw input[type=checkbox],
+  #poolBody td.l-sw input[type=checkbox]{
+    width:20px;height:20px;margin:0;border-radius:6px;
+  }
+  #view-pool .pool-table-wrap td.l-name,
+  #view-sources #srcTableWrap td.l-name,
+  #poolBody td.l-name{padding-right:0!important;}
+}

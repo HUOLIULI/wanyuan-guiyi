@@ -136,20 +136,95 @@ function trackOf(song) {
   };
 }
 
-export async function searchMusicBox(ctx, { q, limit = 20, sources = DEFAULT_SOURCES } = {}) {
+export async function searchMusicBox(ctx, { q, limit = 20, page = 1, sources = DEFAULT_SOURCES } = {}) {
   const keyword = String(q || '').trim();
-  if (!keyword) return { online: true, songs: [] };
+  if (!keyword) return { online: true, songs: [], page: 1, hasMore: false };
+  const per = Math.max(1, Math.min(50, Number(limit) || 20));
+  const pg = Math.max(1, Number(page) || 1);
   let src = (Array.isArray(sources) ? sources : String(sources || '').split(','))
     .map((x) => String(x || '').trim().toLowerCase())
     .filter(Boolean);
   if (!src.length || src.includes('all')) src = DEFAULT_SOURCES;
+  // 上游 /search 一次返回各平台的全部结果（其 page_size 参数并不参与截断）。
+  // 想要第 N 页就先把前 N 页一次取回，再在本机切片，避免“翻页等于重搜”造成重复行。
+  // 多取一页做预判：只取 per*pg 时，第 1 页刚好满页却无法判断后面还有没有，
+  // 前端会误以为只有一页。多要一页只用于 hasMore，不展示。
   const { text } = await boxFetch(ctx, '/search', {
     q: keyword,
     type: 'song',
     sources: (src.length ? src : DEFAULT_SOURCES),
-    page_size: Math.max(1, Math.min(50, Number(limit) || 20))
+    page_size: Math.min(300, per * (pg + 1))
   }, SEARCH_TIMEOUT);
-  return { online: true, songs: parseSongCards(text).slice(0, Math.max(1, Number(limit) || 20)).map(trackOf) };
+  const all = parseSongCards(text).map(trackOf);
+  const start = (pg - 1) * per;
+  const songs = all.slice(start, start + per);
+  return { online: true, songs, page: pg, pageSize: per, total: all.length, hasMore: start + per < all.length };
+}
+
+/** 推荐歌单：musicbox 的 /recommend 是服务端渲染页，卡片 URL 里已经带齐
+ *  cover/creator/id/link，解析成 JSON 后前端就能直接展示和点开。 */
+const REC_TTL = 10 * 60_000;
+const recCache = new Map();
+
+function playlistFromOnclick(raw, base) {
+  let text = String(raw || '').trim();
+  if (!text) return null;
+  text = text.replace(/\\u([0-9a-fA-F]{4})/g, function (_, hex) { return String.fromCharCode(parseInt(hex, 16)); }).replace(/\\\//g, '/');
+  const m = /navigateTo\(\s*['"]([^'"]+)['"]/.exec(text);
+  if (!m) return null;
+  let u;
+  try { u = new URL(m[1], base || 'http://musicbox.local'); } catch { return null; }
+  const id = u.searchParams.get('id') || '';
+  const name = u.searchParams.get('name') || '';
+  if (!id || !name) return null;
+  const source = u.searchParams.get('source') || '';
+  return {
+    id,
+    name,
+    source,
+    sourceName: SOURCE_NAMES[source] || source || '推荐',
+    cover: u.searchParams.get('cover') || '',
+    creator: u.searchParams.get('creator') || '',
+    link: u.searchParams.get('link') || '',
+    // 详情请求必须把上游页给的参数原样带回去，少一个 cover 就会被上游当非法链接。
+    query: Object.fromEntries(u.searchParams.entries())
+  };
+}
+
+export function parseRecommendCards(html) {
+  const out = [];
+  const seen = new Set();
+  const re = /<div\b[^>]*class\s*=\s*["'][^"']*\bplaylist-card\b[^"']*["'][^>]*>/gi;
+  let m;
+  while ((m = re.exec(String(html || '')))) {
+    const one = playlistFromOnclick(attr(m[0], 'onclick'));
+    if (!one || seen.has(one.source + '|' + one.id)) continue;
+    seen.add(one.source + '|' + one.id);
+    out.push(one);
+  }
+  return out;
+}
+
+export async function recommendMusicBox(ctx, { limit = 12, sources = DEFAULT_SOURCES, refresh = false } = {}) {
+  const per = Math.max(1, Math.min(36, Number(limit) || 12));
+  const src = (Array.isArray(sources) ? sources : String(sources || '').split(','))
+    .map((x) => String(x || '').trim().toLowerCase()).filter(Boolean);
+  const key = `${per}|${src.join(',') || 'default'}`;
+  const hit = recCache.get(key);
+  if (!refresh && hit && Date.now() - hit.at < REC_TTL) return { online: true, playlists: hit.items.slice(0, per), cached: true };
+  const { text } = await boxFetch(ctx, '/recommend', {
+    sources: (src.length ? src : DEFAULT_SOURCES)
+  }, SEARCH_TIMEOUT);
+  const all = parseRecommendCards(text);
+  recCache.set(key, { at: Date.now(), items: all });
+  return { online: true, playlists: all.slice(0, per), total: all.length };
+}
+
+export async function playlistMusicBox(ctx, { source, id, name, cover, creator, link } = {}) {
+  if (!source || !id) throw new AppError(ErrorCode.BAD_REQUEST, '缺少歌单 source/id', 400);
+  const { text } = await boxFetch(ctx, '/playlist', { source, id, name, cover, creator, link }, SEARCH_TIMEOUT);
+  const songs = parseSongCards(text);
+  return { online: true, source, id, name: name || '', songs, total: songs.length };
 }
 
 function norm(text) {
@@ -221,7 +296,23 @@ export function registerMusic(router, ctx) {
   router.add('GET', '/api/v1/music/search', async (req, url) => searchMusicBox(ctx, {
     q: url.searchParams.get('q') || url.searchParams.get('keywords') || '',
     limit: url.searchParams.get('limit') || 20,
+    page: url.searchParams.get('page') || 1,
     sources: url.searchParams.get('sources') || ''
+  }));
+
+  router.add('GET', '/api/v1/music/recommend', async (req, url) => recommendMusicBox(ctx, {
+    limit: url.searchParams.get('limit') || 12,
+    sources: url.searchParams.get('sources') || '',
+    refresh: String(url.searchParams.get('refresh') || '') === '1'
+  }));
+
+  router.add('GET', '/api/v1/music/playlist', async (req, url) => playlistMusicBox(ctx, {
+    source: url.searchParams.get('source') || '',
+    id: url.searchParams.get('id') || '',
+    name: url.searchParams.get('name') || '',
+    cover: url.searchParams.get('cover') || '',
+    creator: url.searchParams.get('creator') || '',
+    link: url.searchParams.get('link') || ''
   }));
 
   router.add('GET', '/api/v1/music/resolve', async (req, url) => resolveMusicBox(ctx, {

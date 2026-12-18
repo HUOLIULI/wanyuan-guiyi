@@ -30,6 +30,11 @@
           <button data-mode="discover" class="on" role="tab">发现</button>
           <button data-mode="search" role="tab">搜索</button>
         </div>
+        <div class="sourcebar" id="readSourceBar">
+          <span class="sourcebar-k">书源</span>
+          <select id="readPick" class="srcpick" aria-label="选择阅读源"></select>
+          <button class="btn sm" id="readShelfBtn" type="button">书架</button>
+        </div>
         <div class="searchbar" id="readSearchBar">
           <input id="readQ" type="search" placeholder="搜书名 / 作者，回车搜索">
           <button class="btn primary" id="readGo">搜索</button>
@@ -73,6 +78,7 @@
               <b id="nowTitle">未在播放</b>
               <span id="nowSub">选一首歌开始</span>
               <span class="now-quality" id="nowQuality"></span>
+              <div class="now-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
             </div>
             <button class="now-close" id="nowClose" type="button" aria-label="收起播放页">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"></path></svg>
