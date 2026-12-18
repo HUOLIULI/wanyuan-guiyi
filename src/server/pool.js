@@ -15,7 +15,7 @@ import { boardOf } from '../core/registry.js';
 import { CATEGORIES, categoryFromMedia, categoryLabel, categoryShort } from '../core/taxonomy.js';
 import { bulkPatch, normalizeBulkPatch } from './bulk.js';
 import { loadHealth } from './health.js';
-import { CredentialStore } from '../core/credentials.js';
+import { CredentialStore, canUseHeaderCredentials } from '../core/credentials.js';
 import { supportsPasswordLogin } from '../adapters/legado/login.js';
 import {
   authRemedy,
@@ -165,6 +165,7 @@ export function registerPool(router, ctx) {
           sourceGroup: entry.userGroup || '',
           loginReady: Boolean(entry.raw?.loginUrl),
           passwordLogin: Boolean(entry.raw?.loginUrl && supportsPasswordLogin(entry.raw)),
+          headerCredential: canUseHeaderCredentials(entry.engine),
           credential,
           tab: board === 'read' ? 'sources' : 'tvbox',
           sub: board === 'read' ? (kind === 'comic' ? 'comic' : kind === 'audio' ? 'audio' : kind === 'web' ? 'rss' : 'novel') : ''

@@ -13,11 +13,32 @@ const FILE = 'credentials.json';
 const KEY_FILE = '.credentials.key';
 const VERSION = 1;
 
-/** 源登录只对 Legado 书源开放：其他引擎的鉴权归源文件或宿主，不在源池代管。 */
+/** 源登录只对 Legado 书源开放：其他引擎的鉴权归源文件或宿主，不在源池代管密码。 */
 export const CREDENTIAL_ENGINES = Object.freeze(['legado', 'legado-rss']);
+
+/**
+ * 请求头凭证不绑定登录协议：TVBox / Drpy / Python 源也能在请求里带 Cookie、
+ * Authorization 或站点自定义 token。密码仍然只给 Legado，因为只有它有统一的
+ * login_api / qttoken 换票流程；其余引擎只接受用户显式粘贴的请求头。
+ */
+export const HEADER_CREDENTIAL_ENGINES = Object.freeze([
+  'legado',
+  'legado-rss',
+  'tvbox-json',
+  'tvbox-xml',
+  'drpy2',
+  'drpy3',
+  'tvbox-py',
+  'spider',
+  'builtin-cms'
+]);
 
 export function canUseCredentials(engine) {
   return CREDENTIAL_ENGINES.includes(String(engine || ''));
+}
+
+export function canUseHeaderCredentials(engine) {
+  return HEADER_CREDENTIAL_ENGINES.includes(String(engine || ''));
 }
 
 const stores = new Map();

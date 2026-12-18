@@ -6,7 +6,18 @@ import path from 'node:path';
 import { CredentialStore } from '../src/core/credentials.js';
 import { loginHosts, headerWithCookie, headerWithCustom, headersFromInput, hasLoginCookie } from '../src/adapters/legado/login.js';
 import { mergeHeaders, headerObject } from '../src/core/headers.js';
-import { canUseCredentials } from '../src/core/credentials.js';
+import { canUseCredentials, canUseHeaderCredentials } from '../src/core/credentials.js';
+
+test('请求头凭证覆盖 TVBox / Drpy / Python，密码登录仍只给 Legado', () => {
+  assert.equal(canUseHeaderCredentials('legado'), true);
+  assert.equal(canUseHeaderCredentials('tvbox-json'), true);
+  assert.equal(canUseHeaderCredentials('drpy3'), true);
+  assert.equal(canUseHeaderCredentials('tvbox-py'), true);
+  assert.equal(canUseHeaderCredentials('catvod'), false);
+  assert.equal(canUseHeaderCredentials(''), false);
+  assert.equal(canUseCredentials('tvbox-json'), false);
+  assert.equal(canUseCredentials('legado'), true);
+});
 
 test('凭证落盘加密，meta 不返回明文密码', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wy-cred-'));
@@ -118,7 +129,7 @@ test('适配器启动时用已保存凭证自动登录并写回 Cookie', async (
 });
 
 
-test('源登录策略：只对 Legado 书源开放', () => {
+test('密码登录策略：只对 Legado 书源开放', () => {
   assert.equal(canUseCredentials('legado'), true);
   assert.equal(canUseCredentials('legado-rss'), true);
   assert.equal(canUseCredentials('tvbox-json'), false);

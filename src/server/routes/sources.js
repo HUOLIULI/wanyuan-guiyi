@@ -12,7 +12,7 @@ import { bulkPatch } from '../bulk.js';
 import { repairToc, rollbackRepair } from '../../repair/toc.js';
 import { t4KeyOf } from '../t4.js';
 import { qualityLabel, qualityOf } from '../../core/quality.js';
-import { CredentialStore, canUseCredentials } from '../../core/credentials.js';
+import { CredentialStore, canUseCredentials, canUseHeaderCredentials } from '../../core/credentials.js';
 import { mergeHeaders } from '../../core/headers.js';
 import { headerWithCookie, headerWithCustom, headersFromInput, passwordLogin, stableDeviceId, supportsPasswordLogin, tokenLogin } from '../../adapters/legado/login.js';
 
@@ -230,8 +230,8 @@ export function registerSourceRoutes(router, ctx) {
   router.get('/api/v1/sources/:id/credentials', async (req, url, params) => {
     const entry = registry.get(params.id);
     if (!entry) throw new AppError(ErrorCode.SOURCE_NOT_FOUND, `源不存在：${params.id}`, 404);
-    if (!canUseCredentials(entry.engine)) {
-      throw new AppError(ErrorCode.BAD_REQUEST, `源登录只支持 Legado 书源，当前是 ${entry.engine}`, 400);
+    if (!canUseHeaderCredentials(entry.engine)) {
+      throw new AppError(ErrorCode.BAD_REQUEST, `这个引擎不支持请求头凭证：${entry.engine}`, 400);
     }
     const store = CredentialStore.for(config.configDir);
     return {
@@ -253,23 +253,27 @@ export function registerSourceRoutes(router, ctx) {
     const old = store.get(entry.id) || {};
     const deviceId = old.deviceId || stableDeviceId(entry.id);
 
-    // 源登录只服务 Legado：书源可能用邮箱密码换 qttoken，也可能只认浏览器 Cookie。
-    // TVBox / Drpy / Python 的站点鉴权交给各自源文件或宿主，不在源池里代管身份。
+    // 请求头凭证所有支持 headers 的引擎都能用；邮箱密码登录仍然只服务 Legado，
+    // 因为只有它有统一的 login_api / qttoken 换票流程。
+    // 第一次保存时留一份原头：清除凭证要能回到用户原来的 UA/Referer，
+    // 不能只把 Cookie 删掉、把源里自带的头一起弄丢。
     const custom = body.headers && typeof body.headers === 'object' && !Array.isArray(body.headers)
       ? body.headers
       : headersFromInput(body.cookie || '');
     if (custom && Object.keys(custom).length) {
-      if (!canUseCredentials(entry.engine)) {
-        throw new AppError(ErrorCode.BAD_REQUEST, `源登录只支持 Legado 书源，当前是 ${entry.engine}；其他引擎请在源文件或宿主里配置`, 400);
+      if (!canUseHeaderCredentials(entry.engine)) {
+        throw new AppError(ErrorCode.BAD_REQUEST, `这个引擎不支持请求头凭证：${entry.engine}`, 400);
       }
-      // 第一次保存时留一份原头：清除凭证要能回到用户原来的 UA/Referer，
-      // 不能只把 Cookie 删掉、把源里自带的头一起弄丢。
       const baseHeader = old.baseHeader && typeof old.baseHeader === 'object'
         ? old.baseHeader
         : mergeHeaders(entry.raw?.header, entry.headers);
       const merged = mergeHeaders(entry.headers, custom);
       const patch = { headers: merged };
-      patch.raw = { ...entry.raw, header: headerWithCustom(entry.raw.header, custom) };
+      // Legado 还把 header 写回 raw，保证导出的书源也带着登录态；
+      // 其他引擎只补运行时 headers，不篡改用户原始规则。
+      if (canUseCredentials(entry.engine)) {
+        patch.raw = { ...entry.raw, header: headerWithCustom(entry.raw.header, custom) };
+      }
       store.set(entry.id, {
         headers: custom,
         baseHeader,
@@ -286,6 +290,9 @@ export function registerSourceRoutes(router, ctx) {
     const email = String(body.email || '').trim();
     const password = String(body.password || '');
     const key = String(body.key || '').trim();
+    if (!canUseCredentials(entry.engine)) {
+      throw new AppError(ErrorCode.BAD_REQUEST, `这个引擎只支持请求头凭证，请粘贴 Cookie / Authorization`, 400);
+    }
     if (!entry.raw?.loginUrl || !supportsPasswordLogin(entry.raw)) {
       throw new AppError(ErrorCode.BAD_REQUEST, '这条源不是标准邮箱密码登录，请改用 Cookie / 请求头方式', 400);
     }
@@ -329,19 +336,22 @@ export function registerSourceRoutes(router, ctx) {
 
     // 清除凭证必须同时把头改回去：只删凭证文件的话，源头里已经写进去的
     // Cookie 还会继续跟着每个请求走，界面上显示“未登录”但实际仍然带着旧身份。
-    if (canUseCredentials(entry.engine) && old && (old.baseHeader || old.headers)) {
+    if (old && (old.baseHeader || old.headers)) {
       const patch = {};
+      let restored = null;
       if (old.baseHeader && typeof old.baseHeader === 'object') {
-        patch.headers = old.baseHeader;
-        patch.raw = { ...entry.raw, header: JSON.stringify(old.baseHeader) };
+        restored = old.baseHeader;
       } else {
-        const current = mergeHeaders(entry.raw?.header, entry.headers);
+        restored = mergeHeaders(entry.raw?.header, entry.headers);
         for (const name of Object.keys(old.headers || {})) {
-          delete current[name];
-          if (/^cookie$/i.test(name)) delete current.Cookie;
+          delete restored[name];
+          if (/^cookie$/i.test(name)) delete restored.Cookie;
         }
-        patch.headers = current;
-        patch.raw = { ...entry.raw, header: JSON.stringify(current) };
+      }
+      patch.headers = restored;
+      // Legado 的登录态写在 raw.header 里，必须一起回滚；其他引擎只回滚运行时 headers。
+      if (canUseCredentials(entry.engine)) {
+        patch.raw = { ...entry.raw, header: JSON.stringify(restored || {}) };
       }
       registry.patch(entry.id, patch);
       await registry.save();

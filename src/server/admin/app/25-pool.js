@@ -235,6 +235,57 @@
     loadSources().then(go).catch(fail);
   }
 
+  /**
+   * 网络类异常的一键重试：复用 /health-report?refresh=1&ids=...，不新增后端端点。
+   * 分批 8 条，原因是服务端快检并发只有 4；一次丢 121 条只会让队列更久，
+   * 进度和失败都留在前端，失败批次继续跑，不因为一条 502 中断整批。
+   */
+  function poolRetryNetwork(btn){
+    var items = poolState.items.filter(function(x){ return x.scope === 'reg' && x.disposition === 'retry'; });
+    if (!items.length) { toast('当前没有待重试的网络异常源'); return Promise.resolve(); }
+    var ids = items.map(function(x){ return x.id; });
+    var total = ids.length;
+    var chunks = [];
+    for (var i = 0; i < ids.length; i += 8) chunks.push(ids.slice(i, i + 8));
+    var done = 0;
+    var fixed = 0;
+    var stillBad = 0;
+    if (btn) { btn.disabled = true; btn.textContent = '重试中 0/' + total; }
+    var step = function(){
+      var batch = chunks.shift();
+      if (!batch) return Promise.resolve();
+      if (btn) btn.textContent = '重试中 ' + done + '/' + total;
+      return api('/health-report?refresh=1&ids=' + batch.map(encodeURIComponent).join(','))
+        .then(function(data){
+          // /health-report 返回的是整份体检的 map（key=源 id），不是只含 ids 的数组；
+          // 这里只按本批 id 取行，避免把别的源的历史状态算进本次重试。
+          var rows = data && data.sources;
+          var byId = {};
+          if (Array.isArray(rows)) {
+            rows.forEach(function(row){ if (row && row.id) byId[row.id] = row; });
+          } else if (rows && typeof rows === 'object') {
+            byId = rows;
+          }
+          batch.forEach(function(id){
+            var row = byId[id];
+            if (row && row.ok === false) stillBad += 1;
+            else fixed += 1;
+          });
+          done += batch.length;
+        })
+        .catch(function(){ stillBad += batch.length; done += batch.length; })
+        .then(step);
+    };
+    return step().then(function(){
+      toast('重跑完成：' + total + ' 条已重测，恢复 ' + fixed + ' 条，仍异常 ' + stillBad + ' 条');
+      return loadPool();
+    }).catch(function(err){
+      toast('重试中断：' + (err.message || err), true);
+    }).finally(function(){
+      if (btn) btn.disabled = false;
+    });
+  }
+
   function renderPoolKpis(){
     var s = poolState.stats || {};
     var host = $('#poolKpis');
@@ -421,11 +472,20 @@
         gateTest.onclick = untested ? poolCheckUntested : null;
       }
       if (gateBtn) {
-        gateBtn.textContent = bad ? ('处理 ' + bad + ' 条异常') : '去体检';
-        gateBtn.onclick = bad ? function(){ poolApplyKpi('bad'); poolOpenFilters(); } : function(){
-          var b = $('#poolCheck');
-          if (b) b.click();
-        };
+        var retryRow = bad ? (s.byDisposition || []).find(function(x){ return x.id === 'retry'; }) : null;
+        var retryCount = retryRow ? retryRow.count : 0;
+        if (poolState.disposition === 'retry' && retryCount) {
+          gateBtn.textContent = '重试 ' + retryCount + ' 条';
+          gateBtn.title = '只重跑这批网络异常源的快体检，逐批 8 条';
+          gateBtn.onclick = function(){ poolRetryNetwork(gateBtn); };
+        } else {
+          gateBtn.textContent = bad ? ('处理 ' + bad + ' 条异常') : '去体检';
+          gateBtn.title = bad ? '回到全部异常并展开筛选' : '打开体检入口';
+          gateBtn.onclick = bad ? function(){ poolApplyKpi('bad'); poolOpenFilters(); } : function(){
+            var b = $('#poolCheck');
+            if (b) b.click();
+          };
+        }
       }
     }
 
@@ -561,14 +621,16 @@
       var go = el('button', { class: 'btn mini', type: 'button', text: '管理' });
       go.addEventListener('click', function(){ goPool(x); });
       var acts = [go];
-      var credReady = x.loginReady;
+      var credReady = x.loginReady || x.headerCredential;
       if (credReady) {
         var signed = !!(x.credential && (x.credential.hasToken || x.credential.hasHeaders));
         var credBtn = el('button', {
           class: 'btn mini ' + (signed ? 'ghost' : ''),
           type: 'button',
-          text: signed ? '已登录' : '登录',
-          title: signed ? '已保存登录凭证，点开可更换账号或清除' : '保存源站账号，自动换 token'
+          text: signed ? (x.loginReady ? '已登录' : '已注入') : (x.loginReady ? '登录' : '凭证'),
+          title: signed
+            ? '已保存凭证，点开可更换或清除'
+            : x.loginReady ? '保存源站账号，自动换 token' : '粘贴 Cookie / Authorization，后续请求自动带上'
         });
         credBtn.addEventListener('click', function(){ openCredDialog(x); });
         acts.push(credBtn);
@@ -617,17 +679,26 @@
   function openCredDialog(x){
     var mask = $('#credMask');
     if (!mask) { toast('当前页面没有登录弹层，请刷新后重试', true); return; }
-    credTarget = x;
-    $('#credSub').textContent = x.name + ' · ' + x.id;
+    var items = Array.isArray(x) ? x : [x];
+    var batch = items.length > 1;
+    var one = items[0];
+    credTarget = batch ? { batch: true, items: items } : one;
+    $('#credTitle').textContent = batch ? '批量请求头凭证' : '源登录';
+    $('#credSub').textContent = batch
+      ? ('已选 ' + items.length + ' 条源 · 同一组 Cookie / 请求头会写入每一条')
+      : (one.name + ' · ' + one.id);
     $('#credEmail').value = '';
     $('#credPassword').value = '';
     $('#credCookie').value = '';
-    var canPwd = !!x.passwordLogin;
+    var canPwd = !batch && !!one.passwordLogin;
     $('#credEmailField').style.display = canPwd ? '' : 'none';
     $('#credPasswordField').style.display = canPwd ? '' : 'none';
-    $('#credSave').textContent = canPwd ? '保存并登录' : '保存凭证';
-    var c = x.credential;
-    if (c && c.hasHeaders) {
+    $('#credSave').textContent = batch ? '批量保存' : (canPwd ? '保存并登录' : '保存凭证');
+    var c = one.credential;
+    if (batch) {
+      $('#credHint').textContent = '只写入请求头，不保存密码。建议先在浏览器确认这组 Cookie / token 对这批源有效，再批量保存。';
+      $('#credDelete').style.display = 'none';
+    } else if (c && c.hasHeaders) {
       $('#credHint').textContent = '已保存 Cookie / 请求头 · 最近更新 ' + agoText(c.updatedAt, '未记录') + '。重新粘贴会覆盖旧凭证。';
       $('#credDelete').style.display = '';
     } else if (c && c.hasToken) {
@@ -652,10 +723,16 @@
     document.addEventListener('keydown', function(e){ if (!mask.hidden && e.key === 'Escape') closeCredDialog(); });
     $('#credSave').addEventListener('click', function(){
       if (!credTarget) return;
+      var batch = !!credTarget.batch;
+      var targets = batch ? credTarget.items : [credTarget];
       var email = String($('#credEmail').value || '').trim();
       var password = String($('#credPassword').value || '');
       var cookie = String($('#credCookie').value || '').trim();
-      if (!cookie && !(credTarget.passwordLogin && email && password)) {
+      if (batch && !cookie) {
+        $('#credHint').textContent = '批量模式必须粘贴 Cookie / Authorization。';
+        return;
+      }
+      if (!batch && !cookie && !(credTarget.passwordLogin && email && password)) {
         $('#credHint').textContent = credTarget.passwordLogin
           ? '请填写源站邮箱和密码，或粘贴 Cookie。'
           : '请粘贴浏览器里登录后的 Cookie 或 Authorization。';
@@ -664,23 +741,51 @@
       var btn = $('#credSave');
       busy(btn, true);
       var body = cookie ? { cookie: cookie } : { email: email, password: password };
-      api('/api/v1/sources/' + encodeURIComponent(credTarget.id) + '/credentials', {
-        method: 'PUT',
-        body: body
-      }).then(function(r){
-        if (r && r.ok) {
-          toast(r.custom ? '凭证已保存' : ('登录成功：' + (r.nickname || r.email || email)));
-          closeCredDialog();
-          return loadPool();
+      if (!batch) {
+        api('/api/v1/sources/' + encodeURIComponent(credTarget.id) + '/credentials', {
+          method: 'PUT',
+          body: body
+        }).then(function(r){
+          if (r && r.ok) {
+            toast(r.custom ? '凭证已保存' : ('登录成功：' + (r.nickname || r.email || email)));
+            closeCredDialog();
+            return loadPool();
+          }
+          $('#credHint').textContent = (r && r.message) || '登录失败，请检查邮箱和密码。';
+          toast('登录失败：' + ((r && r.message) || '未知原因'), true);
+        }).catch(function(err){
+          $('#credHint').textContent = err.message || String(err);
+        }).finally(function(){ busy(btn, false); });
+        return;
+      }
+      // 批量写入不并发，避免一次把 100 多条源的 gateway 缓存同时打爆。
+      var ok = 0;
+      var failed = [];
+      var step = function(i){
+        if (i >= targets.length) {
+          return loadPool().then(function(){
+            toast('批量凭证：成功 ' + ok + ' 条' + (failed.length ? '，失败 ' + failed.length + ' 条' : ''));
+            closeCredDialog();
+          });
         }
-        $('#credHint').textContent = (r && r.message) || '登录失败，请检查邮箱和密码。';
-        toast('登录失败：' + ((r && r.message) || '未知原因'), true);
-      }).catch(function(err){
-        $('#credHint').textContent = err.message || String(err);
+        var t = targets[i];
+        $('#credHint').textContent = '写入 ' + (i + 1) + ' / ' + targets.length + '：' + t.name;
+        return api('/api/v1/sources/' + encodeURIComponent(t.id) + '/credentials', {
+          method: 'PUT',
+          body: { cookie: cookie }
+        }).then(function(r){
+          if (r && r.ok) ok += 1;
+          else failed.push(t.name + '：' + ((r && r.message) || '保存失败'));
+        }).catch(function(err){
+          failed.push(t.name + '：' + (err.message || String(err)));
+        }).then(function(){ return step(i + 1); });
+      };
+      step(0).catch(function(err){
+        toast('批量凭证中断：' + (err.message || err), true);
       }).finally(function(){ busy(btn, false); });
     });
     $('#credDelete').addEventListener('click', function(){
-      if (!credTarget) return;
+      if (!credTarget || credTarget.batch) return;
       var id = credTarget.id;
       var btn = $('#credDelete');
       busy(btn, true);
@@ -702,10 +807,16 @@
     });
     var cred = $('#poolCred');
     if (cred) {
-      var one = poolSelectedItems();
-      var can = one.length === 1 && one[0].loginReady ? one[0] : null;
+      var picked = poolSelectedItems();
+      // 请求头凭证不要求源有 loginUrl：TVBox / Drpy / Python 也能粘贴 Cookie。
+      // 只有所有选中项都属于同一类可注入源时才显示，避免把书源 Cookie 打到直播上。
+      var can = picked.length && picked.every(function(x){ return x.scope === 'reg' && x.headerCredential; }) ? picked : null;
       cred.classList.toggle('hidden', !can);
-      cred.onclick = can ? function(){ openCredDialog(can); } : null;
+      cred.textContent = can && can.length > 1 ? '批量凭证' : '凭证';
+      cred.title = can && can.length > 1
+        ? '给选中的 ' + can.length + ' 条源批量写入同一组 Cookie / 请求头'
+        : '给选中的源保存 Cookie / 请求头';
+      cred.onclick = can ? function(){ openCredDialog(can.length === 1 ? can[0] : can); } : null;
     }
     var clearSel = $('#poolSelClear');
     if (clearSel) clearSel.classList.toggle('hidden', !n);
