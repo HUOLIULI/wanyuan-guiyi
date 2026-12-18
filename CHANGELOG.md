@@ -15,13 +15,20 @@
 - 后台每 6 小时检查一次；`danmu` / `music` 默认打开自动落盘，且只在无冲突时更新。
 - 私有仓库支持 `WANYUAN_GITHUB_TOKEN` / `GITHUB_TOKEN`。
 
+### 模块页聚合
+- 顶部把「模块 / 启用 / 运行 / 异常」、纯净/圣人双出口、已就绪快捷入口合并成一块，去掉与「接口」页重复的 T4 路由清单。
+- 模块行主操作只保留「启用/停用」「打开」「更新」；检查上游、导入源包、重并入、日志、卸载收进行内「更多」。
+- 快捷入口改短名（统一前端 / 聚多多 / 影视源 / LX 音乐），手机端 2 列；工具栏在平板压成一行，手机搜索独占一行、动作与刷新提示同一行。
+- 修复玻璃工具栏自建层叠上下文导致「更多」下拉被聚合卡盖住的问题；菜单只在展开时渲染。
+
 ### 接口与命令
 - `POST /api/v1/modules/:id/upstream/check|update|auto`
 - `node src/index.js module upstream <id> check|update|auto on|off`
 - 文档：`docs/15-模块上游更新.md`
 
 ### 验证
-- `npm test` 160 / 160；`lint` 178 文件；`check-ui` 256 id / 233 refs / 81 calls / 133 routes；`check-arch` 273 imports / 8 modules。
+- `npm test` 160 / 160；`lint` 178 文件；`check-ui` 262 id / 238 refs / 81 calls / 133 routes；`check-arch` 273 imports / 8 modules。
+- 模块页在 320 / 390 / 768 / 1024 / 1440 宽无横向溢出；工具栏与行内「更多」均可展开。
 - 实测检查 `danmu`、`music` 上游均能完成绑定；本地旧快照/补丁被标记为 `modified`，没有被覆盖。
 
 ## v3.2.2

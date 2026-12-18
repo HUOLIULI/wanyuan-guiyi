@@ -82,7 +82,7 @@
     });
   }
 
-  /** 出口开关：圣人出口由模块存活决定，页面上只暴露「开/关」这一个动作。 */
+  /** 顶部聚合：运行数字、两个出口、快捷入口都在一块里，不再各占一段。 */
   function renderOutlets(){
     var d = modState.data;
     if (!d) return;
@@ -90,23 +90,28 @@
     var pure = st.pure || { enabled: true };
     var adult = st.adult || { enabled: false };
     var stats = (d.summary || {}).channels || {};
+    var sum = d.summary || {};
     var sw = $('#adultSw');
     if (sw) sw.checked = !!adult.enabled;
     var hint = $('#adultHint');
     if (hint) {
-      hint.textContent = adult.enabled ? '已开放 · 仅圣人出口可见' : '默认关闭';
-      hint.title = adult.enabled ? '' : (adult.reason || '需启用圣人模块');
+      hint.textContent = adult.enabled ? '已开放' : '关闭';
+      hint.title = adult.enabled ? '仅圣人出口可见' : (adult.reason || '需启用圣人模块');
     }
-    var pc = $('#pureCount'); if (pc) pc.textContent = stats.pure != null ? stats.pure + ' 个源' : '';
-    var ac = $('#adultCount'); if (ac) ac.textContent = stats.adult != null ? stats.adult + ' 个源' : '';
+    var pc = $('#pureCount'); if (pc) pc.textContent = stats.pure != null ? stats.pure + ' 源' : '-';
+    var ac = $('#adultCount'); if (ac) ac.textContent = stats.adult != null ? stats.adult + ' 源' : '-';
     var pe = $('#outletPure'); if (pe) pe.classList.toggle('off', !pure.enabled);
     var ae = $('#outletAdult'); if (ae) ae.classList.toggle('off', !adult.enabled);
-    var s = $('#modSummary');
-    if (s) {
-      var sum = d.summary || {};
-      s.textContent = '共 ' + sum.total + ' 个模块 · 启用 ' + sum.enabled + ' · 运行 ' + sum.running +
-        (sum.error ? ' · 异常 ' + sum.error : '') + ' · 10 秒自动刷新';
+    var total = $('#modStatTotal'); if (total) total.textContent = sum.total != null ? sum.total : '-';
+    var enabled = $('#modStatEnabled'); if (enabled) enabled.textContent = sum.enabled != null ? sum.enabled : '-';
+    var running = $('#modStatRunning'); if (running) running.textContent = sum.running != null ? sum.running : '-';
+    var errors = $('#modStatError');
+    if (errors) {
+      errors.textContent = sum.error != null ? sum.error : '-';
+      errors.classList.toggle('bad', !!sum.error);
     }
+    var s = $('#modSummary');
+    if (s) s.textContent = '10 秒自动刷新';
   }
 
   // 启动台图标：Phosphor regular，24 视框以内联 SVG 放，不额外拉图标字体
@@ -122,14 +127,23 @@
     var host = $('#modLaunch');
     var d = modState.data;
     if (!host || !d) return;
-    var items = [{ name: '统一网页前端', path: '/app/', desc: '阅读 / 影视 / 音乐', icon: 'book' }];
+    var shortNames = { jdd: '聚多多', hghubx: '影视源', music: 'LX 音乐', danmu: '弹幕' };
+    var items = [{ name: '统一网页前端', short: '统一前端', path: '/app/', desc: '阅读 / 影视 / 音乐', icon: 'book' }];
     (d.modules || []).forEach(function(root){
       (root.children || []).forEach(function(m){
-        if (m.installed && isLive(m) && m.webEntry) items.push({ name: m.name, path: m.webEntry, desc: m.id, icon: m.id === 'music' ? 'music' : (m.id === 'jdd' ? 'play' : (m.id === 'hghubx' ? 'film' : 'book')) });
+        if (m.installed && isLive(m) && m.webEntry) items.push({
+          name: m.name,
+          short: shortNames[m.id] || m.name,
+          path: m.webEntry,
+          desc: m.id,
+          icon: m.id === 'music' ? 'music' : (m.id === 'jdd' ? 'play' : (m.id === 'hghubx' ? 'film' : 'book'))
+        });
       });
     });
     host.replaceChildren();
     host.hidden = !items.length;
+    var wrap = $('#modLaunchWrap');
+    if (wrap) wrap.hidden = !items.length;
     items.forEach(function(it){
       var dot = el('span', { class: 'lc-dot' });
       dot.innerHTML = LC_ICONS[it.icon] || LC_ICONS.book;
@@ -139,7 +153,7 @@
       }, [
         dot,
         el('span', { class: 'lc-txt' }, [
-          el('b', { text: it.name }),
+          el('b', { text: it.short || it.name }),
           el('em', { text: it.desc })
         ]),
         el('span', { class: 'lc-arrow', text: '›' })
@@ -279,8 +293,20 @@
       .catch(fail);
   }
 
+  /** 行内二级菜单：低频/破坏性动作收在这里，主行只留当前最该点的按钮。 */
+  function modActionMenu(items){
+    var menu = el('div', { class: 'modmenu' });
+    items.filter(Boolean).forEach(function(btn){ menu.append(btn); });
+    if (!menu.childNodes.length) return null;
+    return el('details', { class: 'modmore' }, [
+      el('summary', { class: 'btn mini', text: '更多' }),
+      menu
+    ]);
+  }
+
   function modRow(m){
     var actions = el('div', { class: 'modacts' });
+    var more = [];
     // supported === false 是主服务按 requireArch 算出来的硬结论，不是某次启动失败：
     // 这种模块不给「启用」按钮，避免用户点了只收获一句 unsupported。
     var notSupported = m.supported === false || m.status === 'unsupported';
@@ -297,13 +323,9 @@
         }));
       }
     }
-    if (m.packs && m.packs.length) {
-      actions.append(el('button', { class: 'btn mini', text: '导入源包', onclick: function(){ modImportPack(m); } }));
-    }
     if ((m.kind === 'service' || m.kind === 'binary') && m.installed && isLive(m)) {
       // 有 webEntry 的项目（聚多多 / LX / hghubx）直接打开它自己的网页；
       // 没有网页界面的（弹幕）才落到接口索引，别把「有前端」的也标成「接口」。
-      // 没跑起来的模块不给「打开」：点进去只有 503，真正该点的是左边的「启用」。
       var entry = m.webEntry || '';
       actions.append(el('a', {
         class: 'btn mini',
@@ -314,30 +336,36 @@
         title: entry ? '打开项目自带网页' : (m.infoRoot ? '这个服务没有网页界面，按钮打开的是接口索引' : '打开模块页面')
       }));
     }
+    if (m.installed && m.upstream && m.upstream.status === 'behind' && m.upstream.kind === 'code') {
+      actions.append(el('button', { class: 'btn mini up-apply', text: '更新',
+        title: '只替换本地没改过的文件，冲突文件原样保留',
+        onclick: function(){ modUpstreamUpdate(m, this); } }));
+    }
+
     if (m.installed && m.upstream && m.upstream.configured) {
-      actions.append(el('button', { class: 'btn mini', text: '检查上游',
+      more.push(el('button', { class: 'btn mini', text: '检查上游',
         title: '检查 GitHub 上有没有新提交；第一次检查会以当前上游为基线，不覆盖本地文件',
         onclick: function(){ modUpstreamCheck(m, this); } }));
-      if (m.upstream.status === 'behind' && m.upstream.kind === 'code') {
-        actions.append(el('button', { class: 'btn mini up-apply', text: '更新',
-          title: '只替换本地没改过的文件，冲突文件原样保留',
-          onclick: function(){ modUpstreamUpdate(m, this); } }));
-      }
+    }
+    if (m.packs && m.packs.length) {
+      more.push(el('button', { class: 'btn mini', text: '导入源包', onclick: function(){ modImportPack(m); } }));
     }
     // 子服务的 logs 由内核统一实现，不依赖各项目在清单里声明；声明了的（圣人/插件）也照旧给。
     if (m.installed && m.sourceExport && isLive(m)) {
-      actions.append(el('button', { class: 'btn mini', text: '重并入', title: '重新拉取这个子服务的源清单，新增的进来、删掉的摘掉',
+      more.push(el('button', { class: 'btn mini', text: '重并入', title: '重新拉取这个子服务的源清单，新增的进来、删掉的摘掉',
         onclick: function(){ modResync(m, this); } }));
     }
     if (m.installed && (m.kind === 'service' || (m.actions || []).indexOf('logs') >= 0)) {
-      actions.append(el('button', { class: 'btn mini', text: m._logsOpen ? '收起日志' : '日志',
+      more.push(el('button', { class: 'btn mini', text: m._logsOpen ? '收起日志' : '日志',
         onclick: function(){ modLogs(m, this); } }));
     }
     if (m.installed && !m.system) {
-      actions.append(el('button', { class: 'btn mini', text: '卸载', onclick: function(){ modUninstall(m); } }));
+      more.push(el('button', { class: 'btn mini danger', text: '卸载', onclick: function(){ modUninstall(m); } }));
     }
+    var menu = modActionMenu(more);
+    if (menu) actions.append(menu);
 
-    var head = el('div', { class: 'modhead' }, [
+    var lead = el('div', { class: 'modlead' }, [
       el('button', { class: 'modname', onclick: function(){
         modState.open[m.id] = !modState.open[m.id];
         renderModules();
@@ -346,16 +374,14 @@
         el('b', { text: m.name }),
         el('span', { class: 'mono muted', text: m.id })
       ]),
-      modKindTag(m.kind),
-      m.channel === 'adult' ? el('span', { class: 'tag', text: '圣人' }) : null,
       modBadge(m.status),
-      el('span', { class: 'spacer' }),
-      actions
+      m.channel === 'adult' ? el('span', { class: 'tag', text: '圣人' }) : null
     ]);
+    var head = el('div', { class: 'modhead' }, [lead, actions]);
 
     var meta = [];
     // 子服务只在回环上随机取端口，对外统一走 7788：卡片上只给路径，不给数字。
-    if (m.service) meta.push('入口 /m/' + m.id + ' · 仅 7788 对外');
+    if (m.service) meta.push('入口 /m/' + m.id);
     if (m.sourceCount) {
       var sc = m.sourceChannels || {};
       meta.push('源 ' + m.sourceCount + ' 条' + (m.sourceExport ? '（纯净 ' + (sc.pure || 0) + ' · 圣人 ' + (sc.adult || 0) + '）' : ''));
@@ -363,11 +389,11 @@
     // 平台不兼容的模块先说清楚，省得当成故障排查
     if (m.supported === false) meta.push(m.supportReason || '本机架构不支持，请放到 arm64 设备运行');
     if (m.upstream && m.upstream.configured) {
-      meta.push('上游 ' + (m.upstream.label || '') +
-        (m.upstream.status === 'behind' ? ' · 有新提交' : (m.upstream.status === 'modified' ? ' · 本地改动 ' + m.upstream.localDiff : '')));
+      var upStatus = m.upstream.status === 'behind' ? '有新提交' : (m.upstream.status === 'modified' ? '本地改动 ' + m.upstream.localDiff + ' 个' : '已绑定');
+      meta.push('上游 ' + (m.upstream.label || '') + ' · ' + upStatus);
     }
     if (m.error) meta.push(m.error);
-    var sub = el('div', { class: 'modmeta muted', text: meta.join(' · ') });
+    var sub = el('div', { class: 'modmeta muted', text: meta.join(' · '), title: meta.join('\n') });
 
     var kids = [head, sub];
     if (modState.open[m.id]) {
@@ -480,6 +506,16 @@
   }
 
   (function bindModules(){
+    // 行内「更多」菜单：点空白或按 Esc 收起，避免多个菜单同时开着挡住下一行
+    document.addEventListener('click', function(e){
+      document.querySelectorAll('.modmore[open]').forEach(function(d){
+        if (!d.contains(e.target)) d.open = false;
+      });
+    });
+    document.addEventListener('keydown', function(e){
+      if (e.key !== 'Escape') return;
+      document.querySelectorAll('.modmore[open]').forEach(function(d){ d.open = false; });
+    });
     var q = $('#modQ');
     if (q) q.addEventListener('input', function(){ modState.filter = q.value; renderModules(); });
     var r = $('#btnModReload');

@@ -4463,3 +4463,112 @@ body[data-skin] .tag.src-fail,
   .modupstream{margin-left:0;padding:9px 10px}
   .modupmain a{font-size:12.5px}
 }
+
+/* ── v3.3.1 模块页聚合 ─────────────────────────────────────────────
+   顶部不再堆「概览卡 + 出口面板 + 启动台」三块，收成一块控制台：
+   左侧运行数字，右侧两个出口，下面一行快捷入口；低频动作进「更多」。 */
+.moddeck{
+  background:linear-gradient(180deg,var(--panel) 0%,#141B22 100%);
+  border:1px solid var(--line);border-radius:10px;padding:13px 14px 11px;
+  margin:10px 0 14px;box-shadow:var(--shadow);
+}
+.moddeck-top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:16px}
+.modstats{display:flex;align-items:stretch;gap:0;min-width:0}
+.modstat{display:flex;flex-direction:column;justify-content:center;gap:1px;padding:0 17px;border-right:1px solid var(--line);min-width:74px}
+.modstat:first-child{padding-left:0}
+.modstat:last-child{border-right:0}
+.modstat b{font:650 22px/1.1 var(--mono);color:var(--ink);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.modstat b.bad{color:var(--bad-ink)}
+.modstat em{font-style:normal;font-size:11px;color:var(--muted);letter-spacing:.04em}
+.modoutlets{display:flex;align-items:stretch;gap:8px;min-width:0}
+.moddeck .outlet{padding:7px 10px;border-radius:8px;gap:9px}
+.outletname{display:flex;flex-direction:column;line-height:1.25;min-width:0}
+.outletname b{font-size:12.5px;font-weight:650}
+.outletname .muted{font-size:10.5px;white-space:nowrap}
+.outletnum{font-size:11px;color:var(--ink2);white-space:nowrap}
+.moddeck .sw{transform:scale(.88);transform-origin:center}
+.modlaunch{border-top:1px solid var(--line);margin-top:11px;padding-top:10px}
+.moddeck-label{display:flex;align-items:baseline;gap:7px;margin-bottom:7px}
+.moddeck-label b{font-size:12px;font-weight:650;color:var(--ink2)}
+.moddeck-label span{font-size:10.5px}
+.moddeck .launchrow{grid-template-columns:repeat(auto-fit,minmax(178px,1fr));gap:7px;margin:0}
+.moddeck .launchcard{padding:7px 9px;border-radius:7px;background:var(--panel2);box-shadow:none}
+.moddeck .lc-dot{width:23px;height:23px;border-radius:6px}
+.moddeck .lc-dot svg{width:13px;height:13px}
+.moddeck .lc-txt b{font-size:12.5px}
+.moddeck .lc-txt em{font-size:10px}
+.moddeck .lc-arrow{font-size:16px}
+.moddeck-note{margin:8px 0 0;font-size:10.5px;line-height:1.45}
+.modlaunch[hidden]{display:none}
+.modmore-actions .modpop{grid-template-columns:1fr;min-width:186px;right:0}
+
+/* 行内动作：主操作贴右，低频动作收进「更多」，不再一排五六个按钮 */
+.modhead{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;flex-wrap:nowrap}
+.modlead{display:flex;align-items:center;gap:7px;min-width:0;flex-wrap:wrap}
+.modlead .modname{flex:0 1 auto}
+.modacts{display:flex;align-items:center;gap:6px;justify-content:flex-end;flex:none;flex-wrap:nowrap}
+.modmeta{margin:3px 0 0 18px;line-height:1.55;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal}
+.modmore{position:relative;display:inline-flex}
+.modmore>summary{list-style:none;cursor:pointer;user-select:none}
+.modmore>summary::-webkit-details-marker{display:none}
+.modmore[open]>summary{background:var(--acc-soft);border-color:#3A5C86;color:var(--acc-ink)}
+.modmenu{
+  position:absolute;right:0;top:calc(100% + 6px);z-index:36;
+  display:grid;gap:2px;min-width:146px;padding:5px;
+  background:var(--panel);border:1px solid var(--line);border-radius:9px;
+  box-shadow:0 12px 30px -10px rgba(0,0,0,.55);
+}
+.modmenu .btn{
+  justify-content:flex-start;border:0;background:transparent;border-radius:5px;
+  min-height:30px;padding:5px 8px;font-size:12px;color:var(--ink2);text-align:left;
+}
+.modmenu .btn:hover{background:var(--hover);color:var(--ink)}
+.modmenu .btn.danger{color:var(--bad-ink)}
+.modgroup{margin:13px 0 4px}
+.modgroup span{font:500 10.5px/1.5 var(--mono);color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:1px 7px}
+
+@media (max-width:900px){
+  .moddeck-top{grid-template-columns:1fr;gap:11px}
+  .modoutlets{justify-content:flex-start;flex-wrap:wrap}
+}
+@media (max-width:640px){
+  .modstats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0}
+  .modstat{padding:0 9px;min-width:0}
+  .modstat b{font-size:18px}
+  .modstat em{font-size:10px}
+  .modoutlets{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .moddeck .outlet{min-width:0}
+  .moddeck .launchrow{grid-template-columns:1fr 1fr}
+}
+@media (max-width:560px){
+  .moddeck{padding:11px 11px 9px;margin:8px 0 12px}
+  .modhead{grid-template-columns:1fr;gap:6px}
+  .modlead{flex-wrap:wrap}
+  .modacts{justify-content:flex-start;flex-wrap:wrap;margin-top:0}
+  .modmeta{margin-left:0;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .modmore{position:relative}
+  .modmenu{left:0;right:auto;top:calc(100% + 4px);min-width:158px}
+  .moddeck .launchrow{grid-template-columns:1fr 1fr}
+  .modstat{padding:0 7px}
+  .modstat b{font-size:17px}
+}
+/* 工具栏的「更多」浮层不能被下面的聚合卡盖住（玻璃 .bar 会自建层叠上下文） */
+#view-modules .bar{position:relative;z-index:15}
+#view-modules .bar{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--panel)}
+/* 仅在展开时渲染浮层，避免不可见的菜单参与溢出计算 */
+.advmenu:not([open])>.advpop{display:none}
+.modmore:not([open])>.modmenu{display:none}
+@media (max-width:640px){
+  #view-modules .bar{grid-template-columns:auto auto 1fr}
+  #view-modules .bar>.search{grid-column:1/-1}
+  #view-modules .bar>#modSummary{grid-column:3;margin:0;text-align:right;white-space:nowrap;font-size:11px;align-self:center}
+}
+/* 平板：搜索、刷新、更多、刷新提示压成一行，别让「更多」单独掉到第二行 */
+@media (min-width:641px) and (max-width:900px){
+  #view-modules .bar{grid-template-columns:minmax(0,1fr) auto auto auto}
+  #view-modules .bar>.search{grid-column:auto;min-width:0}
+  #view-modules .bar>#btnModReload{grid-column:auto;justify-content:center}
+  #view-modules .bar>.advmenu{grid-column:auto}
+  #view-modules .bar>#modSummary{grid-column:4;margin:0;text-align:right;white-space:nowrap;font-size:11px;align-self:center}
+}
+#view-modules .bar{background:linear-gradient(135deg,rgba(255,255,255,.06),transparent 38%),var(--panel)}

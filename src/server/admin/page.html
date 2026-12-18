@@ -236,35 +236,43 @@
         <input id="modQ" placeholder="搜模块 / 标签"/>
       </span>
       <button class="btn" id="btnModReload">刷新</button>
-      <button class="btn" id="btnModScan" title="扫描 apps/local 等加载根里新放进去的 Node 项目，只登记不启动">扫描新项目</button>
-      <button class="btn" id="btnModStartAll">全部启动</button>
+      <details class="advmenu modmore-actions">
+        <summary class="btn">更多</summary>
+        <div class="advpop modpop">
+          <button class="btn" id="btnModScan" title="扫描 apps/local 等加载根里新放进去的 Node 项目，只登记不启动">扫描新项目</button>
+          <button class="btn" id="btnModStartAll">全部启动</button>
+        </div>
+      </details>
       <span class="spacer"></span>
-      <span id="modSummary" class="muted">加载中…</span>
+      <span id="modSummary" class="muted">10 秒自动刷新</span>
     </div>
 
-    <div class="panel" id="outletPanel" style="margin-top:0">
-      <h3>源管理出口 <span class="sub">两个出口，一套接口</span></h3>
-      <div class="row" style="align-items:center;gap:18px;flex-wrap:wrap">
-        <div class="outlet" id="outletPure">
-          <b>纯净</b>
-          <span class="muted">常开 · 从不含圣人源</span>
-          <span class="mono" id="pureCount">-</span>
+    <div class="moddeck" id="modDeck">
+      <div class="moddeck-top">
+        <div class="modstats" id="modStats" aria-label="模块运行概览">
+          <span class="modstat"><b id="modStatTotal">-</b><em>模块</em></span>
+          <span class="modstat"><b id="modStatEnabled">-</b><em>启用</em></span>
+          <span class="modstat"><b id="modStatRunning">-</b><em>运行</em></span>
+          <span class="modstat"><b id="modStatError">-</b><em>异常</em></span>
         </div>
-        <div class="outlet" id="outletAdult">
-          <b>圣人</b>
-          <span class="muted" id="adultHint">默认关闭 · 需启用圣人模块</span>
-          <label class="sw"><input type="checkbox" id="adultSw"><i></i></label>
-          <span class="mono" id="adultCount">-</span>
+        <div class="modoutlets">
+          <div class="outlet" id="outletPure">
+            <span class="outletname"><b>纯净</b><span class="muted">常开</span></span>
+            <span class="mono outletnum" id="pureCount">-</span>
+          </div>
+          <div class="outlet" id="outletAdult">
+            <span class="outletname"><b>圣人</b><span class="muted" id="adultHint">关闭</span></span>
+            <span class="mono outletnum" id="adultCount">-</span>
+            <label class="sw" title="打开后仅圣人出口可见"><input type="checkbox" id="adultSw"><i></i></label>
+          </div>
         </div>
       </div>
-      <div class="route-list">
-        <div class="route-line"><b>纯净</b><span class="route-codes"><code class="mono">/t4.json</code><code class="mono">/json/pure.json</code></span></div>
-        <div class="route-line"><b>圣人</b><span class="route-codes"><code class="mono">/t4-adult.json</code><code class="mono">/json/adult.json</code></span></div>
+      <div class="modlaunch" id="modLaunchWrap">
+        <div class="moddeck-label"><b>快捷入口</b><span class="muted">已就绪的服务</span></div>
+        <div id="modLaunch" class="launchrow" hidden></div>
       </div>
-      <p class="hint route-note">未开放时直接 403，不返回空列表</p>
+      <p class="moddeck-note muted">接口地址与导出格式在「接口」页；这里只管模块启停与上游更新。</p>
     </div>
-
-    <div id="modLaunch" class="launchrow" hidden></div>
 
     <div id="modTree" class="modtree"></div>
   </section>
