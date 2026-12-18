@@ -7,6 +7,31 @@
   "order": 60,
   "version": "1.0.0",
   "channel": "adult",
+  "repo": {
+    "url": "https://github.com/twobirdsfly/Hentai-Park",
+    "branch": "main",
+    "mirror": true,
+    "autoCheck": true,
+    "autoApply": false,
+    "paths": [
+      {
+        "from": "assets/sources",
+        "to": "plugin/sources"
+      },
+      {
+        "from": "assets/runtime/park_runtime.js",
+        "to": "plugin/runtime/park_runtime.js"
+      }
+    ],
+    "ignore": [
+      ".git",
+      "node_modules",
+      "data",
+      "cache",
+      "logs",
+      "config.json"
+    ]
+  },
   "desc": "原 hentai-node 项目 + 「影视/H版」源包。它同时是圣人出口的闸门：这个模块没启用，圣人出口整体 403。",
   "tags": [
     "圣人",

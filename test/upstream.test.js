@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { normalizeRepoConfig } from '../src/kernel/repo.js';
-import { planTreeUpdate, extractTarGz, hashTree, isIgnored } from '../src/kernel/upstream.js';
+import { planTreeUpdate, planMirrorUpdate, extractTarGz, hashTree, hashMappedTree, isIgnored } from '../src/kernel/upstream.js';
 
 function tarHeader(name, size, mode = 0o644, type = '0') {
   const h = Buffer.alloc(512, 0);
@@ -43,6 +43,59 @@ test('repo 配置：接受字符串、git+ 前缀、package repository 对象并
   assert.equal(fromPkg.autoApply, false);
   assert.equal(normalizeRepoConfig({ url: 'https://github.com/a/b', autoApply: true }).autoApply, true);
   assert.throws(() => normalizeRepoConfig({ url: 'https://github.com/a/b', subdir: '../etc' }), /子目录/);
+});
+
+test('repo 配置：支持多路径映射与源库镜像', () => {
+  const repo = normalizeRepoConfig({
+    url: 'https://github.com/twobirdsfly/Hentai-Park',
+    branch: 'main',
+    mirror: true,
+    paths: [
+      { from: 'assets/sources', to: 'plugin/sources' },
+      { from: 'assets/runtime/park_runtime.js', to: 'plugin/runtime/park_runtime.js' }
+    ]
+  });
+  assert.equal(repo.mirror, true);
+  assert.deepEqual(repo.paths, [
+    { from: 'assets/sources', to: 'plugin/sources' },
+    { from: 'assets/runtime/park_runtime.js', to: 'plugin/runtime/park_runtime.js' }
+  ]);
+  assert.throws(() => normalizeRepoConfig({ url: 'https://github.com/a/b', paths: [{ from: '../x', to: 'y' }] }), /子目录/);
+  assert.throws(() => normalizeRepoConfig({ url: 'https://github.com/a/b', paths: [{ from: 'x' }] }), /from\/to/);
+});
+
+test('路径映射：目录展开、单文件落点正确', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'wanyuan-map-'));
+  try {
+    await fs.mkdir(path.join(dir, 'assets', 'sources'), { recursive: true });
+    await fs.mkdir(path.join(dir, 'assets', 'runtime'), { recursive: true });
+    await fs.writeFile(path.join(dir, 'assets', 'sources', 'a.js'), 'a');
+    await fs.writeFile(path.join(dir, 'assets', 'sources', 'index.json'), '{}');
+    await fs.writeFile(path.join(dir, 'assets', 'runtime', 'park_runtime.js'), 'r');
+    const tree = await hashMappedTree(dir, [
+      { from: 'assets/sources', to: 'plugin/sources' },
+      { from: 'assets/runtime/park_runtime.js', to: 'plugin/runtime/park_runtime.js' }
+    ]);
+    assert.deepEqual(Object.keys(tree).sort(), [
+      'plugin/runtime/park_runtime.js',
+      'plugin/sources/a.js',
+      'plugin/sources/index.json'
+    ]);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('源库镜像：上游为准，覆盖本地改动但保留本地新增', () => {
+  const plan = planMirrorUpdate({
+    baseline: { 'plugin/sources/a.js': '1', 'plugin/sources/gone.js': '1' },
+    local: { 'plugin/sources/a.js': 'local', 'plugin/sources/gone.js': '1', 'plugin/sources/mine.js': 'x' },
+    incoming: { 'plugin/sources/a.js': '2', 'plugin/sources/new.js': '1' }
+  });
+  assert.deepEqual(plan.update, ['plugin/sources/a.js']);
+  assert.deepEqual(plan.add, ['plugin/sources/new.js']);
+  assert.deepEqual(plan.delete, ['plugin/sources/gone.js']);
+  assert.deepEqual(plan.conflict, []);
 });
 
 test('上游对比：只替换本地没改过的文件', () => {

@@ -201,6 +201,85 @@ export async function hashTree(root, { ignore = [] } = {}) {
   return out;
 }
 
+
+async function hashOne(abs) {
+  const st = await fs.lstat(abs).catch(() => null);
+  if (!st?.isFile() || st.size > MAX_FILE) return '';
+  const hash = crypto.createHash('sha256');
+  hash.update(await fs.readFile(abs));
+  return hash.digest('hex');
+}
+
+/**
+ * 把仓库里的几个子路径映射成模块内的相对路径。
+ * paths 为空时就是整个 root，保持旧模块的行为不变。
+ */
+export async function hashMappedTree(root, paths = [], { ignore = [] } = {}) {
+  if (!Array.isArray(paths) || !paths.length) return hashTree(root, { ignore });
+  const out = {};
+  for (const p of paths) {
+    const from = path.resolve(root, p.from);
+    const base = path.resolve(root);
+    if (!from.startsWith(base + path.sep) && from !== base) throw new Error(`上游路径越界：${p.from}`);
+    const st = await fs.lstat(from).catch(() => null);
+    if (!st) throw new Error(`上游路径不存在：${p.from}`);
+    if (st.isDirectory()) {
+      const tree = await hashTree(from, { ignore });
+      for (const [rel, hash] of Object.entries(tree)) {
+        const key = `${p.to}/${rel}`.replace(/\/+/g, '/');
+        if (out[key] && out[key] !== hash) throw new Error(`上游路径映射冲突：${key}`);
+        out[key] = hash;
+      }
+      continue;
+    }
+    if (!st.isFile()) continue;
+    const hash = await hashOne(from);
+    if (hash) out[p.to] = hash;
+  }
+  return out;
+}
+
+
+/** 把虚拟路径（模块内相对路径）还原成上游解包目录里的真实文件。 */
+async function sourceFile(root, repo, rel) {
+  const key = String(rel || '').replace(/\\/g, '/');
+  for (const p of repo.paths || []) {
+    if (key === p.to) {
+      const abs = path.join(root, p.from);
+      const st = await fs.lstat(abs).catch(() => null);
+      if (st?.isFile()) return abs;
+    } else if (key.startsWith(p.to + '/')) {
+      return path.join(root, p.from, key.slice(p.to.length + 1));
+    }
+  }
+  return path.join(root, key);
+}
+
+/** 模块本地参与对比的那一块：paths 有值时只哈希映射目标，不碰服务代码。 */
+async function hashModule(mod, repo) {
+  const root = await assertRoot(mod);
+  if (!repo.paths?.length) return hashTree(root, { ignore: repo.ignore });
+  return hashMappedTree(root, repo.paths.map((p) => ({ from: p.to, to: p.to })), { ignore: repo.ignore });
+}
+
+/**
+ * 源库镜像：以 incoming 为准。
+ * 本地手改会被覆盖（调用方先备份），但上游没提供的本地新增文件会保留。
+ */
+export function planMirrorUpdate({ baseline = {}, local = {}, incoming = {} } = {}) {
+  const add = [];
+  const update = [];
+  const del = [];
+  for (const rel of Object.keys(incoming).sort()) {
+    if (!local[rel]) add.push(rel);
+    else if (local[rel] !== incoming[rel]) update.push(rel);
+  }
+  for (const rel of Object.keys(baseline).sort()) {
+    if (!incoming[rel] && local[rel]) del.push(rel);
+  }
+  return { add, update, delete: del, conflict: [], unchanged: Object.keys(incoming).length - add.length - update.length };
+}
+
 /**
  * 纯函数：给一份「基线 / 本地 / 上游」哈希表，算这次能安全做哪些动作。
  * @returns {{add:string[],update:string[],delete:string[],conflict:{path:string,reason:string}[],unchanged:number}}
@@ -294,12 +373,14 @@ export class UpstreamManager {
     if (!repo) return null;
     const st = this.states.get(id) || {};
     const latest = st.latest || null;
+    const localDiff = Number(st.localDiff) || 0;
     let status = 'unbound';
     if (st.error) status = 'error';
     else if (repo.kind === 'data') status = latest?.sha ? 'tracking' : 'unbound';
     else if (st.baselineCommit) {
       if (latest?.sha && latest.sha !== st.baselineCommit) status = 'behind';
-      else if (Number(st.localDiff) > 0) status = 'modified';
+      else if (repo.mirror && !st.alignedAt && localDiff > 0) status = 'behind';
+      else if (localDiff > 0) status = 'modified';
       else status = 'current';
     } else if (latest?.sha) status = 'unbound';
     return {
@@ -309,14 +390,16 @@ export class UpstreamManager {
       webUrl: repoWebUrl(repo),
       provider: repo.provider,
       branch: repo.branch,
-      subdir: repo.subdir,
+      subdir: repo.subdir || (repo.paths || []).map((p) => p.from).join(' · '),
+      paths: repo.paths || [],
+      mirror: Boolean(repo.mirror),
       kind: repo.kind,
       autoCheck: repo.autoCheck,
       autoApply: st.autoApply ?? repo.autoApply,
       status,
       baselineCommit: st.baselineCommit || '',
       baselineShort: shortSha(st.baselineCommit),
-      localDiff: Number(st.localDiff) || 0,
+      localDiff,
       latest,
       latestShort: shortSha(latest?.sha),
       checkedAt: st.checkedAt || '',
@@ -379,7 +462,7 @@ export class UpstreamManager {
       const root = repo.subdir ? path.join(tmp, repo.subdir) : tmp;
       const st = await fs.stat(root);
       if (!st.isDirectory()) throw new Error(`上游子目录不存在：${repo.subdir}`);
-      return { root, tmp, tree: await hashTree(root, { ignore: repo.ignore }) };
+      return { root, tmp, tree: await hashMappedTree(root, repo.paths, { ignore: repo.ignore }) };
     } catch (err) {
       await fs.rm(tmp, { recursive: true, force: true }).catch(() => {});
       throw err;
@@ -408,18 +491,21 @@ export class UpstreamManager {
         await assertRoot(mod);
         const pack = await this.#download(repo, latest.sha);
         try {
-          const local = await hashTree(moduleRoot(mod), { ignore: repo.ignore });
+          const local = await hashModule(mod, repo);
           state.baseline = pack.tree;
           state.baselineCommit = latest.sha;
           state.boundAt = new Date().toISOString();
           // 不假设本地与上游一致：本地补丁/旧快照都算「本地改动」，只做展示，不覆盖。
           state.localDiff = localDiffCount(local, pack.tree);
+          // 源库镜像第一次检查时，如果本地还是旧快照，保持「可更新」状态；
+          // 只有本地本来就和上游一致，才标记已对齐。
+          if (repo.mirror && state.localDiff === 0) state.alignedAt = new Date().toISOString();
         } finally {
           await fs.rm(pack.tmp, { recursive: true, force: true }).catch(() => {});
         }
       } else if (repo.kind === 'code' && state.baselineCommit) {
         // 基线已存在：顺手重算本地改动数，管理台不用等下一次更新才刷新。
-        const local = await hashTree(await assertRoot(mod), { ignore: repo.ignore });
+        const local = await hashModule(mod, repo);
         state.localDiff = localDiffCount(local, state.baseline || {});
       }
       await this.#save(id, state);
@@ -464,25 +550,28 @@ export class UpstreamManager {
         await this.check(id);
         return { ...this.summary(id), result: { bound: true, applied: 0, message: '首次绑定完成，未覆盖本地文件' } };
       }
-      if (latest.sha === state.baselineCommit) {
+      const needMirrorAlign = repo.mirror && Number(state.localDiff) > 0;
+      if (latest.sha === state.baselineCommit && !needMirrorAlign) {
         return { ...this.summary(id), result: { applied: 0, message: '已经是最新' } };
       }
 
       const root = await assertRoot(mod);
       const pack = await this.#download(repo, latest.sha);
       try {
-        const local = await hashTree(root, { ignore: repo.ignore });
-        const plan = planTreeUpdate({ baseline: state.baseline || {}, local, incoming: pack.tree });
+        const local = await hashModule(mod, repo);
+        const plan = repo.mirror
+          ? planMirrorUpdate({ baseline: state.baseline || {}, local, incoming: pack.tree })
+          : planTreeUpdate({ baseline: state.baseline || {}, local, incoming: pack.tree });
         const changed = [...plan.add, ...plan.update, ...plan.delete];
-        if (auto && plan.conflict.length) {
+        if (!repo.mirror && auto && plan.conflict.length) {
           await this.#save(id, { ...state, latest, checkedAt: new Date().toISOString(), conflicts: plan.conflict, error: '' });
           return { ...this.summary(id), result: { applied: 0, conflicts: plan.conflict, message: `有 ${plan.conflict.length} 个本地冲突，自动更新已跳过` } };
         }
         if (!changed.length) {
-          await this.#save(id, { ...state, latest, baseline: pack.tree, baselineCommit: latest.sha, checkedAt: new Date().toISOString(), conflicts: plan.conflict, error: '' });
+          await this.#save(id, { ...state, latest, baseline: pack.tree, baselineCommit: latest.sha, alignedAt: repo.mirror ? new Date().toISOString() : state.alignedAt, checkedAt: new Date().toISOString(), conflicts: plan.conflict, error: '' });
           return { ...this.summary(id), result: { applied: 0, conflicts: plan.conflict, message: plan.conflict.length ? '只有冲突文件，没有可安全更新的内容' : '没有文件差异' } };
         }
-        if (plan.conflict.length && !force) {
+        if (!repo.mirror && plan.conflict.length && !force) {
           // 手动更新也先做能安全做的部分；冲突原样保留，并在返回里逐条列出。
           this.logger?.warn?.('模块上游存在冲突，保留本地文件', { module: id, conflicts: plan.conflict.length });
         }
@@ -505,7 +594,7 @@ export class UpstreamManager {
         }
 
         for (const rel of [...plan.add, ...plan.update]) {
-          const src = path.join(pack.root, rel);
+          const src = await sourceFile(pack.root, repo, rel);
           const dst = path.join(moduleRoot(mod), rel);
           await fs.mkdir(path.dirname(dst), { recursive: true });
           await fs.copyFile(src, dst);
@@ -517,12 +606,13 @@ export class UpstreamManager {
         }
 
         const needsInstall = [...plan.add, ...plan.update].some((rel) => rel === 'package.json');
-        const afterLocal = await hashTree(moduleRoot(mod), { ignore: repo.ignore });
+        const afterLocal = await hashModule(mod, repo);
         const next = {
           ...state,
           latest,
           baseline: pack.tree,
           baselineCommit: latest.sha,
+          alignedAt: repo.mirror ? new Date().toISOString() : state.alignedAt,
           checkedAt: new Date().toISOString(),
           lastUpdateAt: new Date().toISOString(),
           conflicts: plan.conflict,
@@ -592,8 +682,11 @@ export class UpstreamManager {
         if (!repo?.autoCheck || !repo || this.busy.has(mod.id)) continue;
         try {
           const out = await this.check(mod.id);
-          const autoApply = this.states.get(mod.id)?.autoApply ?? repo.autoApply;
-          if (autoApply && out.status === 'behind') {
+          const st = this.states.get(mod.id) || {};
+          const autoApply = st.autoApply ?? repo.autoApply;
+          const upstreamMoved = out.latest?.sha && out.latest.sha !== st.baselineCommit;
+          const needMirrorAlign = repo.mirror && !st.alignedAt && Number(st.localDiff) > 0;
+          if (autoApply && out.status === 'behind' && (upstreamMoved || needMirrorAlign)) {
             await this.update(mod.id, { auto: true });
             this.logger?.info?.('模块已自动更新', { module: mod.id, upstream: repoLabel(repo) });
           }

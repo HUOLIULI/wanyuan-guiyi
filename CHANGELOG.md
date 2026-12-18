@@ -4,7 +4,7 @@
 
 ### 上游绑定
 - `danmu` → `huangxd-/danmu_api`，`music` → `XCQ0607/lxserver`，写在 `apps/builtin/*/app.json` 的 `repo` 段。
-- `jdd`、`hghubx` 未找到公开同构仓库，保持未绑定；`adult` 上游是 Flutter/Rust 客户端仓库，不拿它覆盖 Node 服务。
+- `jdd`、`hghubx` 未找到公开同构仓库，保持未绑定；`adult` 只镜像 HentaiPark 的源库与 runtime，不拿 Flutter/Rust 客户端整包覆盖 Node 服务。
 - 模块卡显示上游 owner/repo、当前提交、是否有新提交；支持「检查上游 / 更新」。
 
 ### 安全更新
@@ -21,6 +21,13 @@
 - 快捷入口改短名（统一前端 / 聚多多 / 影视源 / LX 音乐），手机端 2 列；工具栏在平板压成一行，手机搜索独占一行、动作与刷新提示同一行。
 - 修复玻璃工具栏自建层叠上下文导致「更多」下拉被聚合卡盖住的问题；菜单只在展开时渲染。
 
+### HentaiPark 源库绑定
+- `adult` 绑定 `https://github.com/twobirdsfly/Hentai-Park`，只同步 `assets/sources` 与 `assets/runtime/park_runtime.js`，不把 Flutter/Rust 客户端整包覆盖到 Node 服务。
+- 上游配置新增 `paths`（仓库路径 → 模块路径）和 `mirror`（源库镜像）：镜像更新以上游为准，仍会停服务、整份备份、失败按文件回滚；本地新增但上游没有的源文件保留。
+- 首次绑定会把旧快照对齐到当前 HEAD；之后远程有新提交时，模块卡显示「更新」，也可以打开「自动更新（源库覆盖）」。
+- 管理台新增「同步源库」，本地手动改过源文件后可用上游覆盖；普通模块仍沿用「本地改过不覆盖」的三方对比。
+- 实测同步 102 个源插件 + runtime，子服务 102/102 加载成功，`/sub` 出 68 个可浏览站源；启用 `adult` 后 `/t4-adult.json` 返回 200，停用后恢复 403。
+
 ### 接口页重做
 - 删掉「对壳子 / 播放器」「对脚本 / 自研前端」两段静态路由清单，也删掉每个模块卡里重复的 `/t4.json` 行。
 - 壳子地址按用途收成 6 条：`T4 主配置` 合并 DSPlayer / TVBox / 影视仓 / 猫影视；`圣人配置`、`CMS`、`直播频道表`、`统一前端`、`DSPlayer 电视源包` 各一条。
@@ -34,7 +41,7 @@
 - 文档：`docs/15-模块上游更新.md`
 
 ### 验证
-- `npm test` 160 / 160；`lint` 178 文件；`check-ui` 264 id / 240 refs / 81 calls / 133 routes；`check-arch` 273 imports / 8 modules。
+- `npm test` 163 / 163；`lint` 178 文件；`check-ui` 264 id / 240 refs / 81 calls / 133 routes；`check-arch` 273 imports / 8 modules。
 - 模块页在 320 / 390 / 768 / 1024 / 1440 宽无横向溢出；工具栏与行内「更多」均可展开。
 - 接口页在 320 / 360 / 390 / 768 / 1024 / 1440 / 1920 宽无横向溢出；壳子 6 卡、模块 4 卡；复制按钮点击后提示「已复制」。
 - 实测检查 `danmu`、`music` 上游均能完成绑定；本地旧快照/补丁被标记为 `modified`，没有被覆盖。

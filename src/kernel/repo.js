@@ -55,7 +55,7 @@ function normalizeUrl(value) {
 
 /**
  * @param {string|object|null|undefined} raw
- * @returns {null|{url:string,provider:string,owner:string,repo:string,branch:string,subdir:string,kind:string,autoCheck:boolean,autoApply:boolean,ignore:string[]}}
+ * @returns {null|{url:string,provider:string,owner:string,repo:string,branch:string,subdir:string,paths:{from:string,to:string}[],mirror:boolean,kind:string,autoCheck:boolean,autoApply:boolean,ignore:string[]}}
  */
 export function normalizeRepoConfig(raw) {
   if (!raw) return null;
@@ -89,6 +89,18 @@ export function normalizeRepoConfig(raw) {
     ? cfg.ignore.map((v) => String(v).replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')).filter(Boolean)
     : DEFAULT_IGNORE;
 
+  // 一个仓库可以只映射几个子目录（例如 HentaiPark 的源库 + runtime），
+  // 不把整个 Flutter 客户端拖进模块目录。paths 是「仓库内路径 -> 模块内路径」。
+  const paths = Array.isArray(cfg.paths)
+    ? cfg.paths.map((p) => {
+        if (!p || typeof p !== 'object') throw new Error('上游 paths 每项必须是 {from,to}');
+        const from = safeSubdir(p.from || p.src);
+        const to = safeSubdir(p.to || p.dest);
+        if (!from || !to) throw new Error('上游 paths 的 from/to 不能为空');
+        return { from, to };
+      })
+    : [];
+
   return {
     url,
     provider,
@@ -97,6 +109,11 @@ export function normalizeRepoConfig(raw) {
     branch,
     // 仓库里的项目根；为空表示仓库根就是模块目录
     subdir: safeSubdir(cfg.subdir),
+    // 只同步仓库里的指定路径；为空表示整个仓库都是模块代码
+    paths,
+    // mirror：源库镜像，更新时以上游为准（仍然备份、仍可回滚）；
+    // 普通 code：只替换本地没改过的文件。data：只跟踪动态。
+    mirror: Boolean(cfg.mirror),
     // code：可做文件级更新；data：只做上游动态/链接，不覆盖本地代码
     kind: cfg.kind === 'data' ? 'data' : 'code',
     // 默认自动检查，但不自动覆盖：先让用户在模块卡上看到「有新提交」，再决定更新

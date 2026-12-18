@@ -77,6 +77,8 @@ TVBox Python 源（BaseSpider）    │                        /api.php 兼容
 | `hghubx` | 影视源本地服务（115 源，37 纯净 / 78 圣人自动分流并入） | `/m/hghubx/` | 纯净 + 圣人 | 开 |
 | `adult` | 圣人源 | `/m/adult/`、`/t4-adult.json` | **圣人** | **关** |
 
+`adult` 的源库绑定 `twobirdsfly/Hentai-Park` 的 `assets/sources` 与 `park_runtime.js`，只镜像源插件，不覆盖 Node 服务层；细节见 `docs/15-模块上游更新.md`。
+
 **一个口对外**：只有 `7788` 在监听，子服务一律 `port: 0` 由内核挑随机回环端口，再经 `/m/<id>/` 反代出去。所以换模块、改端口、上隧道都不会改变壳子里的地址，也没有 7790/7791/7793 这类要记的号。
 
 ```text
