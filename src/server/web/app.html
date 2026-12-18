@@ -11,7 +11,6 @@
   <div class="brand"><span class="dot"></span>万源前端</div>
   <nav class="tabs" id="tabs">
     <button data-tab="read" class="on">阅读</button>
-    <button data-tab="watch">影视</button>
     <button data-tab="music">音乐</button>
   </nav>
   <div class="spacer"></div>
@@ -39,46 +38,74 @@
     </div>
   </section>
 
-  <section class="view hidden" id="view-watch">
-    <aside class="side">
-      <div class="side-h"><span>影视源</span><span id="watchCount"></span></div>
-      <div class="src-list" id="watchSources"></div>
-    </aside>
-    <div class="pane">
-      <div class="searchbar">
-        <input id="watchQ" type="search" placeholder="搜电影 / 剧集，回车搜索">
-        <button class="btn primary" id="watchGo">搜索</button>
-      </div>
-      <div class="body" id="watchBody"></div>
-    </div>
-  </section>
-
   <section class="view hidden" id="view-music">
     <div class="music">
       <div class="music-head">
-        <div class="seg music-seg" id="musicSeg" role="tablist" aria-label="音乐模式">
-          <button data-mode="board" class="on" role="tab">榜单</button>
-          <button data-mode="search" role="tab">搜索</button>
+        <div class="music-mode">
+          <div class="seg music-seg" id="musicSeg" role="tablist" aria-label="音乐模式">
+            <button data-mode="board" class="on" role="tab">榜单</button>
+            <button data-mode="search" role="tab">搜索</button>
+          </div>
+          <span class="hint" id="musicTip">LX 同步服务 · 在线曲库</span>
         </div>
-        <input id="musicQ" type="search" placeholder="搜歌名 / 歌手，回车搜索">
-        <button class="btn primary" id="musicGo">搜索</button>
-        <span class="hint" id="musicTip">LX 同步服务 · 在线曲库</span>
+        <div class="music-search hidden" id="musicSearch">
+          <span class="search-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.2"></circle><path d="M15.2 15.2 20 20"></path></svg></span>
+          <input id="musicQ" type="search" placeholder="搜歌名 / 歌手，回车搜索" autocomplete="off">
+          <button class="btn primary" id="musicGo">搜索</button>
+        </div>
       </div>
       <div class="music-body">
         <div class="music-main">
           <div id="musicBoard" class="board"></div>
           <div id="musicList" class="songlist hidden"></div>
         </div>
-        <div class="now" id="musicNow">
-          <div class="art" id="nowArt">♪</div>
-          <div class="now-meta"><b id="nowTitle">未在播放</b><span id="nowSub">选一首歌开始</span></div>
-          <audio id="nowAudio" controls></audio>
-          <div class="ctrl">
-            <button class="btn sm" id="nowPrev">上一首</button>
-            <button class="btn sm" id="nowFav" type="button" disabled>收藏</button>
-            <button class="btn sm" id="nowNext">下一首</button>
+        <aside class="now" id="musicNow" aria-label="正在播放">
+          <div class="now-glow" aria-hidden="true"></div>
+          <div class="now-top">
+            <div class="art" id="nowArt" role="button" tabindex="0" aria-label="打开正在播放">
+              <img id="nowArtImg" alt="" loading="lazy" decoding="async">
+              <span class="art-note" id="nowArtNote">♪</span>
+              <span class="art-ring" aria-hidden="true"></span>
+            </div>
+            <div class="now-meta">
+              <span class="now-kicker">NOW PLAYING</span>
+              <b id="nowTitle">未在播放</b>
+              <span id="nowSub">选一首歌开始</span>
+              <span class="now-quality" id="nowQuality"></span>
+            </div>
+            <button class="now-close" id="nowClose" type="button" aria-label="收起播放页">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"></path></svg>
+            </button>
           </div>
-        </div>
+          <div class="now-progress">
+            <input id="nowSeek" type="range" min="0" max="1000" value="0" step="1" aria-label="播放进度">
+            <div class="now-time"><span id="nowCur">0:00</span><span id="nowDur">0:00</span></div>
+          </div>
+          <div class="now-controls">
+            <button class="now-btn" id="nowPrev" type="button" aria-label="上一首">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 6l-8 6 8 6z"></path></svg>
+            </button>
+            <button class="now-btn play" id="nowPlay" type="button" aria-label="播放">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.6v12.8L19 12z"></path></svg>
+            </button>
+            <button class="now-btn" id="nowNext" type="button" aria-label="下一首">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M6 6l8 6-8 6z"></path></svg>
+            </button>
+            <div class="now-volume">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"></path></svg>
+              <input id="nowVol" type="range" min="0" max="100" value="80" step="1" aria-label="音量">
+            </div>
+            <button class="now-btn now-fav" id="nowFav" type="button" aria-label="收藏" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.2-4.5-9.1-8.7C1.4 7.6 3.6 5 6.7 5c2 0 3.4 1.1 4.3 2.3C12 6.1 13.4 5 15.4 5c3.1 0 5.3 2.6 3.8 6.3C19.2 15.5 12 20 12 20z"></path></svg>
+              <span>收藏</span>
+            </button>
+            <button class="now-btn now-expand" id="nowExpand" type="button" aria-label="展开播放页">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"></path></svg>
+            </button>
+          </div>
+          <div class="now-queue" id="nowQueue" aria-label="接下来播放"></div>
+          <audio id="nowAudio" preload="metadata" hidden></audio>
+        </aside>
       </div>
     </div>
   </section>

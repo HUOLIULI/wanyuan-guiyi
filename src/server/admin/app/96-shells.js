@@ -47,7 +47,7 @@
         { tag: 'CMS', title: 'CMS 兼容入口', use: '任意 CMS 播放器 / 采集站', url: absUrl('/api.php/provide/vod') },
         { tag: 'LIVE', title: '直播频道表', use: 'DIYP · Kodi · PotPlayer',
           url: absUrl('/tv/all.m3u'), alt: { label: 'all.txt', url: absUrl('/tv/all.txt') } },
-        { tag: 'WEB', title: '统一网页前端', use: '阅读 / 影视 / 音乐，浏览器直接看', url: absUrl('/app/') },
+        { tag: 'WEB', title: '统一网页前端', use: '阅读 / 音乐，浏览器直接看', url: absUrl('/app/') },
         { tag: 'VOD', title: 'DSPlayer 电视源包', use: '装进「源管理 → 电视源」', url: absUrl('/tv/plugin.json') }
       ];
       shellHost.replaceChildren();

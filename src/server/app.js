@@ -190,7 +190,7 @@ export function createServer(ctx) {
         return res.end();
       }
 
-      // ---- 万源前端（阅读 / 影视 / 音乐）----
+      // ---- 万源前端（阅读 / 音乐）----
       if (isRead && (pathname === '/app' || pathname === '/app/')) {
         res.setHeader('cache-control', 'no-store');
         return sendText(res, 200, APP_HTML, 'text/html; charset=utf-8');

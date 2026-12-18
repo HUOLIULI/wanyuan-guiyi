@@ -1,7 +1,7 @@
 /**
  * 万源前端的静态契约。
  *
- * 这页是浏览器里唯一的入口（阅读/影视/音乐），坏了用户只会看到白屏，所以钉住：
+ * 这页是浏览器里唯一的入口（阅读/音乐），坏了用户只会看到白屏，所以钉住：
  *   1. 三个文件必须在，HTML 引用的路径和服务器挂载的一致
  *   2. 页面只依赖同源接口，不引 CDN（离线包必须能开）
  *   3. 模块自带前端（webAlias/webEntry）必须成对、且是绝对路径
@@ -23,10 +23,13 @@ test('前端三件套存在且同源', () => {
   assert.match(html, /src="\/app\/app\.js"/);
   const js = fs.readFileSync(path.join(WEB, 'app.js'), 'utf8');
   assert.ok(!/https?:\/\/cdn|unpkg|jsdelivr/.test(js), '前端不应引外链 CDN');
-  // 三个页签的接口必须都在（网关 / Subsonic），改地址要同步改这里
-  for (const api of ['/api/v1/sources', '/api/v1/search', '/api/v1/detail', '/api/v1/content', '/api/v1/play', '/m/music/rest/']) {
+  // 阅读 + 音乐两条线的接口必须都在（网关 / Subsonic），改地址要同步改这里
+  for (const api of ['/api/v1/sources', '/api/v1/search', '/api/v1/detail', '/api/v1/content', '/m/music/rest/']) {
     assert.ok(js.includes(api), `前端没接 ${api}`);
   }
+  // 前端只做 Legado 阅读 + LX 音乐；影视入口与播放接口已主动移除，防止被误加回来
+  assert.ok(!/id="view-watch"|data-tab="watch"/.test(html), '影视页签/页面已移除');
+  assert.ok(!js.includes('/api/v1/play'), '前端不再接影视播放接口');
 });
 
 test('阅读搜索有单源兜底与超时收口', () => {

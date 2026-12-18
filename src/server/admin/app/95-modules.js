@@ -128,7 +128,7 @@
     var d = modState.data;
     if (!host || !d) return;
     var shortNames = { jdd: '聚多多', hghubx: '影视源', music: 'LX 音乐', danmu: '弹幕' };
-    var items = [{ name: '统一网页前端', short: '统一前端', path: '/app/', desc: '阅读 / 影视 / 音乐', icon: 'book' }];
+    var items = [{ name: '统一网页前端', short: '统一前端', path: '/app/', desc: '阅读 / 音乐', icon: 'book' }];
     (d.modules || []).forEach(function(root){
       (root.children || []).forEach(function(m){
         if (m.installed && isLive(m) && m.webEntry) items.push({
