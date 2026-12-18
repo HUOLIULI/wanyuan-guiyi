@@ -1,3 +1,10 @@
+## v3.3.1
+
+- 音乐：内置 go-music-dl（musicbox）多平台服务，QQ / 酷我 / 咪咕 / 酷狗 / 网易搜索与直链，出口 `/m/musicbox/`
+- 音乐：新增 `/api/v1/music/status|search|resolve`，前端搜索合并 LX 与多平台，播放失败自动换源
+- 内核：模块声明支持 `bin` 与 `keepPrefix`，桥转发保留项目自带前缀；修复 gzip 响应被当文本解码导致模块页卡死
+- 模块：`musicbox` 使用独立数据目录，`npm test` / `lint` / `arch` / `ui` 全绿
+
 ## v3.3.0
 
 模块接上真实上游仓库，并补一条不会冲掉本地补丁的更新链路。
