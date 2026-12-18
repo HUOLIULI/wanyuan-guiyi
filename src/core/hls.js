@@ -10,6 +10,8 @@
  * 本来就是绝对地址的原样保留，不多绕一跳（用户要的「少一跳」）。
  */
 
+import { proxyPathPrefix } from './proxy-path.js';
+
 const MAX_RECENT_BASES = 8;
 const recentBases = [];
 
@@ -53,8 +55,9 @@ export function isPlaylist(target, contentType = '') {
  * @param {string} prefix    代理端点，如 `/proxy` 或 `/unified-proxy/proxy`
  * @param {object} [opts]
  * @param {boolean} [opts.rewriteAbsolute] 连绝对地址也一起重写（上游要 Referer 时才需要）
+ * @param {string} [opts.token] 路径式 token；有 token 时相对地址写成 `/proxy/<token>/...`
  */
-export function rewritePlaylist(text, baseUrl, prefix, { rewriteAbsolute = false } = {}) {
+export function rewritePlaylist(text, baseUrl, prefix, { rewriteAbsolute = false, token = '' } = {}) {
   const source = String(text || '');
   let base;
   try {
@@ -63,6 +66,7 @@ export function rewritePlaylist(text, baseUrl, prefix, { rewriteAbsolute = false
     return source;
   }
 
+  const basePrefix = proxyPathPrefix(prefix, token);
   const wrap = (uri) => {
     const raw = String(uri || '').trim();
     if (!raw) return uri;
@@ -76,7 +80,12 @@ export function rewritePlaylist(text, baseUrl, prefix, { rewriteAbsolute = false
     }
     // 分片常靠 query 里的签名/令牌鉴权，相对路径没带就继承播放列表自身的 query
     if (!abs.search && base.search) abs.search = base.search;
-    return `${prefix}?url=${encodeURIComponent(abs.href)}`;
+    if (!rewriteAbsolute) {
+      // 相对地址走「自包含」路径形态：token 和绝对地址都在路径里，
+      // 播放器丢 query 也不会裂，且不依赖全局 recentBases（多路同时播放不会串片）
+      return `${basePrefix}/${encodeURIComponent(abs.href)}`;
+    }
+    return `${basePrefix}?url=${encodeURIComponent(abs.href)}`;
   };
 
   return source

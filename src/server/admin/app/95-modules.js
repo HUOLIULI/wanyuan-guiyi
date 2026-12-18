@@ -29,7 +29,9 @@
     (d.modules || []).forEach(function(root){
       out.push(root.id + ':' + root.status);
       (root.children || []).forEach(function(m){
-        out.push(m.id + ':' + m.status + ':' + (m.sourceCount || 0) + ':' + (m.error || '') + ':' + (m.webEntry || ''));
+        var u = m.upstream || {};
+        out.push(m.id + ':' + m.status + ':' + (m.sourceCount || 0) + ':' + (m.error || '') + ':' + (m.webEntry || '') +
+          ':' + (u.status || '') + ':' + (u.latestShort || '') + ':' + (u.autoApply ? '1' : '0') + ':' + (u.conflictCount || 0) + ':' + (u.localDiff || 0));
       });
     });
     return out.join('|');
@@ -190,6 +192,54 @@
       .finally(function(){ busy(btn, false); });
   }
 
+  /** 上游：检查只读，更新只替换本地没改过的文件。 */
+  function modUpstreamCheck(m, btn){
+    busy(btn, true);
+    api('/api/v1/modules/' + encodeURIComponent(m.id) + '/upstream/check', { method: 'POST', body: {} })
+      .then(function(u){
+        var msg = u.status === 'behind' ? '发现新提交 ' + (u.latestShort || '') : (u.status === 'current' ? '已是最新' : '已绑定上游');
+        toast(m.name + '：' + msg);
+        return loadModules();
+      })
+      .catch(fail)
+      .finally(function(){ busy(btn, false); });
+  }
+
+  function modUpstreamUpdate(m, btn){
+    var u = m.upstream || {};
+    var extra = u.conflictCount ? '\n\n有 ' + u.conflictCount + ' 个本地改过的文件会原样保留，不会被上游覆盖。' : '';
+    if (!confirm('从 ' + (u.label || '上游') + ' 更新「' + m.name + '」？\n\n只替换本地没改过的文件；更新前会停服务，完成后自动拉起。' + extra)) return;
+    busy(btn, true);
+    api('/api/v1/modules/' + encodeURIComponent(m.id) + '/upstream/update', { method: 'POST', body: {} })
+      .then(function(r){
+        var res = r.result || {};
+        toast(res.message || '更新完成');
+        if (res.needsInstall) toast('package.json 有变化，依赖可能需要在模块目录执行 npm install', true);
+        return loadModules();
+      })
+      .catch(fail)
+      .finally(function(){ busy(btn, false); });
+  }
+
+  function modUpstreamAuto(m, on){
+    api('/api/v1/modules/' + encodeURIComponent(m.id) + '/upstream/auto', { method: 'POST', body: { enabled: on } })
+      .then(function(){
+        toast(on ? '已打开自动更新：只在无冲突时落盘' : '已关闭自动更新');
+        return loadModules();
+      })
+      .catch(function(err){ fail(err); return loadModules(); });
+  }
+
+  function upstreamText(u){
+    if (!u) return '';
+    if (u.status === 'error') return '上游检查失败：' + (u.error || '');
+    if (u.kind === 'data') return '仅跟踪上游动态，不覆盖本地代码';
+    if (!u.baselineCommit) return '已配置上游，尚未检查';
+    if (u.status === 'behind') return '上游有新提交 ' + (u.latestShort || '') + '（当前基线 ' + (u.baselineShort || '') + '）';
+    if (u.status === 'modified') return '已绑定基线 ' + (u.baselineShort || '') + ' · 本地改动 ' + u.localDiff + ' 个（不会被覆盖）';
+    return '已绑定 · 当前最新 ' + (u.latestShort || u.baselineShort || '');
+  }
+
   function modUninstall(m){
     var extra = m.channel === 'adult' ? '\n圣人出口会一起关掉。' : '';
     var n = m.sourceCount || 0;
@@ -264,6 +314,16 @@
         title: entry ? '打开项目自带网页' : (m.infoRoot ? '这个服务没有网页界面，按钮打开的是接口索引' : '打开模块页面')
       }));
     }
+    if (m.installed && m.upstream && m.upstream.configured) {
+      actions.append(el('button', { class: 'btn mini', text: '检查上游',
+        title: '检查 GitHub 上有没有新提交；第一次检查会以当前上游为基线，不覆盖本地文件',
+        onclick: function(){ modUpstreamCheck(m, this); } }));
+      if (m.upstream.status === 'behind' && m.upstream.kind === 'code') {
+        actions.append(el('button', { class: 'btn mini up-apply', text: '更新',
+          title: '只替换本地没改过的文件，冲突文件原样保留',
+          onclick: function(){ modUpstreamUpdate(m, this); } }));
+      }
+    }
     // 子服务的 logs 由内核统一实现，不依赖各项目在清单里声明；声明了的（圣人/插件）也照旧给。
     if (m.installed && m.sourceExport && isLive(m)) {
       actions.append(el('button', { class: 'btn mini', text: '重并入', title: '重新拉取这个子服务的源清单，新增的进来、删掉的摘掉',
@@ -302,12 +362,38 @@
     }
     // 平台不兼容的模块先说清楚，省得当成故障排查
     if (m.supported === false) meta.push(m.supportReason || '本机架构不支持，请放到 arm64 设备运行');
+    if (m.upstream && m.upstream.configured) {
+      meta.push('上游 ' + (m.upstream.label || '') +
+        (m.upstream.status === 'behind' ? ' · 有新提交' : (m.upstream.status === 'modified' ? ' · 本地改动 ' + m.upstream.localDiff : '')));
+    }
     if (m.error) meta.push(m.error);
     var sub = el('div', { class: 'modmeta muted', text: meta.join(' · ') });
 
     var kids = [head, sub];
     if (modState.open[m.id]) {
       kids.push(el('p', { class: 'hint', text: m.desc || '' }));
+      if (m.upstream && m.upstream.configured) {
+        var u = m.upstream;
+        var tone = u.status === 'behind' ? 'warn' : (u.status === 'error' ? 'danger' : '');
+        var tagText = u.status === 'behind' ? '有新提交' : (u.status === 'error' ? '检查失败' : (u.status === 'modified' ? '本地改动' : '已绑定'));
+        var up = el('div', { class: 'modupstream' }, [
+          el('div', { class: 'modupmain' }, [
+            el('span', { class: 'tag ' + tone, text: tagText }),
+            el('a', { href: u.webUrl, target: '_blank', rel: 'noopener', text: u.label || u.url }),
+            el('span', { class: 'mono muted', text: u.branch + (u.subdir ? ' · ' + u.subdir : '') })
+          ]),
+          el('div', { class: 'moduphint muted', text: upstreamText(u) })
+        ]);
+        if (u.conflictCount) {
+          var names = (u.conflicts || []).slice(0, 3).map(function(c){ return c.path; }).join('、');
+          up.append(el('div', { class: 'modupwarn', text: '本地改动保留 ' + u.conflictCount + ' 个' + (names ? '：' + names : '') }));
+        }
+        if (u.needsInstall) up.append(el('div', { class: 'modupwarn', text: 'package.json 已更新，依赖可能需要重装' }));
+        var auto = el('input', { type: 'checkbox', onchange: function(){ modUpstreamAuto(m, this.checked); } });
+        auto.checked = Boolean(u.autoApply);
+        up.append(el('label', { class: 'modupauto' }, [auto, el('span', { text: '自动更新（仅无冲突时）' })]));
+        kids.push(up);
+      }
       if ((m.requires || []).length) kids.push(el('p', { class: 'hint', text: '依赖：' + m.requires.join(', ') }));
       if ((m.packs || []).length) {
         var list = el('div', { class: 'packlist' });

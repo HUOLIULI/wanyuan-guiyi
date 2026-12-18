@@ -14,10 +14,48 @@ import { writeJsonAtomic } from './atomic.js';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { AppError, ErrorCode } from './errors.js';
+import { fetchText } from './safe-fetch.js';
 import { categoryOf, categoryFromMedia } from './taxonomy.js';
 
 // 应用根（src 的上一级）：config/、examples/ 都相对它，与启动目录无关
 const APP_ROOT = path.resolve(new URL('../..', import.meta.url).pathname);
+
+/**
+ * 本地源文件边界：API 的 `file` 字段只允许应用目录，或 WANYUAN_IMPORT_DIRS
+ * 显式追加的目录。CLI 导入直接读文件后传 raw，不受这里限制。
+ */
+export async function safeLocalSourceFile(file) {
+  const raw = String(file || '').trim();
+  if (!raw) throw new AppError(ErrorCode.BAD_REQUEST, '缺少本地文件路径', 400);
+  const abs = path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(APP_ROOT, raw);
+  let real;
+  try {
+    real = await fs.realpath(abs);
+  } catch {
+    throw new AppError(ErrorCode.BAD_REQUEST, `本地源文件不存在：${raw}`, 400);
+  }
+  const extra = String(process.env.WANYUAN_IMPORT_DIRS || '')
+    .split(path.delimiter)
+    .map((one) => one.trim())
+    .filter(Boolean);
+  const roots = [APP_ROOT, ...extra];
+  const resolved = [];
+  for (const root of roots) {
+    try {
+      resolved.push(await fs.realpath(path.resolve(root)));
+    } catch {
+      resolved.push(path.resolve(root));
+    }
+  }
+  if (!resolved.some((root) => real === root || real.startsWith(root + path.sep))) {
+    throw new AppError(
+      ErrorCode.BAD_REQUEST,
+      `为安全起见，本地源文件只能放在应用目录或 WANYUAN_IMPORT_DIRS 指定目录内：${raw}`,
+      400
+    );
+  }
+  return real;
+}
 
 export const ENGINE = {
   LEGADO: 'legado',
@@ -336,13 +374,11 @@ export class SourceRegistry {
         entry.origin = entry.origin || entry.url;
         return;
       }
-      const res = await fetch(entry.url, {
-        headers: { 'User-Agent': 'Mozilla/5.0 wanyuan/0.1', ...(entry.headers || {}) },
-        redirect: 'follow',
-        signal: AbortSignal.timeout(Number(entry.timeout) || 20_000)
+      const res = await fetchText(entry.url, {
+        headers: { ...(entry.headers || {}) },
+        timeout: Number(entry.timeout) || 20_000
       });
-      if (!res.ok) throw badSource(`拉取源失败：HTTP ${res.status} ${entry.url}`);
-      const text = await res.text();
+      const text = res.text;
       entry.raw = looksJson(text) ? parseJsonLoose(text, entry.url) : text;
       entry.origin = entry.origin || entry.url;
       return;
@@ -573,7 +609,7 @@ export async function entryFromTvBoxSite(site, origin = '') {
     return { ...base, engine: ENGINE.PYTHON, url: api };
   }
   if (/\.js(\?|$)/i.test(api) || Number(site.type) === 3) {
-    const code = /^https?:/i.test(api) ? await (await fetch(api)).text() : api;
+    const code = /^https?:/i.test(api) ? (await fetchText(api, { timeout: 20_000 })).text : api;
     return { ...base, engine: /export\s+default|@header/.test(code) ? ENGINE.DRPY3 : ENGINE.DRPY2, raw: code, url: undefined };
   }
   // type 0/1/4 与 ext 都按 TVBox 协议处理，返回体是 JSON 还是 XML 由运行时再判

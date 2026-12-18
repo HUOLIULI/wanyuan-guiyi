@@ -15,6 +15,8 @@ import fsp from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 
+import { moduleChildEnv } from '../core/module-env.js';
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** 找一个可用端口：从 prefer 开始往上试，最多 30 个，避免和 wanyuan 自己/别的模块打架。 */
@@ -197,8 +199,7 @@ export class Supervisor {
     try {
       this.child = spawn(cmd, argv, {
         cwd: this.cwd,
-        env: {
-          ...process.env,
+        env: moduleChildEnv(process.env, {
           // 环境变量里的 {port} 也要替换：弹幕服务只认 DANMU_API_PORT，不吃命令行
           ...Object.fromEntries(Object.entries(this.env || {}).map(([k, v]) => [k, String(v).replace(/\{port\}/g, String(this.port))])),
           PORT: this.port ? String(this.port) : this.env.PORT || '',
@@ -215,7 +216,7 @@ export class Supervisor {
           BIND_HOST: '127.0.0.1',
           ...(this.env.HOST ? { HOST: this.env.HOST } : {}),
           NODE_ENV: process.env.NODE_ENV || 'production'
-        },
+        }),
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true
       });

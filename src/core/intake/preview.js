@@ -5,6 +5,7 @@
  * 地址用小的并发池拉，别让一百个请求同时打出去；单个失败只记错误，不中断整批。
  */
 import { AppError, ErrorCode } from '../errors.js';
+import { fetchText } from '../safe-fetch.js';
 import { detectEngine, endpointKey, expandPayload, expandXmlConfig } from '../registry.js';
 import { describe, knownEndpoints } from './classify.js';
 import { parseSourceList } from './parse.js';
@@ -40,13 +41,8 @@ export function previewSource(text, { name = '', origin = '', registry } = {}) {
 
 /** 拉一个地址并按内容类型分流成卡片。 */
 async function previewUrl(url, { registry, name = '', headers = {}, timeout = 20_000 } = {}) {
-  const res = await fetch(url, {
-    headers: { 'User-Agent': 'Mozilla/5.0 wanyuan/0.6', ...headers },
-    redirect: 'follow',
-    signal: AbortSignal.timeout(timeout)
-  });
-  if (!res.ok) throw new AppError(ErrorCode.UPSTREAM_HTTP, `拉取失败：HTTP ${res.status}`, 502);
-  const text = await res.text();
+  const res = await fetchText(url, { headers, timeout });
+  const text = res.text;
   const trimmed = text.trimStart();
 
   if (/^</.test(trimmed)) {

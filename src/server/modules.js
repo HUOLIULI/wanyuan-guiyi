@@ -11,6 +11,9 @@
  *   POST /api/v1/modules/:id/disable    停用
  *   DELETE /api/v1/modules/:id          卸载（?keepData=1 保留数据）
  *   POST /api/v1/modules/install        安装/恢复（{id} 或 {path}）
+ *   POST /api/v1/modules/:id/upstream/check   检查上游提交（首次检查=绑定）
+ *   POST /api/v1/modules/:id/upstream/update  安全更新（不覆盖本地改动）
+ *   POST /api/v1/modules/:id/upstream/auto    开/关自动更新
  *   POST /api/v1/modules/:id/actions/:name  模块动作（启停/导入源包/站点清单…）
  *   GET  /api/v1/channels               两个出口的开关与统计
  *   POST /api/v1/channels/:channel      开关出口（adult 会联动圣人模块）
@@ -75,6 +78,25 @@ export function registerModules(router, ctx) {
     const host = needHost(ctx);
     const keepData = url.searchParams.get('keepData') === '1' || url.searchParams.get('keepData') === 'true';
     return host.uninstall(params.id, { keepData });
+  });
+
+  /** 检查上游新提交；第一次检查会以当前上游为基线绑定，不覆盖本地文件。 */
+  router.post('/api/v1/modules/:id/upstream/check', async (req, url, params) => {
+    const host = needHost(ctx);
+    return host.checkUpstream(params.id);
+  });
+
+  /** 文件级安全更新：只替换本地没改过的文件，本地补丁/配置原样保留。 */
+  router.post('/api/v1/modules/:id/upstream/update', async (req, url, params) => {
+    const host = needHost(ctx);
+    return host.updateUpstream(params.id);
+  });
+
+  /** 自动更新开关：打开后后台只在无冲突时落盘。 */
+  router.post('/api/v1/modules/:id/upstream/auto', async (req, url, params) => {
+    const host = needHost(ctx);
+    const body = await readJsonBody(req).catch(() => ({}));
+    return host.setAutoUpstream(params.id, body.enabled !== false);
   });
 
   router.post('/api/v1/modules/:id/actions/:name', async (req, url, params) => {

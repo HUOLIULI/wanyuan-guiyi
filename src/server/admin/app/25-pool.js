@@ -800,7 +800,16 @@
     var keys = poolSelectedKeys();
     var n = keys.length;
     var sel = $('#poolSel');
-    if (sel) sel.textContent = n ? '已选 ' + n + ' 条' : '未选择';
+    if (sel) {
+      var visible = new Set(poolVisible().map(function(x){ return x.key; }));
+      var hidden = keys.filter(function(k){ return !visible.has(k); }).length;
+      sel.textContent = n
+        ? '已选 ' + n + ' 条' + (hidden ? ' · 其中 ' + hidden + ' 条不在当前筛选' : '')
+        : '未选择';
+      sel.title = hidden
+        ? '有 ' + hidden + ' 条被当前筛选隐藏；批量操作仍会作用于这些已选项'
+        : '';
+    }
     ['poolBulkOn', 'poolBulkOff', 'poolBulkGroup'].forEach(function(id){
       var b = $('#' + id);
       if (b) b.classList.toggle('hidden', !n);

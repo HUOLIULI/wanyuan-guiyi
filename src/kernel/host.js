@@ -19,6 +19,7 @@ import { buildAppManifest, looksLikeApp } from './apps.js';
 import { createModule, MODULE_STATUS } from './module.js';
 import { writeJsonAtomic } from '../core/atomic.js';
 import { MODULE_GROUPS } from '../core/taxonomy.js';
+import { UpstreamManager } from './upstream.js';
 
 const UNINSTALL_DIR = '.uninstalled';
 
@@ -34,6 +35,11 @@ export class ModuleHost {
     this.state = { modules: {} };
     this.stateFile = path.join(configDir, 'modules.json');
     this.errors = [];
+    this.upstreams = new UpstreamManager({
+      host: this,
+      dataRoot: this.dataRoot,
+      logger: this.logger
+    });
   }
 
   // ---------- 加载 ----------
@@ -52,6 +58,7 @@ export class ModuleHost {
       mod.enabled = false;
       this.modules.set(manifest.id, mod);
     }
+    await this.upstreams.load();
     return this;
   }
 
@@ -463,6 +470,21 @@ export class ModuleHost {
   async action(id, name, params = {}) {
     const mod = this.#require(id);
     return mod.action(name, params);
+  }
+
+  async checkUpstream(id) {
+    this.#require(id);
+    return this.upstreams.check(id);
+  }
+
+  async updateUpstream(id, opts = {}) {
+    this.#require(id);
+    return this.upstreams.update(id, opts);
+  }
+
+  async setAutoUpstream(id, enabled) {
+    this.#require(id);
+    return this.upstreams.setAuto(id, enabled);
   }
 
   // ---------- 供 HTTP 层使用 ----------

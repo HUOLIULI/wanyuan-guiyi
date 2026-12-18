@@ -11,6 +11,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { CATEGORIES, MODULE_GROUPS, categoryFromMedia } from '../core/taxonomy.js';
+import { normalizeRepoConfig } from './repo.js';
 
 const ID_RE = /^[a-z][a-z0-9-]{1,31}$/;
 const KINDS = new Set(['native', 'service', 'binary']);
@@ -59,6 +60,13 @@ export function normalizeManifest(raw = {}, { dir = '', origin = '' } = {}) {
     ? rawGroup
     : defaultGroup({ kind, system: Boolean(raw.system), channel });
 
+  let repo = null;
+  try {
+    repo = normalizeRepoConfig(raw.repo || raw.repository || raw.upstream);
+  } catch (err) {
+    throw fail(id, err.message);
+  }
+
   const manifest = {
     id,
     name,
@@ -66,6 +74,8 @@ export function normalizeManifest(raw = {}, { dir = '', origin = '' } = {}) {
     parent: raw.parent ? String(raw.parent) : '',
     kind,
     version: String(raw.version || '1.0.0'),
+    // 上游仓库：模块卡上的「检查更新 / 自动更新」都以这里为唯一来源。
+    repo,
     desc: String(raw.desc || ''),
     system: Boolean(raw.system),
     hidden: Boolean(raw.hidden),

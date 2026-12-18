@@ -38,6 +38,7 @@ config/vars.json.*
 config/catvod/
 config/catvod-sites.json
 config/backups/
+config/repairs/
 
 # 本地环境
 .env

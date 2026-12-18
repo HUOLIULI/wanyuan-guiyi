@@ -25,6 +25,7 @@ import { AiService } from './ai/service.js';
 import { IptvManager } from './iptv/store.js';
 import { closeJsWorker } from './adapters/legado/jsbridge.js';
 import { defaultEnvPaths, loadEnvFile } from './core/env.js';
+import { assertSafeBind } from './core/http.js';
 import { ChannelService } from './kernel/channel.js';
 import { killAllSupervisors } from './kernel/supervisor.js';
 import dns from 'node:dns';
@@ -63,7 +64,7 @@ export async function boot({ configDir = process.env.WANYUAN_CONFIG || path.join
   const config = {
     configDir,
     port: 7788,
-    host: '0.0.0.0',
+    host: '127.0.0.1',
     timeout: 15_000,
     searchConcurrency: 6,
     sourceConcurrency: 2,
@@ -82,6 +83,8 @@ export async function boot({ configDir = process.env.WANYUAN_CONFIG || path.join
     ...(process.env.WANYUAN_PICS_MODE ? { picsMode: String(process.env.WANYUAN_PICS_MODE) } : {}),
     ...(process.env.WANYUAN_AUDIO_MODE ? { audioMode: String(process.env.WANYUAN_AUDIO_MODE) } : {})
   };
+  // 本机回环可以空口令；一旦监听 0.0.0.0/局域网，必须先有 token，避免管理面裸奔。
+  assertSafeBind(config);
 
   const registry = new SourceRegistry({ configDir, logger: log, persist: config.persist !== false });
   await registry.load();
@@ -210,6 +213,7 @@ export async function boot({ configDir = process.env.WANYUAN_CONFIG || path.join
     await host.load();
     ctx.modules = host;
     await host.activateAll();
+    host.upstreams.startAuto();
     // 兜底：不管是 serve 正常退出，还是 `module ls` 这种「起来看一眼就走」的命令，
     // 退出时都不能把子服务留在后台占端口
     process.once('exit', () => killAllSupervisors());
@@ -711,6 +715,27 @@ async function cmdModule(args) {
     return quit(0);
   }
 
+  if (sub === 'upstream') {
+    const id = args[1];
+    const action = args[2] || 'check';
+    if (!id) throw new Error('用法：wanyuan module upstream <id> [check|update|auto on|off]');
+    if (action === 'check') {
+      const u = await host.checkUpstream(id);
+      console.log(`${u.label}\t${u.status}\t最新 ${u.latestShort || '-'}\t当前 ${u.baselineShort || '-'}${u.error ? `\t${u.error}` : ''}`);
+    } else if (action === 'update') {
+      const r = await host.updateUpstream(id);
+      console.log(r.result?.message || '更新完成');
+      for (const c of r.result?.conflicts || []) console.log(`  保留本地：${c.path}（${c.reason}）`);
+    } else if (action === 'auto') {
+      const on = args[3] !== 'off';
+      const u = await host.setAutoUpstream(id, on);
+      console.log(`自动更新：${u.autoApply ? '开' : '关'}`);
+    } else {
+      throw new Error(`未知 upstream 动作：${action}`);
+    }
+    return quit(0);
+  }
+
   if (sub === 'act' || sub === 'action') {
     const [id, name] = [args[1], args[2]];
     if (!id || !name) throw new Error('用法：wanyuan module act <id> <action> [k=v ...]');
@@ -738,7 +763,7 @@ async function cmdModule(args) {
     return quit(0);
   }
 
-  throw new Error(`未知子命令：module ${sub}（可用 ls/status/logs/enable/disable/uninstall/install/act/import）`);
+  throw new Error(`未知子命令：module ${sub}（可用 ls/status/logs/enable/disable/uninstall/install/act/import/upstream）`);
 }
 
 async function cmdDoctor() {

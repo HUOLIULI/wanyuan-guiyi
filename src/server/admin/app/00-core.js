@@ -134,6 +134,7 @@
    */
   var confirmResolve = null;
   var confirmOverflow = '';
+  var confirmReturnFocus = null;
   function closeConfirm(ok){
     var mask = $('#confirmMask');
     if (mask) mask.hidden = true;
@@ -141,6 +142,11 @@
     var done = confirmResolve;
     confirmResolve = null;
     if (done) done(!!ok);
+    // 关闭后把焦点还给打开它的按钮，键盘用户不会掉回页面开头。
+    if (confirmReturnFocus && typeof confirmReturnFocus.focus === 'function') {
+      try { confirmReturnFocus.focus(); } catch (e) {}
+    }
+    confirmReturnFocus = null;
   }
   function askConfirm(title, msg, okText, danger){
     var mask = $('#confirmMask');
@@ -152,6 +158,7 @@
     ok.className = 'btn ' + (danger ? 'danger' : 'primary');
     confirmOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    confirmReturnFocus = document.activeElement;
     mask.hidden = false;
     setTimeout(function(){ ok.focus(); }, 20);
     return new Promise(function(resolve){ confirmResolve = resolve; });
@@ -164,7 +171,25 @@
     mask.addEventListener('click', function(e){ if (e.target === mask) closeConfirm(false); });
     document.addEventListener('keydown', function(e){
       if (mask.hidden) return;
-      if (e.key === 'Escape') closeConfirm(false);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeConfirm(false);
+        return;
+      }
+      // 简易焦点陷阱：两个按钮之间 Tab/Shift+Tab 循环，不跑到背景页面。
+      if (e.key === 'Tab') {
+        var focusable = [$('#confirmCancel'), $('#confirmOk')].filter(Boolean);
+        if (!focusable.length) return;
+        var first = focusable[0];
+        var last = focusable[focusable.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     });
   })();
   /** HTML 转义：站点名里有 emoji、书名号、尖括号，拼 innerHTML 前必须过一遍。 */

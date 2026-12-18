@@ -271,6 +271,9 @@ export class BaseModule {
       desc: this.manifest.desc,
       tags: this.manifest.tags,
       requires: this.manifest.requires,
+      // 上游仓库描述 + 当前检查结果。管理台只认这一份，不在前端猜 owner/repo。
+      repo: this.manifest.repo || null,
+      upstream: this.host.upstreams?.summary?.(this.id) || null,
       status: this.status,
       error: this.error,
       // 平台是否匹配在「启用」之前就能判断：只写 requireArch 的平台专属模块

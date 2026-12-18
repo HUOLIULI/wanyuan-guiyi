@@ -8,6 +8,12 @@
   "startMs": 40000,
   "order": 40,
   "version": "1.0.0",
+  "repo": {
+    "url": "https://github.com/huangxd-/danmu_api",
+    "branch": "main",
+    "autoCheck": true,
+    "autoApply": true
+  },
   "tags": [
     "弹幕",
     "播放增强"

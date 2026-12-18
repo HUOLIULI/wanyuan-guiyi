@@ -72,7 +72,9 @@ function healthDetail(row) {
   if (!row) return '还没体检';
   if (row.ok) return `${row.ms == null ? '通过' : row.ms + 'ms'}${row.items ? ' · 首屏 ' + row.items : ''}`;
   const fail = Array.isArray(row.fail) ? row.fail.filter(Boolean).slice(0, 3) : [];
-  const tail = fail.length ? fail.join(' / ') : row.error ? String(row.error).slice(0, 80) : '未通过';
+  // 真实错误信息优先于阶段名：否则 ppx 这类源只会显示“未过：search”，
+  // 用户看不到 MissingSchema / HTTP 503 这些下一步真正要处理的原因。
+  const tail = row.error ? String(row.error).slice(0, 120) : fail.length ? fail.join(' / ') : '未通过';
   return '未过：' + tail;
 }
 

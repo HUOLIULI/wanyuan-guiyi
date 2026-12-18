@@ -211,6 +211,8 @@ export function createSandbox({ code, kind, adapter }) {
     jsonQuery,
     request: requestSync,
     http: requestSync,
+    get: (u, o) => requestSync(u, { ...o, method: 'GET' }),
+    post: (u, b, o) => requestSync(u, { ...o, method: 'POST', body: b }),
     req: reqAsync,
     fetch: reqAsync,
     md5,
@@ -228,6 +230,16 @@ export function createSandbox({ code, kind, adapter }) {
       set: (k, v) => store.set(k, v),
       delete: (k) => store.delete(k)
     },
+    setResult(value) {
+      sandbox.__result = value;
+    },
+    // drpy2 常用全局；缺省时很多老源会在 init/category 直接抛 ReferenceError。
+    MY_PAGE: 1,
+    MY_CATE: '',
+    MY_FL: '',
+    KEY: '',
+    wd: '',
+    muban: {},
     $js: {
       toString(fn) {
         try {
@@ -250,6 +262,8 @@ export function createSandbox({ code, kind, adapter }) {
 
   const sandbox = {
     ...helpers,
+    HOST: adapter.host || '',
+    MY_URL: adapter.host || '',
     module: { exports: {} },
     exports: {},
     Buffer,
@@ -302,6 +316,7 @@ export function createSandbox({ code, kind, adapter }) {
     if (typeof fnOrCode === 'function') {
       return await fnOrCode(input, extra);
     }
+    sandbox.__result = undefined;
     const src = String(fnOrCode || '').replace(/^\s*js:/, '').trim();
     if (!src) return undefined;
     const arrow = /^(async\s*)?(\(|function\b)/.test(src);
@@ -310,15 +325,22 @@ export function createSandbox({ code, kind, adapter }) {
       const script = new vm.Script(`(${src})`, { filename: `${adapter.id}.hook.js` });
       const fn = script.runInContext(ctx, { timeout: 20_000 });
       Object.assign(ctx, { input, html: input, ...extra });
-      return await fn(input, extra);
+      const result = await fn(input, extra);
+      return result === undefined ? sandbox.__result : result;
     }
     // 语句块：提供 input 变量后执行
     const script = new vm.Script(`(function(){\n${wrapStatements(src)}\n})()`, { filename: `${adapter.id}.rule.js` });
     Object.assign(ctx, { input, html: input, ...extra });
-    return script.runInContext(ctx, { timeout: 20_000 });
+    const result = script.runInContext(ctx, { timeout: 20_000 });
+    return result === undefined ? sandbox.__result : result;
   }
 
-  function buildCtx({ rule, page = 1, filter = {}, extend = {}, key = '' } = {}) {
+  function buildCtx({ rule, page = 1, filter = {}, extend = {}, key = '', classId = '' } = {}) {
+    // 同步更新 vm 全局，兼容直接引用 MY_CATE / MY_PAGE / KEY 的老 drpy2 源。
+    ctx.MY_CATE = classId;
+    ctx.MY_PAGE = page;
+    ctx.KEY = key;
+    ctx.wd = key;
     const ctxObj = {
       rule,
       pg: page,
@@ -329,7 +351,7 @@ export function createSandbox({ code, kind, adapter }) {
       extend,
       HOST: adapter.host,
       MY_URL: adapter.host,
-      MY_CATE: '',
+      MY_CATE: classId,
       MY_PAGE: page,
       req: reqAsync,
       request: reqAsync,
@@ -359,6 +381,9 @@ export function createSandbox({ code, kind, adapter }) {
       getProxyUrl: (u) => u,
       capabilities: () => ({ proxy: true, wasm: false })
     };
+    // drpy2 常用 setResult 回传结果；适配层统一从 __result 取回。
+    ctxObj.__result = undefined;
+    ctxObj.setResult = (value) => { ctxObj.__result = value; };
     return ctxObj;
   }
 

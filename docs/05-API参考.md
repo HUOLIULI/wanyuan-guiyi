@@ -1,12 +1,12 @@
 # API 参考
 
-所有接口默认监听 `0.0.0.0:7788`，`/api/v1` 统一返回 `{ code, msg, data }`，成功时 `code=0`。
+所有接口默认监听 `127.0.0.1:7788`；手机通过局域网访问时用 `WANYUAN_HOST=0.0.0.0` 并同时设置 `WANYUAN_TOKEN`。`/api/v1` 统一返回 `{ code, msg, data }`，成功时 `code=0`。
 
 配置了 `server.token` 后，**除首页 `/` 外**所有请求都要带以下三种之一：
 
 | 方式 | 形态 | 用在哪 |
 |---|---|---|
-| 路径 | `/t4/<token>/<key>`、`/api/<token>/<key>` | 壳子（它会在 api 后拼 query，路径最不容易被拼坏） |
+| 路径 | `/t4/<token>/<key>`、`/api/<token>/<key>`、`/proxy/<token>/<相对路径>` | 壳子（它会在 api 后拼 query，路径最不容易被拼坏）；播放器丢 query 时的 HLS 分片 |
 | query | `?token=<token>` | 手测 |
 | query 口令 | `?pwd=<token>` | 照 drpy-node 习惯配置的人/壳子 |
 

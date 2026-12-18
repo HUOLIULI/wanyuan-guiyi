@@ -1,3 +1,200 @@
+## v3.3.0
+
+模块接上真实上游仓库，并补一条不会冲掉本地补丁的更新链路。
+
+### 上游绑定
+- `danmu` → `huangxd-/danmu_api`，`music` → `XCQ0607/lxserver`，写在 `apps/builtin/*/app.json` 的 `repo` 段。
+- `jdd`、`hghubx` 未找到公开同构仓库，保持未绑定；`adult` 上游是 Flutter/Rust 客户端仓库，不拿它覆盖 Node 服务。
+- 模块卡显示上游 owner/repo、当前提交、是否有新提交；支持「检查上游 / 更新」。
+
+### 安全更新
+- 新增 `src/kernel/upstream.js`：用 baseline/local/incoming 三方哈希对比，只替换本地没改过的文件。
+- 本地改过的文件、用户新增文件、`data/`、`cache/`、`logs/`、`.env`、`node_modules` 不参与覆盖。
+- 更新前停模块，完成后按原状态拉起；写入失败按临时备份回滚。
+- `package.json` 变化只提示 `needsInstall`，不静默跑 `npm install`。
+- 后台每 6 小时检查一次；`danmu` / `music` 默认打开自动落盘，且只在无冲突时更新。
+- 私有仓库支持 `WANYUAN_GITHUB_TOKEN` / `GITHUB_TOKEN`。
+
+### 接口与命令
+- `POST /api/v1/modules/:id/upstream/check|update|auto`
+- `node src/index.js module upstream <id> check|update|auto on|off`
+- 文档：`docs/15-模块上游更新.md`
+
+### 验证
+- `npm test` 160 / 160；`lint` 178 文件；`check-ui` 256 id / 233 refs / 81 calls / 133 routes；`check-arch` 273 imports / 8 modules。
+- 实测检查 `danmu`、`music` 上游均能完成绑定；本地旧快照/补丁被标记为 `modified`，没有被覆盖。
+
+## v3.2.2
+
+修复 Android arm64 / DSPlayer 上音乐子服务因原生绑定缺失反复重启的问题。
+
+### 问题
+- `lx-music-sync-server` 顶部直接 `require('music-tag-native')`；Android arm64 包内没有 `music-tag-native.android-arm64.node`，也没有 `music-tag-native-android-arm64` 可选包，子进程启动即抛 `MODULE_NOT_FOUND`，supervisor 连续重启。
+
+### 修复
+- 发布包补入 `music-tag-native-android-arm64@0.2.5`（1.5MB，aarch64 ELF），DSPlayer 的 Node 24 arm64 可直接加载。
+- `fileCache.js` 的标签库改为可选加载：真缺原生绑定时只打印一次降级提示，歌词/封面落外置文件，播放与同步不受影响，不再让整个音乐子服务崩掉。
+- 子项目 `package.json` 声明 Android 可选依赖，重新安装依赖时不会丢。
+
+### 验证
+- `node --check` 通过；模拟移除 Linux 原生包时 `fileCache.js` 能加载并打印降级提示。
+- 重新构建 v3.2.2 双包后实测绿色包启动、代理鉴权与无源包 0 源。
+
+## v3.2.1
+
+这一版只改手机端可读性与状态语义，不扩功能。
+
+### 手机源卡
+- 失败原因标签从青色改为红色警示，和“异常”状态不再互相打架。
+- 源卡操作按钮抬到 34px 高，间距 6px；复选框 18px，拇指更容易点中。
+- 源名 14px、状态小字 9px，长文案允许换行，不再挤成一条细线。
+- 只作用于 `max-width:900px`，桌面表格密度不变。
+
+### 视觉验证
+- 用 headless Chromium 在 390×844 真实视口截图检查源池首屏与源卡列表，确认无横向溢出；1440×1100 检查桌面首屏。
+- 截图只用于本地验收，没有改布局结构。
+
+### 验证
+- `npm test` 152 / 152；`lint` 175 文件；`check-ui` 256 id / 233 refs / 78 calls / 130 routes；`check-arch` 269 imports / 8 modules。
+
+## v3.2.0
+
+这一版收掉最后一个公开面缺口：配置口令后，媒体代理也要求鉴权，同时解决播放器丢 query 导致 HLS 分片全裂的问题。
+
+### 代理鉴权
+- `/proxy` 不再从鉴权中豁免；配置 `server.token` / `WANYUAN_TOKEN` 后，图片、视频、播放列表都必须带口令。
+- 新增 `src/core/proxy-path.js`：支持 `/proxy/<token>/...` 路径式口令。
+- HLS 相对地址改写成 `/proxy/<token>/<URL 编码后的绝对地址>`：口令和真实地址都在路径里，播放器按 base 拼相对路径或丢掉 query 都不会裂，也不依赖全局 `recentBases`，多路同时播放不会串片。
+- `GET /proxy/<token>/x.m3u8` 这类旧兜底仍保留；`/proxy?url=...&token=...` 继续可用。
+- 阅读器对旧缓存里没有口令的 `/proxy` 地址自动补 token。
+
+### 文档
+- 修正 API 文档默认监听为 `127.0.0.1`；补充 `/proxy/<token>/...` 口令形态。
+- 架构文档同步代理鉴权与 HLS 路径改写说明。
+
+### 验证
+- `npm test` 152 / 152；`lint` 175 文件；`check-ui` 256 id / 233 refs / 78 calls / 130 routes；`check-arch` 269 imports / 8 modules。
+- 真机服务实测：无口令 `/proxy` 返回 401；错误口令 401；`/proxy/<token>/https%3A%2F%2Fexample.com` 返回 200。
+
+## v3.1.0
+
+这一版不扩功能，做“把边界收紧、把代码拆顺、把手机操作补齐”的维护性升级。
+
+### 代码结构
+- 代理地址与凭证策略从 `src/core/gateway.js`（892 行）拆到 `src/core/proxy-policy.js`；网关保留同名再导出，旧调用方不需要改。
+- 新增 `src/core/module-env.js`：模块子进程不再默认继承 `WANYUAN_TOKEN`、AI Key、`WANYUAN_PROXY`、`HTTP(S)_PROXY`、常见 `*_TOKEN/*_API_KEY`；manifest 显式声明的变量仍可覆盖。
+- `config/repairs/` 加入忽略规则，修复归档不再出现在 `git status`。
+
+### 安全边界
+- API 的本地文件导入（`POST /api/v1/sources` 的 `file` 字段）只允许应用目录或 `WANYUAN_IMPORT_DIRS` 显式追加的目录，并在读取前做 `realpath` 校验；CLI 导入仍可直接读任意用户指定文件。
+- 新增 `test/local-file.test.js`、`test/module-env.test.js`，分别证明目录外文件被拒、子进程环境已脱敏。
+
+### UI
+- 导入预览在表头之外增加常驻“全选/取消全选”按钮，手机上表头被卡片布局隐藏时仍能一次勾选；按钮带 `aria-pressed` 状态。
+
+### 验证
+- `npm test` 148 / 148；`lint` 173 文件；`check-ui` 256 id / 233 refs / 78 calls / 130 routes；`check-arch` 267 imports / 8 modules。
+- 尚未做浏览器视觉验收；UI 结论来自源码、接线检查和已有移动端样式。
+
+## v3.0.0
+
+这一版不扩源，按审查问题收口“能安全地长期自用”：本地启动默认不暴露、代理不再把凭证带到任意站点、远程拉取有边界、体检判定统一、T4 key 不再碰撞、导入预览与入库绑定同一份快照。
+
+### 安全启动与凭证边界
+- 默认监听改为 `127.0.0.1`；非回环地址 + 空 token 直接拒绝启动，`src/index.js` 与 `src/server/app.js` 两处入口都校验，避免只防 CLI。
+- `README` 的手机/局域网启动命令改为显式 `WANYUAN_HOST=0.0.0.0 WANYUAN_TOKEN=...`；`install/start.sh` 生成的 `.env` 仍走局域网 + 口令。
+- 代理解析后的上游请求按源站域名过滤请求头：同源/子域/显式 `mediaHosts` 保留 Cookie、Authorization 和自定义密钥；跨域只保留 `User-Agent`、`Accept`、`Accept-Language`、`Referer`，不再复用内置源的 `HttpClient`。
+- 模块 WebSocket 接入主鉴权；`proxyUpgrade` 支持函数端口并清理客户端断开后的上游连接。
+
+### 交付与文档
+- 发布包 `config/sources.json` 的默认监听改为 `127.0.0.1`，避免首启因 `0.0.0.0` + 空口令被安全启动检查拒绝；`install/install.sh` 仍会生成 `0.0.0.0` + 随机口令的 `.env`，手机/局域网访问不受影响。
+- 移除 README 与部署文档中“仓库自带 Dockerfile / docker compose 可直接起”的表述；当前发布包不含这些文件，避免用户照着命令撞空。
+
+### 远程拉取与导入
+- 新增 `src/core/safe-fetch.js`：手动处理 30x，每一跳校验公网地址，最多 5 跳，响应体默认 16MB 上限，跨 origin 重定向剥离凭证头。
+- 预览、URL 导入、TVBox JS 站点、注册表 URL 水合、入库可达性检查统一走受控拉取。
+- `/api/v1/sources/preview` 返回 `planId` 与 15 分钟快照；`/batch` 优先按 `planId` 取快照，支持 `selectedIds`，过期返回 410，避免预览后输入被改却静默入库。
+- 管理台预览表支持逐条勾选、全选、选中计数；修改输入立即作废旧计划；过期提示重新预览。
+
+### 体检与 T4
+- 新增统一 `probeVerdict`：`alive`/`slow` 可用（`slow` 降级），`empty`/`timeout` 不可用；只有 `dead` 进入删除队列，避免把“暂空/超时”误删。
+- 批量复检分开统计明确不通、慢/降级、暂空、超时待重试。
+- T4 `api` 使用最终加长后的 key，修复 8 位短 key 碰撞导致反查串源。
+
+### 验证
+- `npm test` 143 / 143；`lint` 169 文件；`check-ui` 255 id / 232 refs / 78 calls / 130 routes；`check-arch` 264 imports / 8 modules。
+
+## v2.9.9
+
+这一版不再扩源，而是把交付收敛成两个明确的包：**绿色包**（带出厂源，开箱能出 T4）和**无源包**（干净壳子，0 源、0 体检、0 仓库，源自己导）。DSPlayer 插件包不再作为常规发布物。
+
+### 构建体系
+- `scripts/build-portable.sh` 增加 `--no-sources`：不复制 `examples/`、`vendor/collections/`，不复制猫源 / 直播 / 订阅配置，`repo.json` 与 `sources.runtime.json` 都写成空数组。
+- 无源包把 `packs-cn`、`adult`、`music` 以及所有 `sourceExport` 模块默认设为 `enabled:false`；`ensureMusicSource()` 也会尊重 `music` 模块开关，不再偷偷补内置音源。
+- `package.json` 增加 `pack:nosource` 与 `pack:release`；以后一次发布固定产出：
+  - `dist/wanyuan-<version>-green.zip`
+  - `dist/wanyuan-<version>-nosource.zip`
+- README、`使用说明.md`、`docs/08-部署与运维.md` 的安装路线同步改为「绿色包 / 无源包 / Docker」，移除 DSPlayer 插件包作为常规安装路线的说明。
+
+### 无源包实测
+- 解压启动：`/t4.json` 的 `sites:0`、`lives:0`；`/api/v1/sources` 返回 0 条；启动日志不再出现“已装载内置音乐音源”。
+- 包内不再带 `config/iptv.json`、`config/catvod*.json`、`config/subscriptions.json`、`examples/`、`vendor/collections/`；`repo.json` 与 `sources.runtime.json` 均为 0 条。
+
+### 验证
+- `npm test` 124 / 124；`lint` 163 文件；`check-ui` 254 id / 231 refs / 78 calls / 130 routes；`check-arch` 257 imports / 8 modules。
+- 绿色包 303 条源 / 303 条体检，启动后 `/t4.json` 142 个 sites；无源包 0 条源 / 0 条体检，`/t4.json` 0 个 sites、0 个 lives。
+
+## v2.9.8
+
+这一版继续压“假可修”：Python 源请求失败不再被包装成 `'str' object has no attribute 'json'`，而是保留 HTTP 状态、URL 和响应开头；源池行也优先展示真实错误，而不是只显示阶段名。
+
+### 诊断透传
+- `TextResponse.json()` 区分请求失败（status=0）和响应非 JSON 两种情况；错误里带 URL、状态码、响应字节数和开头片段。
+- `fetch()` 失败返回可继续当空字符串用的占位 Response，源站代码不会被 `None` 打断，但 `.json()` 会给出真实上游原因。
+- 归因层把「上游请求失败 / 上游返回非 JSON」归入网络类，不再送进可修规则队列。
+
+### 源池可解释性
+- 源池条目的 `detail` 优先显示 `row.error`，其次才回退到阶段名；`ppx`、`mifun动漫` 不再只显示“未过：search”。
+- Python 复测结果：`ppx` 显示 `MissingSchema`，`mifun动漫` 显示 `HTTP 500 + 响应开头`；两条从可修规则改判到待重试。
+- `木兮` 从脚本异常改判为搜索超时，`youtube` 保持代理失败；`哔哩` 的 HTML 反爬响应也被还原为“上游返回非 JSON”，从可修规则改判到待重试；`星芽短剧` 仍保留在可修规则队列，等待源侧修复。
+
+### 队列变化
+- 可修规则 24 → 20；待重试 39 → 43；可信出源仍为 143，异常 290 不变。
+- 处置分布：可修规则 20、补凭证 123、待重试 43、站点侧 68、待复核 36。
+
+### 验证
+- `npm test` 124 / 124；`lint` 163 文件；`check-ui` 254 id / 231 refs / 78 calls / 130 routes；`check-arch` 257 imports / 8 modules。
+- 绿色包 303 条源 / 303 条体检；DS 包 318 条源 / 318 条体检。
+
+## v2.9.7
+
+这一版不再只加按钮，而是把“修得动”落到真实源样本和运行时兼容层：4 条源真正恢复，Python/drpy2 的报错不再被兼容层吞掉。
+
+### 真实源修复
+- 目录修复：`legado-思兔小说-台湾小说网-twkan-cc-22e9b9`（1677 章）、`legado-速读谷-08c767`（151 章）、`legado-追书网-aee998`（60 章）写入选择器后通过真实目录复核。
+- 正文修复：`legado-txt520小说网-fc3c49` 写回 `.content`，正文 4166 字；失败自动回滚并保留快照。
+- `repairToc` 从“只验第一条正文”改为最多验证 4 条样本，避开目录首条广告/最新章节造成的误判。
+- 新增确定性 `repairContent` / `probeContentSelectors` 与 `POST /api/v1/sources/:id/repair-content`，只对 Legado 生效，写回后用真实 `gateway.content` 复核。
+
+### Python 运行时
+- `host.py` 的 `call()` 改用 `inspect.signature` 判断参数个数，只有签名不匹配才裁剪参数；源方法体内部抛出的 `TypeError` 原样上报，不再被误判成“参数太多”后吞掉。
+- 保留 `TextResponse` 的字符串/Response 双兼容；fetch 失败仍返回可诊断错误，不把空串伪装成成功。
+
+### drpy2 兼容
+- 沙箱补 `setResult()` 回传，`home/category/search/detail` 都能读取 `ctx.__result`，不再把老源的结果丢掉。
+- 补 `MY_PAGE / MY_CATE / MY_FL / KEY / HOST / MY_URL` 与同步 `get/post` 别名；缺少这些全局时的 `ReferenceError` 改为按真实阶段报错。
+- 分类页把 `classId` 同步进 `MY_CATE`，避免筛选页拿到空分类。
+
+### 当前运行态
+- 全池 448、注册源 437、体检 437/437；默认可信出源 143；异常 290。
+- 处置分布：可修规则 24、补凭证 123、待重试 39、站点侧 68、待复核 36。
+- `/t4.json` 默认出源 143 条。
+
+### 验证
+- `npm test` 124 / 124；`lint` 163 文件；`check-ui` 254 id / 231 refs / 78 calls / 130 routes；`check-arch` 257 imports / 8 modules。
+- 复测 Python 脚本异常源：`mifun/ppx` 的 `'str' object has no attribute 'json'` 已能定位到源侧 host/extend 缺失；`星芽` 的 `NoneType` 不再被误报成参数错误。
+- 复测 drpy2 老源：`腾腾/腾讯视频/电影港` 的 `setResult`、`MY_CATE`、`HOST` 未定义错误已消除，剩余 0 条目归入待复核，不再伪装成脚本崩溃。
+
 ## v2.9.6
 
 这一版把 v2.9.5 的“处置队列”接到真正能执行的按钮：补凭证能批量注入请求头，待重试能一键重跑。

@@ -54,11 +54,26 @@
       });
   }
 
+  /** 本机代理地址补 token：旧缓存里可能存着没口令的 /proxy 地址。 */
+  function withProxyToken(url) {
+    if (!url || !TOKEN) return url;
+    try {
+      var u = new URL(url, location.origin);
+      if (u.origin !== location.origin) return url;
+      if (u.pathname !== '/proxy' && u.pathname.indexOf('/proxy/') !== 0) return url;
+      if (!u.searchParams.get('token')) u.searchParams.set('token', TOKEN);
+      return /^https?:/i.test(url) ? u.toString() : u.pathname + u.search;
+    } catch (e) {
+      return url;
+    }
+  }
+
   function proxyImg(url, source) {
     if (!url) return '';
-    if (url.indexOf('data:') === 0 || url.indexOf(location.origin) === 0) return url;
+    if (url.indexOf('data:') === 0) return url;
+    if (url.indexOf(location.origin) === 0) return withProxyToken(url);
     // 后端已经给过本机代理地址（相对路径）时别二次套娃，否则会 400。
-    if (url.indexOf('/proxy?') === 0 || url.indexOf('/proxy/') === 0) return url;
+    if (url.indexOf('/proxy?') === 0 || url.indexOf('/proxy/') === 0) return withProxyToken(url);
     var u = new URL('/proxy', location.origin);
     u.searchParams.set('url', url);
     if (source) u.searchParams.set('source', source);
@@ -725,7 +740,7 @@
     if (url.indexOf('http') !== 0) return url;
     try {
       var u = new URL(url, location.origin);
-      if (u.origin === location.origin) return u.pathname + u.search;
+      if (u.origin === location.origin) return withProxyToken(u.pathname + u.search);
     } catch (e) { /* 交给下面的代理 */ }
     return proxyImg(url, source);
   }

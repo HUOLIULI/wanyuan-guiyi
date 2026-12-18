@@ -11,6 +11,14 @@ const SOURCE_ID = '念心音源.js';
  * "Could not resolve music URL (all quality/source candidates failed)"。
  */
 export async function ensureMusicSource({ root, logger = null } = {}) {
+  // 无源包会把 music 模块设为 enabled:false；此时不要偷偷补音源。
+  try {
+    const mods = JSON.parse(await fs.readFile(path.join(root, 'config', 'modules.json'), 'utf8'));
+    if (mods?.modules?.music?.enabled === false) return { installed: false, reason: 'module-disabled' };
+  } catch {
+    // 没这个文件就按旧行为继续
+  }
+
   const lxRoot = path.join(root, 'vendor', 'projects', 'lx-music-sync-server');
   const bundled = path.join(root, 'apps', 'builtin', 'music', 'source', SOURCE_ID);
   const sourceDir = path.join(lxRoot, 'data', 'users', 'source', 'wanyuan');

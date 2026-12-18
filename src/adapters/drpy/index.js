@@ -84,7 +84,7 @@ export class DrpyAdapter extends BaseAdapter {
     if (this.#has('home')) {
       const ctx = this.sandbox.buildCtx({ rule: this.rule, page: 1 });
       const result = await this.#exclusive(() => this.exports.home(ctx, {}));
-      const home = normalizeHome(result);
+      const home = normalizeHome(result ?? ctx.__result);
       return makeHome({ ...home, items: home.items.map((it) => this.#toMedia(it)) });
     }
     const classes = parseClasses(this.rule);
@@ -98,9 +98,9 @@ export class DrpyAdapter extends BaseAdapter {
     const filter = toObject(extend);
 
     if (this.#has('category')) {
-      const ctx = this.sandbox.buildCtx({ rule: this.rule, page: pg, filter, extend: filter });
+      const ctx = this.sandbox.buildCtx({ rule: this.rule, page: pg, filter, extend: filter, classId: tid });
       const result = await this.#exclusive(() => this.exports.category(ctx, tid, pg, filter, filter));
-      return toList(result, pg, this.id, this.host);
+      return toList(result ?? ctx.__result, pg, this.id, this.host);
     }
 
     const url = this.#categoryUrl(tid, pg, filter);
@@ -119,7 +119,7 @@ export class DrpyAdapter extends BaseAdapter {
     if (this.#has('search')) {
       const ctx = this.sandbox.buildCtx({ rule: this.rule, page: pg, key: wd });
       const result = await this.#exclusive(() => this.exports.search(ctx, wd, quick ? 1 : 0, pg));
-      return toList(result, pg, this.id, this.host);
+      return toList(result ?? ctx.__result, pg, this.id, this.host);
     }
 
     if (!this.rule.searchUrl) throw this.unsupported('search');
@@ -137,7 +137,7 @@ export class DrpyAdapter extends BaseAdapter {
     if (this.#has('detail')) {
       const ctx = this.sandbox.buildCtx({ rule: this.rule, page: 1 });
       const result = await this.#exclusive(() => this.exports.detail(ctx, rawId));
-      return this.#toDetail(pickDetailObject(result), rawId);
+      return this.#toDetail(pickDetailObject(result ?? ctx.__result), rawId);
     }
 
     const url = this.#detailUrl(rawId);

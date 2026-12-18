@@ -16,22 +16,35 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 # 默认把子项目依赖一起打进去（解压就能起 4 个子服务）；--slim 出一份不带依赖的小包
+# --no-sources 出一份不带内置源、示例源、源仓库、直播/猫源实例的干净壳子。
 WITH_DEPS=1
-for a in "$@"; do [ "$a" = "--slim" ] && WITH_DEPS=0; done
+NO_SOURCES=0
+for a in "$@"; do
+  [ "$a" = "--slim" ] && WITH_DEPS=0
+  [ "$a" = "--no-sources" ] && NO_SOURCES=1
+done
 
 VER="$(node -p "require('./package.json').version")"
 OUT="$ROOT/dist"
 WORK="$(mktemp -d)"
 APP="$WORK/wanyuan"
+if [ "$NO_SOURCES" = "1" ]; then
+  ZIP_NAME="wanyuan-$VER-nosource.zip"
+  KIND="无源包"
+else
+  ZIP_NAME="wanyuan-$VER-green.zip"
+  KIND="绿色包"
+fi
 
-echo "== 绿色包 v$VER，工作目录 $WORK"
+echo "== $KIND v$VER，工作目录 $WORK"
 mkdir -p "$APP" "$OUT"
 
 cp -r src "$APP/"
 # 通用应用：apps/builtin 声明 + apps/local 用户项目入口
 [ -d apps ] && cp -r apps "$APP/" || true
-# 示例源随包走：Python / drpy 源是文件形态，不带着就只剩配置里一条空壳
-[ -d examples ] && cp -r examples "$APP/" || true
+# 示例源随包走：Python / drpy 源是文件形态，不带着就只剩配置里一条空壳。
+# 无源包不带走 examples，避免用户拿到一份“没有源却还有源文件”的包。
+if [ "$NO_SOURCES" = "0" ] && [ -d examples ]; then cp -r examples "$APP/"; fi
 [ -d scripts ] && cp -r scripts "$APP/" || true
 cp -r install "$APP/"
 cp package.json package-lock.json "$APP/" 2>/dev/null || cp package.json "$APP/"
@@ -44,7 +57,9 @@ cp package.json package-lock.json "$APP/" 2>/dev/null || cp package.json "$APP/"
 # 合并进来的项目本体：源码 + 源集合，不含子项目的 node_modules（体积 77MB）与运行数据
 if [ -d vendor ]; then
   mkdir -p "$APP/vendor"
-  [ -d vendor/collections ] && cp -r vendor/collections "$APP/vendor/" || true
+  if [ "$NO_SOURCES" = "0" ] && [ -d vendor/collections ]; then
+    cp -r vendor/collections "$APP/vendor/"
+  fi
   if [ -d vendor/projects ]; then
     mkdir -p "$APP/vendor/projects"
     for d in vendor/projects/*/; do
@@ -77,22 +92,23 @@ fi
 
 # 配置：清口令、只带启用中的源（和插件包同一套规则）
 mkdir -p "$APP/config"
-node - "$ROOT" "$APP" <<'NODE'
+node - "$ROOT" "$APP" "$NO_SOURCES" <<'NODE'
 const fs = require('fs');
 const path = require('path');
-const [root, app] = process.argv.slice(2);
+const [root, app, noSourcesArg] = process.argv.slice(2);
+const noSources = String(noSourcesArg) === '1';
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
 
 const main = readJson(path.join(root, 'config/sources.json'), {});
 const iptv = readJson(path.join(root, 'config/iptv.json'), { sources: [] });
-main.server = { ...(main.server || {}), port: 7788, host: '0.0.0.0', token: '' };
+main.server = { ...(main.server || {}), port: 7788, host: '127.0.0.1', token: '' };
 // 有直播源就随包开启；没有源时保持关闭，避免装完出现一个空直播页
-main.iptv = { enabled: (iptv.sources || []).length > 0 };
+main.iptv = { enabled: !noSources && (iptv.sources || []).length > 0 };
 // 不把开发机的模型 Key 打进安装包：买家自己在 config/sources.json 里填
 if (main.ai) main.ai.apiKey = '';
 main.sources = [];
 fs.writeFileSync(path.join(app, 'config/sources.json'), JSON.stringify(main, null, 2));
-if ((iptv.sources || []).length) fs.copyFileSync(path.join(root, 'config/iptv.json'), path.join(app, 'config/iptv.json'));
+if (!noSources && (iptv.sources || []).length) fs.copyFileSync(path.join(root, 'config/iptv.json'), path.join(app, 'config/iptv.json'));
 
 const runtime = readJson(path.join(root, 'config/sources.runtime.json'), { sources: [] });
 // 服务型应用（jdd / hghubx）的源由模块启动时自己导入。出厂配置如果还带着它们，
@@ -107,7 +123,7 @@ for (const base of ['apps/builtin', 'apps/local']) {
     try { const d = JSON.parse(fs.readFileSync(f, 'utf8')); if (d.id && (d.sourceExport || (Array.isArray(d.sources) && d.sources.length))) moduleManaged.add(d.id); } catch {}
   }
 }
-const kept = (runtime.sources || []).filter(
+const kept = noSources ? [] : (runtime.sources || []).filter(
   (s) => s && s.enabled !== false && s.channel !== 'adult' && !moduleManaged.has(s.module)
 );
 fs.writeFileSync(path.join(app, 'config/sources.runtime.json'), JSON.stringify({ sources: kept }, null, 2));
@@ -143,10 +159,12 @@ for (const f of ['modules.json', 'channels.json']) {
     }
     const modules = {};
     for (const id of new Set(ids)) {
+      // 无源包关掉所有会自带/导入源的模块，避免启动后又偷偷长出源。
+      const sourceModules = new Set(['packs-cn', 'adult', 'music', ...moduleManaged]);
       modules[id] = {
         installed: true,
         // 只有成人模块默认关，其余内置模块首次启动即可用
-        enabled: id !== 'adult',
+        enabled: id !== 'adult' && !(noSources && sourceModules.has(id)),
         origin: 'builtin',
       };
     }
@@ -163,14 +181,10 @@ fs.writeFileSync(
 );
 
 // 各板块自己的库：不带的话装完 IPTV 没台、猫源没实例、订阅是空的
-for (const f of [
-  'vars.json',
-  'catvod.json',
-  'catvod-sites.json',
-  'catvod-probe.json',
-  'endpoints.json',
-  'subscriptions.json'
-]) {
+const sharedConfigs = noSources
+  ? ['vars.json', 'endpoints.json']
+  : ['vars.json', 'catvod.json', 'catvod-sites.json', 'catvod-probe.json', 'endpoints.json', 'subscriptions.json'];
+for (const f of sharedConfigs) {
   const src = path.join(root, 'config', f);
   if (fs.existsSync(src)) fs.copyFileSync(src, path.join(app, 'config', f));
 }
@@ -188,7 +202,9 @@ for (const f of [
 }
 // 源仓库：不可用候选只留摘要，否则 repo.json 单文件就 8MB+
 const repoPath = path.join(root, 'config/repo.json');
-if (fs.existsSync(repoPath)) {
+if (noSources) {
+  fs.writeFileSync(path.join(app, 'config/repo.json'), JSON.stringify({ sources: [] }, null, 2));
+} else if (fs.existsSync(repoPath)) {
   const { execFileSync } = require('node:child_process');
   execFileSync(process.execPath, [
     path.join(root, 'scripts/prune-repo.mjs'),
@@ -196,7 +212,7 @@ if (fs.existsSync(repoPath)) {
     path.join(app, 'config/repo.json'),
   ], { stdio: 'inherit' });
 }
-console.log(`   源：${kept.length} 条（已过滤停用源）`);
+console.log(`   源：${kept.length} 条（${noSources ? '无源包' : '已过滤停用源'}）`);
 
 // 体检结果一起带上：装完打开管理台就能看到哪些源「能用但不顺手」，不用先自己跑一遍
 // 运行态体检现在落在 config/health.json；旧位置只做回退。打包必须带最新报告，
@@ -233,11 +249,11 @@ node scripts/check-arch.mjs || { echo "架构检查未通过，停止打包"; ex
 node scripts/check-ui.mjs || { echo "界面接线检查未通过，停止打包"; exit 1; }
 
 cd "$WORK"
-rm -f "$OUT/wanyuan-$VER-green.zip"
+rm -f "$OUT/$ZIP_NAME"
 if command -v zip >/dev/null 2>&1; then
-  zip -qr "$OUT/wanyuan-$VER-green.zip" wanyuan
+  zip -qr "$OUT/$ZIP_NAME" wanyuan
 else
-  python3 - "$OUT/wanyuan-$VER-green.zip" <<'PY'
+  python3 - "$OUT/$ZIP_NAME" <<'PY'
 import os, sys, zipfile
 out = sys.argv[1]
 with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
@@ -249,9 +265,8 @@ PY
 fi
 rm -rf "$WORK"
 
-SIZE="$(du -h "$OUT/wanyuan-$VER-green.zip" | cut -f1)"
-echo "== 完成：$OUT/wanyuan-$VER-green.zip（$SIZE）"
+SIZE="$(du -h "$OUT/$ZIP_NAME" | cut -f1)"
+echo "== 完成：$OUT/$ZIP_NAME（$SIZE）"
 echo "   Linux/macOS/Termux：unzip → cd wanyuan → bash install/install.sh"
 echo "   Windows：          解压 → 双击 install\\start.bat"
-echo "   Docker：           docker compose up -d"
 echo "   起好后壳子填：      http://<本机IP>:7788/t4.json?pwd=<命令行打印的口令>"

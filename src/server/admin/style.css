@@ -218,6 +218,9 @@ tbody tr:hover td:first-child{box-shadow:inset 2px 0 0 var(--acc)}
 td.l-sw{text-align:center}
 td.c-act{text-align:right}
 td.c-act .row{justify-content:flex-end;flex-wrap:nowrap;gap:5px}
+/* 导入预览：逐条勾选列，不抢名称列宽度 */
+.tbl th.l-pick,.tbl td.l-pick{width:34px;min-width:34px;text-align:center;padding:0}
+.tbl td.l-pick input{width:16px;height:16px;accent-color:var(--acc)}
 /* 源表操作列：修复/测一下/T4/× 必须一行放下，掉行会把行高撑成两倍 */
 .tbl td.l-act{white-space:nowrap}
 .tbl td.l-act .row{justify-content:flex-end;flex-wrap:nowrap;gap:5px}
@@ -426,6 +429,9 @@ footer{max-width:1440px;margin:0 auto;padding:14px 20px 40px;color:var(--faint);
   .tbl tr:hover td:first-child{box-shadow:none}
   .tbl td{display:block;height:auto;padding:0;border:0;white-space:normal}
   .tbl td.l-sw{position:absolute;right:11px;top:11px}
+  /* 预览卡片：勾选框固定在左上，名称让出位置，避免和名称抢行 */
+  .tbl td.l-pick{position:absolute;left:11px;top:12px;width:18px}
+  .tbl td.l-pick + td.l-name{padding-left:24px}
   .tbl td.l-name{padding-right:50px}
   .tbl td.l-name div{font-size:14px}
   .ch-name{display:flex;align-items:center;gap:7px;min-width:0}
@@ -4397,12 +4403,63 @@ body[data-skin] .pool-bento::before{
   color:color-mix(in srgb,var(--bad,#ff5d73) 60%,#fff 40%);
 }
 .pool-chip.fail-chip.on{background:color-mix(in srgb,var(--bad,#ff5d73) 18%,transparent);border-color:var(--bad,#ff5d73);color:#fff}
-.tag.src-fail{
-  margin-left:5px;color:#ff9aaa;border:1px solid rgba(255,120,140,.32);
-  background:rgba(255,90,110,.08);font-family:inherit;font-weight:600;
-  max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.35;
-}
 @media (max-width:560px){
   .qg-causes{gap:4px;margin-top:5px}
   .qg-cause{font-size:10px;padding:2px 6px}
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   v3.2.1 · 手机可读性与状态语义
+   - 失败原因不再用青色 tag 冒充正常信息，统一降为红色警示
+   - 源卡操作按钮抬到 34px，拇指能点中；标题和状态小字各加 1px
+   - 只为手机加，桌面表格的密度保持不变
+   ═══════════════════════════════════════════════════════════════════════ */
+@media (max-width:900px){
+  #view-pool .pool-table-wrap td.l-name .nm b,
+  #view-sources #srcTableWrap td.l-name .nm b{font-size:14px;line-height:1.35}
+  #view-pool .pool-table-wrap td.l-act .btn.mini,
+  #view-sources #srcTableWrap td.l-act .btn.mini{
+    min-height:34px;padding:6px 10px;font-size:11px;border-radius:8px;
+  }
+  #view-pool .pool-table-wrap td.l-act .row,
+  #view-sources #srcTableWrap td.l-act .row{gap:6px}
+  #view-pool .pool-table-wrap td.l-sw input,
+  #view-sources #srcTableWrap td.l-sw input{width:18px;height:18px}
+  #view-pool .pool-table-wrap td.l-status .sub,
+  #view-sources #srcTableWrap td.l-status .sub{font-size:9px;line-height:1.35}
+  body[data-skin] .tag.src-fail,
+  #view-pool .tag.src-fail,
+  #view-sources .tag.src-fail{font-size:9.5px;line-height:1.55;padding:2px 7px}
+}
+body[data-skin] .tag.src-fail,
+#view-pool .tag.src-fail,
+#view-sources .tag.src-fail{
+  margin-left:5px;color:var(--sk-bad,#ff5d73);
+  border:1px solid rgba(255,120,140,.32);background:rgba(255,93,115,.10);
+  font-family:inherit;font-weight:600;max-width:100%;
+  white-space:normal;overflow-wrap:anywhere;line-height:1.35;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   v3.3.0 · 模块上游绑定
+   - 模块卡直接看到 owner/repo、当前提交与「有新提交」
+   - 更新只替换本地没改过的文件，冲突数与依赖变化必须显式提示
+   ═══════════════════════════════════════════════════════════════════════ */
+.modupstream{
+  margin:9px 0 0 18px;padding:9px 11px;border:1px solid var(--line);
+  border-radius:9px;background:color-mix(in srgb,var(--panel2) 72%,transparent);
+}
+.modupmain{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.modupmain a{color:var(--acc);text-decoration:none;font-size:12px;font-weight:600;overflow-wrap:anywhere}
+.modupmain a:hover{text-decoration:underline}
+.modupmain .mono{font-size:10.5px}
+.moduphint{font-size:11px;line-height:1.45;margin-top:4px}
+.modupwarn{font-size:11px;line-height:1.45;margin-top:4px;color:var(--warn-ink)}
+.modupauto{display:inline-flex;align-items:center;gap:6px;margin-top:6px;font-size:11px;color:var(--muted);cursor:pointer}
+.modupauto input{width:15px;height:15px;accent-color:var(--acc)}
+.modacts .btn.up-apply{color:var(--ok-ink,#7ef0c2);border-color:rgba(88,240,176,.38);background:rgba(88,240,176,.09)}
+.modupmain .tag.warn{background:var(--warn-bg);color:var(--warn-ink)}
+@media (max-width:900px){
+  .modupstream{margin-left:0;padding:9px 10px}
+  .modupmain a{font-size:12.5px}
 }

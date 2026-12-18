@@ -30,8 +30,9 @@ import { renderIndex } from './admin.js';
 import { readAdminFont } from './admin-assets.js';
 import { APP_HTML, APP_CSS, APP_JS } from './web.js';
 import { AppError, ErrorCode, toErrorPayload } from '../core/errors.js';
-import { assertPublicUrl } from '../core/http.js';
+import { assertPublicUrl, assertSafeBind } from '../core/http.js';
 import { isPlaylist, rememberBase, recentPlaylistBases, rewritePlaylist } from '../core/hls.js';
+import { proxyTailOf, proxyTokenOf } from '../core/proxy-path.js';
 
 // 有频道才下发 lives：空频道表挂进去，壳子里就是一个点开全空的直播源。
 // （接手动源时壳子会覆盖它，但那是本地设置，不影响这里的判定）
@@ -133,10 +134,13 @@ export function createServer(ctx) {
       } else if (novelPlain) {
         novelKey = decodeURIComponent(novelPlain[1]);
       }
+      // 路径式代理 token：/proxy/<token>/x.m3u8，给丢 query 的播放器兜底
+      const proxyPathToken = proxyTokenOf(pathname);
+      if (proxyPathToken) pathToken = proxyPathToken;
 
       // ---- 可选鉴权：配置 server.token 后，除首页外一律要求路径 token、?token= 或 Bearer ----
-      // 代理端点是壳子的图片/视频加载器直接拉的，它不会带 token，所以豁免；
-      // 但代理本身只允许 http/https 且拒绝内网，不做成开放代理。
+      // 代理端点也要 token：图片/视频用 ?token=，HLS 分片用 /proxy/<token>/... 路径形态，
+      // 避免播放器丢掉 query 后分片全裂。
       // 模块自带前端（djnode 的 /__jdd）把资源路径写死在根上，iframe 里的每个请求都带 token 不现实：
       // 这一类别名按模块页面处理，和 /m/<id>/ 一样只在本机服务上转发。
       const moduleWebAlias = (() => {
@@ -157,8 +161,6 @@ export function createServer(ctx) {
         pathname.startsWith('/tv/') ||
         pathname === '/cat' ||
         pathname.startsWith('/cat/') ||
-        pathname === '/proxy' ||
-        pathname.startsWith('/proxy/') ||
         pathname === '/favicon.ico' ||
         pathname === '/healthz';
       if (config.token && !authFree && !checkAuth(req, url, config.token, pathToken)) {
@@ -355,7 +357,8 @@ export function createServer(ctx) {
       if (isRead && (pathname === '/proxy' || pathname.startsWith('/proxy/'))) {
         return await proxyRequest(ctx, req, res, url, {
           prefix: `${proxyPrefix}/proxy`,
-          tail: pathname === '/proxy' ? '' : pathname.slice('/proxy'.length).replace(/^\/+/, '')
+          tail: proxyTailOf(pathname, config.token),
+          token: config.token
         });
       }
 
@@ -436,6 +439,12 @@ export function createServer(ctx) {
   server.on('upgrade', (req, socket, head) => {
     try {
       const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+      // WebSocket 不走普通 HTTP 中间件，必须在这里补同一道口令；否则模块通道会绕过主鉴权。
+      if (config.token && !checkAuth(req, url, config.token)) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+        socket.destroy();
+        return;
+      }
       const pathname = url.pathname.replace(/\/+$/, '') || '/';
       const m = /^\/m\/([a-z0-9-]+)(\/.*)?$/.exec(pathname);
       if (m && ctx.modules) {
@@ -481,6 +490,15 @@ function resolveTail(tail) {
   const clean = String(tail || '').replace(/^\/+/, '');
   if (!clean) return '';
   if (/^https?:\/\//i.test(clean)) return clean;
+  // HLS 自包含路径：/proxy/<token>/https%3A%2F%2F... 直接还原，不依赖 recentBases
+  if (/^https?%3A/i.test(clean)) {
+    try {
+      const decoded = decodeURIComponent(clean);
+      if (/^https?:\/\//i.test(decoded)) return decoded;
+    } catch {
+      /* 非法转义就继续走相对路径兜底 */
+    }
+  }
   const bases = recentPlaylistBases();
   if (!bases.length) return '';
   try {
@@ -519,7 +537,7 @@ async function acquireImageSlot(host) {
  * 媒体代理：图片走缓冲（可缓存），HLS 播放列表改写其中的相对地址，
  * 视频走流式（支持 Range 拖动）。
  */
-async function proxyRequest(ctx, req, res, url, { prefix = '/proxy', tail = '' } = {}) {
+async function proxyRequest(ctx, req, res, url, { prefix = '/proxy', tail = '', token = '' } = {}) {
   const q = parseQuery(url);
   const source = q.source || '';
   let target = targetFromQuery(q);
@@ -550,7 +568,8 @@ async function proxyRequest(ctx, req, res, url, { prefix = '/proxy', tail = '' }
       return sendBufferCached(res, buffer, result.contentType || 'application/octet-stream');
     }
     const body = rewritePlaylist(text, target, prefix, {
-      rewriteAbsolute: String(process.env.WANYUAN_M3U8_REWRITE_ALL || '') === '1'
+      rewriteAbsolute: String(process.env.WANYUAN_M3U8_REWRITE_ALL || '') === '1',
+      token
     });
     const out = Buffer.from(body, 'utf8');
     res.writeHead(200, {
@@ -676,9 +695,11 @@ function sendBufferCached(res, buffer, contentType) {
 export function startServer(ctx) {
   const server = createServer(ctx);
   const { config, logger } = ctx;
+  // 直接调用 startServer 的入口也要过同一道安全闸门，不能只靠 CLI。
+  assertSafeBind(config);
   return new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(Number(config.port) || 8080, config.host || '0.0.0.0', () => {
+    server.listen(Number(config.port) || 8080, config.host || '127.0.0.1', () => {
       const addr = server.address();
       const proxy = String(process.env.WANYUAN_PROXY || '').trim();
       logger?.info(`万源归一已启动：http://${addr.address}:${addr.port}`, {

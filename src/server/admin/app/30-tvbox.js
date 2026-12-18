@@ -56,16 +56,21 @@
       ids: mine.map(function(e){ return e.id; }),
       concurrency: 6
     } }).then(function(r){
-      log('批量复检：' + r.total + ' 条 / 活 ' + r.ok + ' / 死 ' + r.dead, r);
-      var bad = (r.rows || []).filter(function(x){ return !x.ok; });
+      var dead = (r.rows || []).filter(function(x){ return x.dead; });
       var weak = (r.rows || []).filter(function(x){ return x.ok && x.degraded; });
-      toast(r.total + ' 条：活 ' + r.ok + '，死 ' + r.dead + (weak.length ? '，' + weak.length + ' 条只能连上搜不到' : ''), r.dead > 0);
-      // 死源留着只会让人以为「这软件不准」，所以跑完直接问要不要清
-      if (!bad.length) return;
-      var names = bad.slice(0, 8).map(function(x){ return x.name; }).join('、') + (bad.length > 8 ? ' 等' : '');
-      if (!confirm('这 ' + bad.length + ' 条已经死了：\n' + names + '\n\n删掉？')) return;
+      var empty = (r.rows || []).filter(function(x){ return !x.ok && x.status === 'empty'; });
+      var retry = (r.rows || []).filter(function(x){ return !x.ok && x.status === 'timeout'; });
+      log('批量复检：' + r.total + ' 条 / 活 ' + r.ok + ' / 明确不通 ' + dead.length, r);
+      toast(r.total + ' 条：活 ' + r.ok + (dead.length ? '，明确不通 ' + dead.length : '') +
+        (weak.length ? '，' + weak.length + ' 条慢/降级' : '') +
+        (empty.length ? '，' + empty.length + ' 条暂空' : '') +
+        (retry.length ? '，' + retry.length + ' 条超时待重试' : ''), dead.length > 0);
+      // 只清「明确不通」；空列表和超时可能只是站点临时抽风，留着下次复检。
+      if (!dead.length) return;
+      var names = dead.slice(0, 8).map(function(x){ return x.name; }).join('、') + (dead.length > 8 ? ' 等' : '');
+      if (!confirm('这 ' + dead.length + ' 条明确连不上：\n' + names + '\n\n删掉？')) return;
       return api('/health-recheck', { method: 'POST', body: {
-        ids: bad.map(function(x){ return x.id; }),
+        ids: dead.map(function(x){ return x.id; }),
         dropDead: true
       } }).then(function(d){
         log('删掉死源 ' + d.dropped.length + ' 条', d);

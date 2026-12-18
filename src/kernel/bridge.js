@@ -323,8 +323,10 @@ h1{font-size:16px;margin:0 0 8px}p{color:#4E5969;margin:6px 0}code{background:#F
  * 不能再按 HTTP 解析。这里只做三件事：连上子服务、把原始握手原样写过去、双向 pipe。
  */
 export function proxyUpgrade({ host = '127.0.0.1', port, prefix = '', name = '', logger = null } = {}) {
+  const portOf = () => (typeof port === 'function' ? Number(port()) : Number(port));
   return function upgrade(req, socket, head, rest = '/') {
-    if (!port) {
+    const livePort = portOf();
+    if (!livePort) {
       socket.write('HTTP/1.1 503 Service Unavailable\r\n\r\n');
       socket.destroy();
       return;
@@ -351,5 +353,8 @@ export function proxyUpgrade({ host = '127.0.0.1', port, prefix = '', name = '',
     };
     target.on('error', fail);
     socket.on('error', () => target.destroy());
+    // 浏览器关页/切歌时 TCP 可能只是 close；不主动收掉子连接会把模块端口占住。
+    socket.on('close', () => target.destroy());
+    target.on('close', () => socket.destroy());
   };
 }

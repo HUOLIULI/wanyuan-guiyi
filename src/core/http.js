@@ -119,6 +119,25 @@ function splitSetCookie(header) {
   return out;
 }
 
+/** 判断监听地址是否只对本机开放。 */
+export function isLoopbackHost(hostname) {
+  const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+  return !h || h === 'localhost' || h === '127.0.0.1' || h === '::1' || /^127\./.test(h);
+}
+
+/**
+ * 启动前的安全闸门：监听所有网卡时必须有访问口令。
+ * 本机回环地址可以空口令，方便开发；只要不是回环，就不允许把管理面裸奔。
+ */
+export function assertSafeBind({ host = '127.0.0.1', token = '' } = {}) {
+  if (isLoopbackHost(host)) return true;
+  if (String(token || '').trim()) return true;
+  throw new Error(
+    `拒绝启动：监听地址是 ${host}，但访问口令为空。` +
+      '请设置 WANYUAN_TOKEN（或在 .env 里配置），或只监听 127.0.0.1。'
+  );
+}
+
 /** 判断内网地址（代理接口防 SSRF 的第一道字符串检查，真正出站前还会做 DNS 解析）。 */
 export function isPrivateHost(hostname) {
   const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');

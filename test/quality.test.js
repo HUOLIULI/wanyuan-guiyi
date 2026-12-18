@@ -23,9 +23,9 @@ import {
   qualityRank,
   isTrustedQuality
 } from '../src/core/quality.js';
-import { buildT4Config } from '../src/server/t4.js';
+import { buildT4Config, findEntryByKey, t4KeyOf } from '../src/server/t4.js';
 import { buildDsConfig } from '../src/server/site-api.js';
-import { settleRow } from '../src/server/health.js';
+import { probeVerdict, settleRow } from '../src/server/health.js';
 import { kindOf, channelOf } from '../src/server/pool.js';
 
 test('质量：没有体检记录就是未测，启用也不代表可用', () => {
@@ -87,6 +87,8 @@ test('DS 聚合闸门：exclude 生效，但单源配置不受影响', () => {
 test('失败归因：凭证、网络、脚本、翻页和首屏空不能混成一个「异常」', () => {
   assert.equal(classifyFailure({ ok: false, error: '上游提示：缺少或错误的访问令牌' }), 'auth');
   assert.equal(classifyFailure({ ok: false, error: '超时 15000ms' }), 'network');
+  assert.equal(classifyFailure({ ok: false, error: 'ValueError: 上游返回非 JSON（HTTP 503，https://x/api）：JSONDecodeError' }), 'network');
+  assert.equal(classifyFailure({ ok: false, error: 'ValueError: 上游请求失败（MissingSchema）：' }), 'network');
   assert.equal(classifyFailure({ ok: false, fail: ['init'], error: 'setResult is not defined' }), 'script');
   assert.equal(classifyFailure({ ok: false, fail: ['paging'], paging: 'param' }), 'paging_param');
   assert.equal(classifyFailure({ ok: false, fail: ['paging'], paging: 'dup' }), 'paging_site');
@@ -155,4 +157,48 @@ test('体检：首屏空即便旧报告没有 fail，也要补上 home 归因', 
   settleRow(row);
   assert.deepEqual(row.fail, ['home']);
   assert.equal(row.ok, false);
+});
+
+test('体检口径：slow 可用但降级，empty 不算活，dead 才允许删', () => {
+  assert.deepEqual(probeVerdict('alive'), { ok: true, degraded: false, dead: false });
+  assert.deepEqual(probeVerdict('slow'), { ok: true, degraded: true, dead: false });
+  assert.deepEqual(probeVerdict('empty'), { ok: false, degraded: false, dead: false });
+  assert.deepEqual(probeVerdict('timeout'), { ok: false, degraded: false, dead: false });
+  assert.deepEqual(probeVerdict('dead'), { ok: false, degraded: false, dead: true });
+});
+
+test('T4 key 碰撞时 api 必须使用加长后的 key，不能用固定 8 位', () => {
+  // 找一对 sha1 前 8 位相同的 id；4 字节空间里约几万次就能撞上。
+  const seen = new Map();
+  let pair = null;
+  for (let i = 0; i < 300000 && !pair; i++) {
+    const id = `collision-${i}`;
+    const key = t4KeyOf(id);
+    if (seen.has(key)) pair = [seen.get(key), id];
+    else seen.set(key, id);
+  }
+  assert.ok(pair, '测试样本没撞出 8 位 key，扩大样本');
+
+  const entries = pair.map((id, i) => ({
+    id,
+    name: `碰撞源${i}`,
+    engine: 'legado',
+    mediaType: 'novel',
+    enabled: true,
+    raw: {}
+  }));
+  const registry = { list: () => entries };
+  const config = buildT4Config({ registry, baseUrl: 'http://127.0.0.1:7788' });
+  const first = config.sites.find((x) => x.wanyuanId === pair[0]);
+  const second = config.sites.find((x) => x.wanyuanId === pair[1]);
+
+  assert.equal(first.key.length, 8);
+  assert.equal(second.key.length > 8, true);
+  assert.equal(first.api.endsWith(`/${first.key}`), true);
+  assert.equal(second.api.endsWith(`/${second.key}`), true, '第二个源的 api 必须指向它自己的长 key');
+  assert.notEqual(first.api, second.api);
+
+  // 按 API 里的 key 反查，也要回到同一个源，不能串源。
+  assert.equal(findEntryByKey(registry, second.key)?.id, pair[1]);
+  assert.equal(findEntryByKey(registry, first.key)?.id, pair[0]);
 });

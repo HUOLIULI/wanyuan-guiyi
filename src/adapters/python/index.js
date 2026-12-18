@@ -204,7 +204,7 @@ export class PythonAdapter extends BaseAdapter {
     const pg = Math.max(1, Number(page) || 1);
     const ext = toObject(extend);
     const data =
-      (await this.#request('categoryContent', [String(classId), pg, false, ext])) || {};
+      (await this.#request('categoryContent', [String(classId), String(pg), false, ext])) || {};
     const items = normalizeList(data.list, this.id);
     return makeList({
       items,
@@ -219,7 +219,7 @@ export class PythonAdapter extends BaseAdapter {
     const wd = String(keyword || '').trim();
     if (!wd) throw new AppError(ErrorCode.BAD_REQUEST, '缺少搜索关键词 wd', 400);
     const pg = Math.max(1, Number(page) || 1);
-    const data = (await this.#request('searchContent', [wd, quick ? 1 : 0, pg])) || {};
+    const data = (await this.#request('searchContent', [wd, quick ? 1 : 0, String(pg)])) || {};
     const items = normalizeList(data.list, this.id);
     return makeList({ items, page: Number(data.page) || pg, pageCount: items.length ? pg + 1 : pg });
   }

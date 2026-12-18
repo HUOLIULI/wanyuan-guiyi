@@ -5,6 +5,7 @@
  * 判断 JSON/XML/js，两边的识别规则早晚会分叉，出现「手动导入能进、订阅拉不进来」这种鬼问题。
  */
 import { AppError, ErrorCode } from './errors.js';
+import { fetchText } from './safe-fetch.js';
 import { ENGINE, expandXmlConfig } from './registry.js';
 
 /** 地址猜引擎：.py 是 Python 源，.js 交给 detectEngine 看源码形态，其它交给内容判断。 */
@@ -30,13 +31,8 @@ export async function importFromUrl({
   origin = ''
 }) {
   if (!url) throw new AppError(ErrorCode.BAD_REQUEST, '缺少 url', 400);
-  const res = await fetch(url, {
-    headers: { 'User-Agent': 'Mozilla/5.0 wanyuan/0.1', ...headers },
-    redirect: 'follow',
-    signal: AbortSignal.timeout(Number(timeout) || 20_000)
-  });
-  if (!res.ok) throw new AppError(ErrorCode.UPSTREAM_HTTP, `拉取失败：HTTP ${res.status}`, 502);
-  const text = await res.text();
+  const res = await fetchText(url, { headers, timeout });
+  const text = res.text;
 
   // 猫源：.md5 只有 32 字节校验值，本体是 302 到的一张「jpg」，进不了注册表，
   // 得交给猫源宿主下载、校验、起实例。放在 JSON 判断之前，免得把校验值当正文。

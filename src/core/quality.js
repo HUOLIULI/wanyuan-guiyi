@@ -206,7 +206,7 @@ export function classifyFailure(row) {
   // 凭证问题在错误文本里非常明确；先归到这一类，别把人引去修解析规则。
   if (/令牌|token|unauthor|401|403|登录|cookie|认证|鉴权|凭证|会员|vip/i.test(text)) return 'auth';
   // 站点/网络：超时、5xx、连接被关、非法 URL 都属于“不是解析规则能救”的。
-  if (/超时|timeout|timed?\s*out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|503|502|504|429|closed|请求失败|非法 URL|DNS/i.test(text)) return 'network';
+  if (/超时|timeout|timed?\s*out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|503|502|504|429|closed|请求失败|上游请求失败|上游返回非 JSON|非法 URL|DNS/i.test(text)) return 'network';
   // 脚本/规则：Python 执行失败、drpy 脚本异常、变量未定义、JSON 解析失败。
   if (/Python 源执行失败|脚本无法执行|is not defined|SyntaxError|JSONDecodeError|TypeError|AttributeError|未找到html_match|规则/i.test(text)) return 'script';
   if (fail.includes('toc') || row.tocWhy === 'rule') return 'toc';

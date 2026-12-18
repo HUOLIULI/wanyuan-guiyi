@@ -190,18 +190,24 @@ export async function repairToc(ctx, entry, opts = {}) {
     return { ok: false, reason: '详情页里找不到像目录的链接（站点可能真的没放目录）', candidates: [] };
   }
 
-  // 逐个验证：第一章正文必须真的抓得出来
+  // 逐个验证：第一章正文必须真的抓得出来。目录第一条可能是「最新章节」、
+  // 广告或卷名，抽 4 条验证能显著减少「有目录但第一条抓不到正文」的误判。
   for (const cand of candidates) {
-    const sample = cand.sample[0];
-    if (!sample) continue;
     let body = '';
-    try {
-      const data = await gateway.content(entry.id, { id: sample.href }, { skipCache: true });
-      body = data?.text || data?.content || '';
-    } catch {
-      body = '';
+    let sample = null;
+    for (const row of cand.sample.slice(0, Math.max(1, opts.maxSamples || 4))) {
+      try {
+        const data = await gateway.content(entry.id, { id: row.href }, { skipCache: true });
+        body = data?.text || data?.content || '';
+      } catch {
+        body = '';
+      }
+      if (looksLikeBody(body)) {
+        sample = row;
+        break;
+      }
     }
-    if (!looksLikeBody(body)) continue;
+    if (!sample) continue;
 
     const nextRules = {
       'ruleToc.chapterList': cand.selector,
@@ -273,6 +279,120 @@ export async function repairToc(ctx, entry, opts = {}) {
     reason: '试过的候选容器都抓不到正文，可能需要人看',
     candidates: candidates.map((c) => ({ selector: c.selector, count: c.count, named: c.named }))
   };
+}
+
+
+/** 常见正文容器。只做「正文抓取」这一件事，不猜登录、不猜接口。 */
+const CONTENT_SELECTORS = [
+  '#content',
+  '#chaptercontent',
+  '#chapter-content',
+  '#booktext',
+  '#booktxt',
+  '#txtContent',
+  '#article',
+  '.chapter-content',
+  '.read-content',
+  '.article-content',
+  '.entry-content',
+  '.content',
+  'article',
+  'main .text',
+  'div.text'
+];
+
+/** 在章节 HTML 里找正文容器；文案越长、越像正文，排得越前。 */
+export function probeContentSelectors(html) {
+  const $ = loadHtml(String(html || ''));
+  const hits = [];
+  for (const selector of CONTENT_SELECTORS) {
+    let node;
+    try {
+      node = $(selector).first();
+    } catch {
+      continue;
+    }
+    if (!node.length) continue;
+    const text = String(node.text() || '').replace(/\s+/g, ' ').trim();
+    if (text.length < 100) continue;
+    if (/<(?:div|p|br|span|script)\b/i.test(text)) continue;
+    hits.push({ selector, chars: text.length, sample: text.slice(0, 60) });
+  }
+  hits.sort((a, b) => b.chars - a.chars);
+  return hits;
+}
+
+/**
+ * 确定性修正文：抓第一章 HTML，试常见正文容器，写回后用 gateway.content 复核。
+ * 只处理 Legado 的 HTML 源；JSON 接口源没有可试的 DOM 容器时直接返回失败。
+ */
+export async function repairContent(ctx, entry, opts = {}) {
+  const { gateway } = ctx;
+  const rt = await gateway.runtime(entry.id);
+  const client = rt.adapter?.client || rt.client;
+  if (!client?.get) return { ok: false, reason: '这个源没有 HTTP 客户端，跳过正文探测' };
+
+  const home = await gateway.home(entry.id).catch(() => null);
+  const first = home?.items?.[0];
+  if (!first?.id) return { ok: false, reason: '首页取不到条目，先修列表再修正文' };
+  const detail = await gateway.detail(entry.id, { id: first.id }).catch((err) => {
+    throw new Error(`详情打不开：${err.message}`);
+  });
+  const chapter = detail?.chapters?.[0];
+  const pageUrl = chapter?.url || chapter?.id;
+  if (!pageUrl) return { ok: false, reason: '详情里没有章节，先修目录再修正文' };
+
+  let html = '';
+  try {
+    const res = await client.get(pageUrl);
+    html = res.text;
+  } catch (err) {
+    return { ok: false, reason: `章节页抓取失败：${err.message}` };
+  }
+  const candidates = probeContentSelectors(html);
+  if (!candidates.length) return { ok: false, reason: '章节页里找不到像正文的容器，可能需要人看', candidates: [] };
+
+  const best = candidates[0];
+  if (opts.dryRun) {
+    return { ok: true, dryRun: true, selector: best.selector, contentChars: best.chars, candidates };
+  }
+
+  const old = entry.raw?.ruleContent?.content ?? null;
+  const beforeRaw = JSON.parse(JSON.stringify(entry.raw || {}));
+  const beforeRepaired = entry.repaired ?? null;
+  const raw = JSON.parse(JSON.stringify(entry.raw || {}));
+  raw.ruleContent = raw.ruleContent && typeof raw.ruleContent === 'object' ? raw.ruleContent : {};
+  raw.ruleContent.content = best.selector;
+  const snapshot = await saveSnapshot(ctx.registry.configDir || 'config', entry.id, beforeRaw).catch(() => '');
+  ctx.registry.patch(entry.id, {
+    raw,
+    repaired: {
+      at: new Date().toISOString(),
+      by: 'content-selector',
+      fields: ['ruleContent.content'],
+      backup: { 'ruleContent.content': old },
+      snapshot: snapshot ? path.relative(ctx.registry.configDir || 'config', snapshot) : ''
+    }
+  });
+  await ctx.registry.save().catch(() => {});
+  await gateway.invalidate(entry.id);
+
+  const after = await gateway.content(entry.id, { id: chapter.id || pageUrl }, { skipCache: true }).catch(() => null);
+  const text = String(after?.text || after?.content || '').trim();
+  if (text.length < 100) {
+    ctx.registry.patch(entry.id, { raw: beforeRaw, repaired: beforeRepaired });
+    await ctx.registry.save().catch(() => {});
+    await gateway.invalidate(entry.id);
+    return {
+      ok: false,
+      rolledBack: true,
+      selector: best.selector,
+      contentChars: text.length,
+      candidates: candidates.slice(0, 6),
+      reason: '规则写回后正文仍为空，已自动回滚'
+    };
+  }
+  return { ok: true, selector: best.selector, contentChars: text.length, candidates: candidates.slice(0, 6), applied: ['ruleContent.content'] };
 }
 
 /** 回滚到 repaired.backup 里记的旧规则。 */

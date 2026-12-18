@@ -71,8 +71,8 @@ export function buildT4Config({ registry, baseUrl, token = '', exclude = null, l
       type: 4,
       // token 放路径：壳子会在 api 后拼 ?ac=.../&wd=...，用 query 容易被二次拼接弄坏
       api: token
-        ? `${baseUrl}/t4/${encodeURIComponent(token)}/${t4KeyOf(entry.id)}`
-        : `${baseUrl}/t4/${t4KeyOf(entry.id)}`,
+        ? `${baseUrl}/t4/${encodeURIComponent(token)}/${key}`
+        : `${baseUrl}/t4/${key}`,
       searchable: caps.search ? 1 : 0,
       quickSearch: 0,
       filterable: caps.category ? 1 : 0,

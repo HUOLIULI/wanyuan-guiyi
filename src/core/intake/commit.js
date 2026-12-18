@@ -10,6 +10,8 @@
  *   dead   抛异常或超时，才是真死
  * 只有 dead 且显式要求 dropDead 才会被删，绝不自动删掉 weak。
  */
+import { fetchText } from '../safe-fetch.js';
+
 const withTimeout = (promise, ms, label = '探活') =>
   Promise.race([
     promise,
@@ -23,12 +25,8 @@ const withTimeout = (promise, ms, label = '探活') =>
 async function reachable(url, timeout) {
   if (!/^https?:\/\//i.test(String(url || ''))) return { ok: true, skipped: true };
   try {
-    const res = await fetch(url, {
-      method: 'GET',
-      redirect: 'follow',
-      headers: { 'User-Agent': 'Mozilla/5.0 wanyuan/0.6' },
-      signal: AbortSignal.timeout(timeout)
-    });
+    // 只探站根可达性，不解析内容；仍走统一安全拉取，避免 302 到内网。
+    const res = await fetchText(url, { timeout, maxBytes: 512 * 1024, acceptHttpErrors: true });
     return { ok: res.status < 500, status: res.status };
   } catch (err) {
     return { ok: false, error: err.message || String(err) };

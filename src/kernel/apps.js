@@ -97,6 +97,8 @@ export async function buildAppManifest(dir, opts = {}) {
     group: 'service',
     order: Number(app.order) || 500,
     version: String(app.version || pkg?.version || '1.0.0'),
+    // app.json 优先；没写就吃 package.json 的 repository 字段
+    repo: app.repo || app.repository || pkg?.repository || null,
     desc: String(app.desc || `外部 Node 应用（${path.relative(process.cwd(), projectDir) || '.'}），原包启动、端口收口到 7788`),
     tags: Array.isArray(app.tags) ? app.tags.map(String) : ['外部应用'],
     channel: app.channel === 'adult' ? 'adult' : 'pure',

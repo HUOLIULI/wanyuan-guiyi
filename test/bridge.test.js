@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { createBridge } from '../src/kernel/bridge.js';
+import net from 'node:net';
+import { createBridge, proxyUpgrade } from '../src/kernel/bridge.js';
 
 /** 起一个假子服务：根路径 404（没有首页），/api/status 401（要鉴权）。 */
 function fakeUpstream(rootStatus) {
@@ -166,4 +167,63 @@ test('桥接：路由抹掉末尾斜杠时，带 query 的目录请求仍按原�
   up.closeAllConnections?.();
   up.close();
   shell.close();
+});
+
+test('模块 WebSocket：port 传函数时能解析当前端口并完成握手透传', async () => {
+  // 复现 supervisor 自动重启换端口：桥每次请求取 portOf()，不能在模块启动时把端口闭包死。
+  const sockets = new Set();
+  const track = (server) => server.on('connection', (s) => {
+    sockets.add(s);
+    s.on('close', () => sockets.delete(s));
+  });
+  const up = http.createServer((req, res) => {
+    res.writeHead(200);
+    res.end('http');
+  });
+  track(up);
+  up.on('upgrade', (req, socket) => {
+    socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n');
+    socket.write('module-ws-ok');
+  });
+  await new Promise((resolve) => up.listen(0, '127.0.0.1', resolve));
+
+  const shell = http.createServer((req, res) => {
+    res.writeHead(404);
+    res.end();
+  });
+  track(shell);
+  shell.on('upgrade', proxyUpgrade({ port: () => up.address().port, name: '音乐同步' }));
+  await new Promise((resolve) => shell.listen(0, '127.0.0.1', resolve));
+
+  const client = net.connect(shell.address().port, '127.0.0.1');
+  sockets.add(client);
+  const chunks = [];
+  const handshake = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('WebSocket 握手超时')), 3000);
+    client.on('data', (buf) => {
+      chunks.push(buf);
+      const text = Buffer.concat(chunks).toString('utf8');
+      if (text.includes('module-ws-ok')) {
+        clearTimeout(timer);
+        resolve(text);
+      }
+    });
+    client.on('error', (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+    client.write(
+      'GET /m/music/socket?token=secret HTTP/1.1\r\n' +
+        `Host: 127.0.0.1:${shell.address().port}\r\n` +
+        'Upgrade: websocket\r\nConnection: Upgrade\r\n' +
+        'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n'
+    );
+  });
+
+  assert.match(handshake, /101 Switching Protocols/);
+  assert.match(handshake, /module-ws-ok/);
+  // 升级连接不属于普通 HTTP 连接，closeAllConnections 不会收它；显式销毁，避免测试进程挂住。
+  for (const socket of sockets) socket.destroy();
+  shell.close();
+  up.close();
 });

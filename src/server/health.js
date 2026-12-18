@@ -235,13 +235,14 @@ async function checkOne(ctx, entry, deep = false) {
  */
 async function checkScript(ctx, entry, deep = false) {
   const report = await probeEntry(entry, { config: ctx.config, logger: ctx.logger, deep });
+  const verdict = probeVerdict(report.status);
   return {
     id: entry.id,
     ...pickEntry(entry),
-    // 只有 alive 算通过。empty（能跑但一条不出）和 dead 一样是「现在用不了」，
-    // 以前把它算绿，报告好看、壳子里点进去空白。
-    ok: report.status === 'alive',
-    fail: report.status === 'alive' ? [] : [report.stage || 'probe'],
+    // 「能跑」不等于「能用」：empty（能跑但一条不出）不算通过；slow 可用但降级。
+    ok: verdict.ok,
+    degraded: verdict.degraded,
+    fail: verdict.ok ? [] : [report.stage || 'probe'],
     ms: report.ms,
     classes: report.caps?.category ? 1 : 0,
     items: report.count,
@@ -400,6 +401,16 @@ export function settleRow(row) {
   row.ok = fail.length === 0;
   row.fail = fail;
   return row;
+}
+
+/**
+ * 探活状态的唯一口径。
+ * slow 是「能连上、能出东西，只是慢」，属于可用但降级；empty 是「能跑通、一条不出」，
+ * 不能因为接口没抛错就当活源。dead 只有明确不通才允许进入删除队列。
+ */
+export function probeVerdict(status) {
+  const ok = status === 'alive' || status === 'slow';
+  return { ok, degraded: status === 'slow', dead: status === 'dead' };
 }
 
 /**
@@ -655,14 +666,15 @@ export async function runRecheck(ctx, { ids = null, board = '', engine = '', dro
   // probeEntry 走 init → home → category → search，跟「测一下」同一套。
   const rows = await pMap(all, async (entry) => {
     const report = await probeEntry(entry, { keyword, config: ctx.config, logger: ctx.logger, deep });
-    const ok = report.status === 'alive' || report.status === 'empty';
+    const verdict = probeVerdict(report.status);
     return {
       id: entry.id,
       name: entry.name,
       engine: entry.engine,
-      ok,
-      // 能连上但搜不到，是「留着还能用」和「删了不心疼」中间那档，得单独标出来
-      degraded: report.status === 'empty',
+      ok: verdict.ok,
+      // slow 仍可用但标降级；empty 不是「降级」，是这次真没拿到内容。
+      degraded: verdict.degraded,
+      dead: verdict.dead,
       status: report.status,
       stage: report.stage,
       ms: report.ms,
@@ -686,7 +698,9 @@ export async function runRecheck(ctx, { ids = null, board = '', engine = '', dro
   const deadRows = rows.filter((r) => !r.ok);
   const dropped = [];
   if (dropDead) {
-    for (const r of deadRows) {
+    // 只删明确不通的源。timeout 可能只是这一秒网络差，empty 可能站点暂时空，
+    // 都不能按「死」处理；否则一次复检就能把好源批量删掉。
+    for (const r of rows.filter((x) => x.dead)) {
       const removed = ctx.registry.remove(r.id);
       if (removed) {
         ctx.gateway?.invalidate?.(r.id);

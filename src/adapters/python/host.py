@@ -16,12 +16,26 @@ import time
 import types
 import traceback
 import importlib.util
+import inspect
 
 PROTOCOL_OUT = sys.stdout
 sys.stdout = sys.stderr  # 源里的 print 全部走 stderr
 
 CACHE = {}
 
+
+
+class _EmptyResponse(object):
+    """请求失败时的占位 Response：仍然可当空字符串用，但 json() 会报真实原因。"""
+
+    text = ''
+    status_code = 0
+    headers = {}
+    encoding = 'utf-8'
+
+    def __init__(self, url='', reason=''):
+        self.url = url
+        self.reason = reason or '请求失败'
 
 
 class TextResponse(str):
@@ -58,7 +72,17 @@ class TextResponse(str):
         return self._resp.url
 
     def json(self, **kwargs):
-        return json.loads(str(self), **kwargs)
+        if getattr(self._resp, 'status_code', 0) == 0:
+            raise ValueError('上游请求失败（%s）：%s' % (
+                getattr(self._resp, 'reason', '请求失败'), getattr(self._resp, 'url', '')))
+        try:
+            return json.loads(str(self), **kwargs)
+        except Exception as exc:
+            preview = str(self).strip().replace('\n', ' ')[:120]
+            raise ValueError('上游返回非 JSON（HTTP %s，%s，%d 字节）：%s；响应开头：%s' % (
+                getattr(self._resp, 'status_code', '?'),
+                getattr(self._resp, 'url', ''),
+                len(str(self)), type(exc).__name__, preview)) from exc
 
 
 # --------------------------------------------------------------------------
@@ -106,7 +130,7 @@ class BaseSpider(object):
                                     verify=verify, allow_redirects=allow_redirects)
         except Exception as exc:
             self.log('fetch error: %s %s' % (url, exc))
-            return ''
+            return TextResponse(_EmptyResponse(url, '%s: %s' % (type(exc).__name__, exc)))
         if kwargs.get('encoding'):
             resp.encoding = kwargs['encoding']
         elif resp.encoding is None or resp.encoding.lower() in ('iso-8859-1', 'ascii'):
@@ -223,17 +247,25 @@ def call(obj, method, args):
     fn = getattr(obj, method, None)
     if not callable(fn):
         raise AttributeError('源未实现 %s' % method)
-    # 兼容不同签名的旧源：参数多了就逐个减少重试
+    # 兼容不同签名的旧源：先用 inspect 判断参数个数，不能靠调用时抛 TypeError。
+    # 源方法体内部也可能抛 TypeError（例如把 int 拼到 URL 上），以前会被误判成
+    # “签名不匹配”，一路减到 0 个参数，最后只报 missing required arguments，
+    # 真正的错误被吞掉。这里只对签名不匹配做裁剪，方法体异常原样抛出。
     attempt = list(args)
-    last = None
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        # 某些内置/装饰过的可调用对象没有可反射签名，按原参数直接调用。
+        return fn(*attempt)
     while True:
         try:
-            return fn(*attempt)
-        except TypeError as exc:
-            last = exc
+            sig.bind(*attempt)
+            break
+        except TypeError:
             if not attempt:
                 raise
             attempt = attempt[:-1]
+    return fn(*attempt)
 
 
 def main():
@@ -292,7 +324,15 @@ def main():
             PROTOCOL_OUT.write(json.dumps({'id': req_id, 'ok': True, 'result': jsonable(result)},
                                           ensure_ascii=False) + '\n')
         except Exception as exc:
-            PROTOCOL_OUT.write(json.dumps({'id': req_id, 'ok': False, 'error': '%s: %s' % (type(exc).__name__, exc),
+            # 源内部直接 json.loads(fetch(...)) 时，空响应/HTML 只会得到
+            # “Expecting value”；补上长度和开头，才能判断是站点返回异常还是规则问题。
+            if isinstance(exc, json.JSONDecodeError):
+                doc = str(getattr(exc, 'doc', '') or '')
+                err = 'ValueError: 上游返回非 JSON（源内部 json.loads 失败，%d 字节）：%s；响应开头：%s' % (
+                    len(doc), exc, doc.strip().replace('\n', ' ')[:120])
+            else:
+                err = '%s: %s' % (type(exc).__name__, exc)
+            PROTOCOL_OUT.write(json.dumps({'id': req_id, 'ok': False, 'error': err,
                                            'trace': traceback.format_exc()[-2000:]},
                                           ensure_ascii=False) + '\n')
         PROTOCOL_OUT.flush()

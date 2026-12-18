@@ -8,6 +8,12 @@
   "startMs": 60000,
   "order": 50,
   "version": "1.0.0",
+  "repo": {
+    "url": "https://github.com/XCQ0607/lxserver",
+    "branch": "main",
+    "autoCheck": true,
+    "autoApply": true
+  },
   "tags": [
     "音乐",
     "同步"

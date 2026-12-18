@@ -11,6 +11,7 @@ import { HttpClient } from './http.js';
 import { createAdapter } from '../adapters/index.js';
 import { filterImages } from './text.js';
 import { pMap } from './pmap.js';
+import { proxyUrl, sanitizeProxyHeaders } from './proxy-policy.js';
 
 const TTL = {
   home: 300_000,
@@ -469,8 +470,12 @@ export class Gateway {
   async requestHeadersFor(sourceId, target) {
     const rt = await this.runtime(sourceId);
     const adapter = rt.adapter;
-    if (typeof adapter.requestHeaders === 'function') return adapter.requestHeaders(target) || {};
-    return { ...(adapter.source?.headers || {}) };
+    const headers =
+      typeof adapter.requestHeaders === 'function'
+        ? adapter.requestHeaders(target) || {}
+        : { ...(adapter.source?.headers || {}) };
+    // 代理是公开路径，不能让攻击者把 url 换成自己的域名后收走源站 Cookie。
+    return sanitizeProxyHeaders(headers, target, this.registry.get(sourceId));
   }
 
   /**
@@ -494,13 +499,16 @@ export class Gateway {
     }
     const rt = await this.runtime(sourceId);
     const adapter = rt.adapter;
-    let client = adapter.http;
-    if (!client) {
-      client = new HttpClient({
-        headers: adapter.requestHeaders?.(target) || adapter.source?.headers || {},
-        timeout
-      });
-    }
+    const entry = this.registry.get(sourceId);
+    const headers = sanitizeProxyHeaders(
+      typeof adapter.requestHeaders === 'function'
+        ? adapter.requestHeaders(target) || {}
+        : adapter.source?.headers || {},
+      target,
+      entry
+    );
+    // 不复用 adapter.http：它的默认 headers 里可能含源 Cookie，跨域目标必须用过滤后的副本。
+    const client = new HttpClient({ headers, timeout, proxy: adapter.http?.proxy || '' });
     const res = await client.request(target, {
       responseType: 'buffer',
       timeout,
@@ -698,22 +706,6 @@ export class Gateway {
   }
 }
 
-export function proxyUrl(prefix, sourceId, url, token = '') {
-  if (!url) return '';
-  // 幂等：已经是本网关的代理地址就不再套层（历史 bug 会套出三四层，壳子必然裂图）。
-  // 但旧缓存里可能存着「没有口令」的代理地址，配了 token 的实例取图仍会 401——
-  // 这种情况补上口令，而不是原样返回。
-  if (/^(?:https?:\/\/[^/]+)?\/proxy\?source=/.test(String(url))) {
-    const same = String(url);
-    if (token && !/[?&]token=/.test(same)) {
-      return `${same}${same.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`;
-    }
-    return same;
-  }
-  const auth = token ? `&token=${encodeURIComponent(token)}` : '';
-  return `${prefix}/proxy?source=${encodeURIComponent(sourceId)}&url=${encodeURIComponent(url)}${auth}`;
-}
-
 function stableKey(params) {
   const keys = Object.keys(params || {})
     .filter((k) => k !== 'sourceId')
@@ -733,6 +725,7 @@ export function withTimeout(promise, ms, message = '操作超时') {
 }
 
 export { toErrorPayload };
+export { proxyUrl, sanitizeProxyHeaders } from './proxy-policy.js';
 
 // 发现页选源：先按口碑名挑，挑不满再用同类型源补齐。
 // 阅读/漫画/听书各占几格，避免首页被 100 多个小说源刷成单一书城。

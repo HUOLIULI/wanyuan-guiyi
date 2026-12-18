@@ -2,14 +2,15 @@
 import { parseQuery, readJsonBody } from '../http.js';
 import { hostLabel } from '../../core/http.js';
 import { AppError, ErrorCode } from '../../core/errors.js';
-import { boardOf } from '../../core/registry.js';
+import { boardOf, safeLocalSourceFile } from '../../core/registry.js';
 import { CATEGORIES, categoryLabel, categoryShort, categoryOf, packLabel } from '../../core/taxonomy.js';
 import { importFromUrl } from '../../core/importer.js';
 import { preview as previewIntake, commit as commitIntake } from '../../core/intake.js';
+import { PreviewPlanStore } from '../../core/intake/plan-store.js';
 import { loadHealth, diagSource } from '../health.js';
 import { pMap } from '../../repo/probe.js';
 import { bulkPatch } from '../bulk.js';
-import { repairToc, rollbackRepair } from '../../repair/toc.js';
+import { repairContent, repairToc, rollbackRepair } from '../../repair/toc.js';
 import { t4KeyOf } from '../t4.js';
 import { qualityLabel, qualityOf } from '../../core/quality.js';
 import { CredentialStore, canUseCredentials, canUseHeaderCredentials } from '../../core/credentials.js';
@@ -21,6 +22,8 @@ const CATEGORY_IDS = CATEGORIES.map((c) => c.id);
 
 export function registerSourceRoutes(router, ctx) {
   const { registry, gateway, config, logger } = ctx;
+  // 预览快照只在内存里活 15 分钟：确认入库必须回到用户看过的那一份。
+  const previewPlans = new PreviewPlanStore();
 
   router.get('/api/v1/sources', async (req, url) => {
     const q = parseQuery(url);
@@ -118,38 +121,67 @@ export function registerSourceRoutes(router, ctx) {
       text: body.text,
       origin: body.origin || 'preview'
     });
+    const saved = previewPlans.put({ items: plan.items, summary: plan.summary, errors: plan.errors });
     return {
+      planId: saved.id,
+      expiresAt: saved.expiresAt,
       summary: plan.summary,
       items: plan.items.map(({ entry, ...rest }) => rest),
       errors: plan.errors
     };
   });
 
-  // 批量入库：payload / urls / text 任给；dryRun=1 时只回预览，不落盘
+  // 批量入库：优先用 planId 取回预览快照；旧客户端仍可直接传 payload/urls/text
   router.post('/api/v1/sources/batch', async (req) => {
     const body = await readJsonBody(req);
-    if (body.payload === undefined && !body.urls && !body.text) {
-      throw new AppError(ErrorCode.BAD_REQUEST, '需要 payload / urls / text 之一', 400);
+    const planId = String(body.planId || '').trim();
+    const hasInput = body.payload !== undefined || body.urls || body.text;
+    if (!planId && !hasInput) {
+      throw new AppError(ErrorCode.BAD_REQUEST, '需要 planId 或 payload / urls / text 之一', 400);
     }
-    const plan = await previewIntake({
-      registry,
-      payload: body.payload,
-      urls: body.urls,
-      text: body.text,
-      origin: body.origin || 'batch'
-    });
-    const cards = plan.items.map(({ entry, ...rest }) => rest);
+
+    let plan;
+    let cards;
+    if (planId) {
+      const saved = previewPlans.get(planId);
+      if (!saved) {
+        throw new AppError(ErrorCode.BAD_REQUEST, '预览已过期或不存在，请重新预览后再入库', 410);
+      }
+      const selected = Array.isArray(body.selectedIds) ? new Set(body.selectedIds.map(String)) : null;
+      if (selected && selected.size === 0) {
+        throw new AppError(ErrorCode.BAD_REQUEST, '至少选择一条要入库的源', 400);
+      }
+      const picked = selected ? saved.items.filter((item) => selected.has(item.id)) : saved.items;
+      if (!picked.length) {
+        throw new AppError(ErrorCode.BAD_REQUEST, '选中的源不在本次预览结果里，请重新预览', 400);
+      }
+      plan = { items: picked, summary: saved.summary, errors: saved.errors };
+      cards = picked.map(({ entry, ...rest }) => rest);
+    } else {
+      plan = await previewIntake({
+        registry,
+        payload: body.payload,
+        urls: body.urls,
+        text: body.text,
+        origin: body.origin || 'batch'
+      });
+      cards = plan.items.map(({ entry, ...rest }) => rest);
+    }
+
     if (body.dryRun) {
       return { dryRun: true, summary: plan.summary, items: cards, errors: plan.errors };
     }
     const result = await commitIntake(plan.items, {
       registry,
       gateway,
+      // 传了 selectedIds 就只入库选中的；skip 仍保留给旧调用方
       skip: Array.isArray(body.skip) ? body.skip : [],
       probe: body.probe === true,
       probeTimeout: Number(body.probeTimeout) || 8000,
       dropDead: body.dropDead === true
     });
+    // 成功入库后作废计划；失败时保留，用户可修完再点一次，不必重新预览。
+    if (planId) previewPlans.delete(planId);
     return { ...result, summary: plan.summary, items: cards, errors: plan.errors };
   });
 
@@ -197,13 +229,14 @@ export function registerSourceRoutes(router, ctx) {
 
     // 3) 本地文件
     if (body.file) {
+      const file = await safeLocalSourceFile(body.file);
       const entry = await registry.register({
         id: body.id,
         name: body.name,
         engine: body.engine,
         mediaType: body.mediaType,
         group: body.group,
-        file: body.file
+        file
       });
       gateway.invalidate(entry.id);
       return summarize([entry]);
@@ -412,6 +445,20 @@ export function registerSourceRoutes(router, ctx) {
     const body = await readJsonBody(req).catch(() => ({}));
     const result = await repairToc(ctx, entry, { dryRun: Boolean(body?.dryRun) });
     return result;
+  });
+
+  /**
+   * 确定性修正文：试常见正文容器 → 写回 ruleContent.content → 用真实 content 调用复核。
+   * 与目录修复共用快照和回滚：改坏了能退回原规则。
+   */
+  router.post('/api/v1/sources/:id/repair-content', async (req, url, params) => {
+    const entry = registry.get(params.id);
+    if (!entry) throw new AppError(ErrorCode.SOURCE_NOT_FOUND, `源不存在：${params.id}`, 404);
+    if (entry.engine !== 'legado') {
+      throw new AppError(ErrorCode.BAD_REQUEST, '只对 Legado 类源生效', 400);
+    }
+    const body = await readJsonBody(req).catch(() => ({}));
+    return repairContent(ctx, entry, { dryRun: Boolean(body?.dryRun) });
   });
 
   /** 回滚上一次修复（repaired.backup 里存的旧规则）。 */

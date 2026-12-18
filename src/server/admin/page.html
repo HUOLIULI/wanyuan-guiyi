@@ -709,12 +709,13 @@
         <div class="row import-actions" style="margin-top:8px">
           <button class="btn" id="btnPreview">先预览</button>
           <button class="btn primary" id="btnCommit" disabled>入库</button>
+          <button class="btn" id="pvSelectAll" type="button" disabled>全选</button>
           <label class="row chk"><input type="checkbox" id="pvProbe"/> 入库前探活</label>
           <span id="pvSummary" class="hint"></span>
         </div>
         <div class="wrap hidden" id="pvWrap" style="margin-top:10px">
           <table>
-            <thead><tr><th>名称</th><th>引擎</th><th>类型</th><th>分组</th><th>状态</th></tr></thead>
+            <thead><tr><th class="l-pick"><input type="checkbox" id="pvAll" aria-label="全选可入库项"/></th><th>名称</th><th>引擎</th><th>类型</th><th>分组</th><th>状态</th></tr></thead>
             <tbody id="pvBody" class="tbl"></tbody>
           </table>
         </div>
@@ -768,4 +769,4 @@
     </div>
   </div>
 </div>
-<div id="toast"></div>
+<div id="toast" role="status" aria-live="polite" aria-atomic="true"></div>

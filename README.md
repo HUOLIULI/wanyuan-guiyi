@@ -14,9 +14,10 @@ TVBox Python 源（BaseSpider）    │                        /api.php 兼容
 
 - 运行环境：Node 20+（无框架、无数据库，纯 `node:http`）
 - 依赖只有 5 个：cheerio、jsonpath-plus、xpath、@xmldom/xmldom、iconv-lite
-- 测试：`npm test` —— 本包含模块内核、分类体系、模块桥、T4 播放契约、网页前端、发现聚合、在线阅读器、LX 榜单、外部应用托管与端口收口、批量改源、源池聚合、外部接口解析、脚本解包、Python 宿主兼容、AI 源分类（无 Key 时本地规则兜底）、自动化、架构与界面接线回归 111 个用例；绿色包按体积约定不带 `test/`，上游完整回归套件在源码仓库
-- **只开一个端口**：对外只监听 `7788`，增强服务（聚多多 / 弹幕 / 音乐同步 / 圣人）启动时各拿一个**随机回环端口**（不再固定 7790/7793/7794），经 `/m/<id>/` 桥对外；子服务随包自动起，插件包与绿色包都带齐各自 `node_modules`
+- 测试：`npm test` —— 本包含模块内核、分类体系、模块桥、T4 播放契约、网页前端、发现聚合、在线阅读器、LX 榜单、外部应用托管与端口收口、批量改源、源池聚合、外部接口解析、脚本解包、Python 宿主兼容、AI 源分类（无 Key 时本地规则兜底）、自动化、架构与界面接线回归 160 个用例；绿色包按体积约定不带 `test/`，上游完整回归套件在源码仓库
+- **只开一个端口**：对外只监听 `7788`，增强服务（聚多多 / 弹幕 / 音乐同步 / 圣人）启动时各拿一个**随机回环端口**（不再固定 7790/7793/7794），经 `/m/<id>/` 桥对外；子服务随包自动起，绿色包和无源包都带齐各自 `node_modules`
 - 模块化：**一个大模块（万源套件）+ 7 个子模块**，共 8 个模块，按 内核 / 内容源 / 增强服务 / 圣人专区 分组；源管理分 **纯净 / 圣人两个出口**，子模块可一键卸载
+- 模块上游：`danmu`、`music` 已绑定 GitHub 仓库，管理台可「检查上游 / 更新」；更新只替换本地没改过的文件，手机补丁与 `data/` 配置不会被覆盖。`jdd`、`hghubx` 暂无公开同构仓库，保持未绑定。详见 `docs/15-模块上游更新.md`
 - 分类：一级 8 类（影视·短剧 / 小说·书籍 / 听书·电台 / 漫画 / 直播 / 网页·订阅 / 音源 / 圣人专区），源列表带分类筛选条，口径只有 `src/kernel/taxonomy.js` 一份
 - 模块化：五层单向依赖（core → kernel → server），`npm run arch` 检查依赖方向与模块清单，见 `docs/13-模块化地图.md`
 - 界面接线：`npm run ui` 核对页面 id、按钮落点与前端调用 ↔ 后端路由，打包前自动跑，见 `scripts/check-ui.mjs`
@@ -146,15 +147,14 @@ apps/
 | **源仓库** | 给上游地址（JSON 清单、脚本、或 yck 那种索引页），自动拉取、去重、探活、只把活源入库；站点正常但规则坏时自动修；长同步可后台跑 | `repo bootstrap` / `repo add` / `repo sync` / `/api/v1/repo/*` |
 | **AI 助手** | 给站点地址自动造源（目录入口会二次探测）；源坏了先分「站点坏 / 规则坏」，站点坏只报告，规则坏自动重建并沉淀经验；`source.setVariable` 写的变量落盘复用 | `ai make` / `ai fix` / `ai check --triage` / `/api/v1/ai/*` |
 
-## 怎么装（三条路，按手里的机器选）
+## 怎么装（两条路，按手里的机器选）
 
-三条路产出的是**同一套接口**，壳子那边的填法完全一样，区别只在服务跑在哪。
+两条路产出的是**同一套接口**，壳子那边的填法完全一样，区别只在服务跑在哪、包内有没有预置源。
 
 | 路线 | 服务跑在哪 | 适合 | 一条命令 |
 |---|---|---|---|
 | **绿色包**（推荐，drpy-node 同款手感） | 电脑 / NAS / 云主机 / Termux | 想自己管、随时改源、看日志 | `bash install/install.sh` |
-| **DSPlayer 服务包** | 壳子本机 127.0.0.1 | 不想碰命令行，装完就用 | 插件页 → 导入 zip |
-| **Docker** | 任意有 docker 的机器 | 服务器上长期跑、要隔离 | `docker compose up -d` |
+| **无源包** | 电脑 / NAS / 云主机 / Termux | 只想要干净壳子，源自己导 | `bash install/install.sh` |
 
 ### 路线一：绿色包（解压即用，不用 npm install）
 
@@ -183,17 +183,16 @@ bash install/start.sh log        # 跟日志
 
 装了 pm2 的机器会自动用 pm2 托管，`bash install/install.sh --autostart` 顺带注册开机自启。
 
-### 路线二：装进 DSPlayer 本机
-
-DSPlayer → 插件 → 市场装 **nodejs 运行时** → 插件页**导入** `dist/wanyuan-<version>.zip` → 服务页启动「万源归一」→ 配置填 `http://127.0.0.1:7788/t4.json`（T4 原生，见下节「DSPlayer 怎么接最稳」；旧的 `/json/all.json` 也还能用）。要求 arm64 设备，细节见 [部署与运维 · 2.3](docs/08-部署与运维.md)。
-
-### 路线三：Docker
+### 路线二：无源包（干净壳子）
 
 ```bash
-cp .env.example .env && vi .env      # 至少改 WANYUAN_TOKEN
-docker compose up -d
-docker compose logs -f
+unzip wanyuan-<version>-nosource.zip && cd wanyuan
+bash install/install.sh
 ```
+
+包里预置 **0 条源、0 条体检、0 个源仓库、0 个示例源**：`examples/`、`vendor/collections/`、猫源 / 直播 / 订阅配置都不进包，会自带源的模块（`packs-cn`、`adult`、内置音乐源、聚多多 / hghubx）默认关闭。起来后 `/t4.json` 的 `sites` 为空，自己从「源库 / 影视 / 直播」导入即可。
+
+构建命令：`npm run pack:nosource`；一次出绿色包 + 无源包：`npm run pack:release`。
 
 ## 5 分钟上手
 
@@ -221,9 +220,11 @@ node src/index.js import ./spider.py --engine tvbox-py
 node src/index.js ls
 node src/index.js test <sourceId> 关键词
 
-# 3) 起服务
-WANYUAN_TOKEN=换成你的口令 npm start    # 端口用 WANYUAN_PORT=9000 改
+# 3) 起服务（默认只监听本机；手机/局域网访问必须显式开 host 并设口令）
+WANYUAN_HOST=0.0.0.0 WANYUAN_TOKEN=换成你的口令 npm start    # 端口用 WANYUAN_PORT=9000 改
 ```
+
+> 直接 `npm start` 默认监听 `127.0.0.1`，避免没设口令时把管理面暴露到局域网。手机访问请用上面的 `WANYUAN_HOST=0.0.0.0` + `WANYUAN_TOKEN`，或直接跑 `install/start.sh`（会自动生成 `.env` 口令和监听地址）。
 
 没有公网 IP、只想拿手机点一下看看？一条命令起服务 + 开临时隧道，直接打印可访问地址：
 
@@ -233,14 +234,12 @@ bash scripts/up.sh        # 口令自动生成，存 .runtime/token；TUNNEL=pin
 # T4 配置： https://xxxx.serveousercontent.com/t4.json?token=wy-xxxxxxxx
 ```
 
-线上部署（systemd / Docker / 反代 / 备份 / 排障）见 [部署与运维](docs/08-部署与运维.md)。最短路径：
+线上部署（systemd / 反代 / 备份 / 排障）见 [部署与运维](docs/08-部署与运维.md)。最短路径：
 
 ```bash
 # systemd
 sudo cp deploy/wanyuan.service /etc/systemd/system/ && sudo systemctl enable --now wanyuan
 
-# 或 Docker
-docker compose up -d --build
 ```
 
 源仓库与 AI：
@@ -392,8 +391,7 @@ wanyuan/
 ├── deploy/          wanyuan.service（systemd 单元）
 ├── examples/        mock-site.mjs + sources/ 七种示例源
 ├── scripts/demo.mjs 一键演示
-├── test/            23 个测试文件 / 111 个用例
-├── Dockerfile / docker-compose.yml / .dockerignore
+├── test/            测试文件（npm test）
 └── docs/            指令书、架构、协议、转换矩阵、API、运维、部署与AI
 ```
 
@@ -409,7 +407,7 @@ wanyuan/
 - 真实链路（经临时公网隧道、手机可直接打开）：红叶书斋 T4 搜索「剑来」4.6s 出 20 条 → 详情 6.7s 出 726 章 → 正文 1.5s 内联 3565 字；管理台 1.2s 打开。
 - 真实 Legado 书源（`config/sources.runtime.json` 里的「红叶书斋」，GBK 站点 + `{{Packages.java...getBytes("GBK")}}` 模板）：搜索 20 条 → 详情 341 章 → 正文 2283 字，全链路通过。
 - 源仓库实拉 yck2026 上游（书源 8285「文学360」、8287「经典书库」）：文学360 搜索 20 条 → 目录 26 章 → 正文 3304 字；经典书库详情 27 章 → 正文 5762 字（首章冷启动 21s，之后同书章节 172 ms，靠 `java.ajax` 的 URL 缓存）。两个源都是纯 JS 规则源。
-- 本地 mock 站：8 类源 × 全链路 + 聚合超时隔离 + T4 + CMS + 代理防护 + HLS 播放列表改写 + java/javax 加密兼容 + 假分页护栏 + 仓库同步 + AI 造源/修源 + 管理台，当前测试套件 23 个文件 / 111 个用例（源码仓库；绿色包从中裁掉了 `test/`）。
+- 本地 mock 站：8 类源 × 全链路 + 聚合超时隔离 + T4 + CMS + 代理防护 + HLS 播放列表改写 + java/javax 加密兼容 + 假分页护栏 + 仓库同步 + AI 造源/修源 + 管理台，当前测试套件 33 个文件 / 160 个用例（源码仓库；绿色包从中裁掉了 `test/`）。
 - 仓库闭环实测：上游 3 条源 → 去重 1、死链 1、入库 1；二次同步不再重复入库。
 - 修源闭环实测：坏规则源诊断到 `search` 失败 → 重建 → 回归通过 → 立刻能搜到 2 条、正文 13 字，无需重启。
 - 归因实测：死站源 `ai fix` 直接判 `site` 并拒绝重建（规则保持原样）；站点正常但选择器坏的候选，`repo sync --repair` 会重建并入库（报告里「自动修复 1」）。

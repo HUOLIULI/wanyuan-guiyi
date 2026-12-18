@@ -1,6 +1,6 @@
 {
   "name": "wanyuan",
-  "version": "2.9.6",
+  "version": "3.3.0",
   "private": true,
   "type": "module",
   "description": "万源归一：Legado 书源/漫画源/订阅源与影视 drpy/py/json/xml 源统一转 T4 接口，内置源仓库与 AI 造源/修源",
@@ -24,7 +24,9 @@
     "pack:plugin": "bash scripts/build-plugin.sh",
     "pack:green": "bash scripts/build-portable.sh",
     "arch": "node scripts/check-arch.mjs",
-    "ui": "node scripts/check-ui.mjs"
+    "ui": "node scripts/check-ui.mjs",
+    "pack:nosource": "bash scripts/build-portable.sh --no-sources",
+    "pack:release": "npm run pack:green && npm run pack:nosource"
   },
   "dependencies": {
     "@xmldom/xmldom": "^0.9.12",
