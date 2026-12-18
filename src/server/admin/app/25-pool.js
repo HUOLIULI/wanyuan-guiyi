@@ -2,7 +2,7 @@
   // 三个板块的源在这里汇成一张表。业务动作不复制：导入去阅读、猫源去影视、
   // 直播去直播；这里只做“跨板块才看得见”的事——总量、状态、分类、批量启停。
   var POOL_PAGE = 60;
-  var poolState = { items: [], stats: null, q: '', board: '', kind: '', channel: '', status: '', failure: '', selected: {}, loading: false, limit: POOL_PAGE };
+  var poolState = { items: [], stats: null, q: '', board: '', kind: '', channel: '', status: '', failure: '', disposition: '', remedy: '', selected: {}, loading: false, limit: POOL_PAGE };
 
   var KIND_LABEL = {
     book: '书籍', comic: '漫画', audio: '听书', film: '影视', web: '网页', music: '音源',
@@ -17,7 +17,12 @@
   var BOARD_ORDER = ['read', 'video', 'live'];
   var BOARD_LABEL = { read: '阅读', video: '影视', live: '直播' };
 
-  function poolStatusMatch(x){ return (!poolState.status || x.status === poolState.status) && (!poolState.failure || x.failure === poolState.failure); }
+  function poolStatusMatch(x){
+    return (!poolState.status || x.status === poolState.status) &&
+      (!poolState.failure || x.failure === poolState.failure) &&
+      (!poolState.disposition || x.disposition === poolState.disposition) &&
+      (!poolState.remedy || x.remedy === poolState.remedy);
+  }
   function poolTextMatch(x){
     if (!poolState.q) return true;
     var q = poolState.q.toLowerCase();
@@ -53,6 +58,8 @@
     poolState.channel = '';
     poolState.status = '';
     poolState.failure = '';
+    poolState.disposition = '';
+    poolState.remedy = '';
     poolState.q = '';
     poolState.limit = POOL_PAGE;
     var q = $('#poolQ'); if (q) q.value = '';
@@ -75,6 +82,8 @@
       poolState.channel = 'pure';
       poolState.status = '';
       poolState.failure = '';
+      poolState.disposition = '';
+      poolState.remedy = '';
       poolState.q = '';
       var qc = $('#poolQ'); if (qc) qc.value = '';
       var st2 = $('#poolStatus'); if (st2) st2.value = '';
@@ -82,6 +91,8 @@
       poolState.kind = '';
       poolState.status = k;
       poolState.failure = '';
+      poolState.disposition = '';
+      poolState.remedy = '';
       var st3 = $('#poolStatus'); if (st3) st3.value = k;
     }
     poolState.limit = POOL_PAGE;
@@ -178,7 +189,7 @@
     var s = poolState.stats || {};
     var list = Array.isArray(s.byFailure) ? s.byFailure : [];
     var bad = Number(s.bad || 0);
-    var show = bad > 0 && (poolState.status === 'bad' || poolState.failure);
+    var show = bad > 0 && (poolState.failure || (poolState.status === 'bad' && !poolState.disposition));
     group.hidden = !show;
     host.replaceChildren();
     if (!show) return;
@@ -192,6 +203,8 @@
       });
       b.addEventListener('click', function(){
         poolState.failure = active ? '' : id;
+        poolState.disposition = '';
+        poolState.remedy = '';
         poolState.status = 'bad';
         var st = $('#poolStatus'); if (st) st.value = 'bad';
         poolState.limit = POOL_PAGE;
@@ -337,21 +350,24 @@
         if (stale) bits.push('结果已过期');
         gateText.textContent = bits.join(' · ') || 'T4 默认只出体检通过的源';
       }
-      // 把“异常”拆成可点击的原因。只展示前 4 类，剩下的进筛选面板；
-      // 这样用户第一眼看到的是“该补凭证还是修规则”，而不是一个 291 的恐吓数字。
+      // 首屏先按“处置”拆，而不是按错误代码拆：同样 295 条红源，
+      // 用户要先知道哪 32 条能修、哪 121 条要补凭证、哪 68 条只能换源。
       var causes = $('#poolGateCauses');
       if (causes) {
         causes.replaceChildren();
-        var rows = bad ? (s.byFailure || []).slice(0, 4) : [];
+        var rows = bad ? (s.byDisposition || []) : [];
         rows.forEach(function(f){
+          var active = poolState.disposition === f.id;
           var c = el('button', {
-            class: 'qg-cause',
+            class: 'qg-cause disp' + (active ? ' on' : ''),
             type: 'button',
-            text: f.label + ' ' + f.count,
-            title: '只看「' + f.label + '」的异常源'
+            text: (active ? '✓ ' : '') + f.label + ' ' + f.count,
+            title: f.action ? f.action + ' · 只看「' + f.label + '」的异常源' : '只看「' + f.label + '」的异常源'
           });
           c.addEventListener('click', function(){
-            poolState.failure = f.id;
+            poolState.disposition = active ? '' : f.id;
+            poolState.failure = '';
+            poolState.remedy = '';
             poolState.status = 'bad';
             var st = $('#poolStatus'); if (st) st.value = 'bad';
             poolState.kind = '';
@@ -364,6 +380,37 @@
             renderPoolBody();
           });
           causes.append(c);
+        });
+      }
+      // 选中「补凭证」后，再把 121 条拆成可登录 / 需手填 / 已失效，
+      // 否则用户点进去仍然不知道下一步是去登录页，还是找 token。
+      var gateRemedies = $('#poolGateRemedies');
+      if (gateRemedies) {
+        gateRemedies.replaceChildren();
+        var rlist = bad && poolState.disposition === 'credential' ? (s.byRemedy || []) : [];
+        gateRemedies.hidden = !rlist.length;
+        rlist.forEach(function(f){
+          var active = poolState.remedy === f.id;
+          var r = el('button', {
+            class: 'qg-cause remedy' + (active ? ' on' : ''),
+            type: 'button',
+            text: (active ? '✓ ' : '') + f.label + ' ' + f.count,
+            title: active ? '取消凭证子筛选' : '只看「' + f.label + '」的凭证源'
+          });
+          r.addEventListener('click', function(){
+            poolState.remedy = active ? '' : f.id;
+            poolState.failure = '';
+            poolState.status = 'bad';
+            var st = $('#poolStatus'); if (st) st.value = 'bad';
+            poolState.limit = POOL_PAGE;
+            poolOpenFilters();
+            renderPoolKpis();
+            renderPoolBoards();
+            renderPoolKinds();
+            renderPoolChannels();
+            renderPoolBody();
+          });
+          gateRemedies.append(r);
         });
       }
       if (gateTest) {
@@ -464,7 +511,7 @@
       count.textContent = text;
     }
     var clear = $('#poolClear');
-    if (clear) clear.classList.toggle('hidden', !(poolState.q || poolState.board || poolState.kind || poolState.channel || poolState.status || poolState.failure));
+    if (clear) clear.classList.toggle('hidden', !(poolState.q || poolState.board || poolState.kind || poolState.channel || poolState.status || poolState.failure || poolState.disposition || poolState.remedy));
     var more = $('#poolMore');
     if (more) {
       var left = Math.max(0, list.length - shown.length);
@@ -508,7 +555,9 @@
         cat.append(document.createTextNode(' '), el('span', { class: 'tag', text: '手改' }));
       }
       var status = el('span', { class: 'badge ' + (x.status === 'ok' ? 'ok' : x.status === 'bad' ? 'bad' : x.status === 'off' ? 'off' : 'warn'), text: x.statusText });
-      var failTag = x.failureLabel ? el('span', { class: 'tag src-fail', text: x.failureLabel }) : null;
+      var failText = x.failureLabel || '';
+      if (x.remedyLabel) failText += ' · ' + x.remedyLabel;
+      var failTag = failText ? el('span', { class: 'tag src-fail', text: failText }) : null;
       var go = el('button', { class: 'btn mini', type: 'button', text: '管理' });
       go.addEventListener('click', function(){ goPool(x); });
       var acts = [go];
@@ -819,6 +868,8 @@
     if (st) st.addEventListener('change', function(){
       poolState.status = st.value;
       poolState.failure = '';
+      poolState.disposition = '';
+      poolState.remedy = '';
       poolState.kind = '';
       poolState.limit = POOL_PAGE;
       renderPoolKpis();

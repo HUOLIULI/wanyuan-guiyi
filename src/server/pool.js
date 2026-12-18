@@ -17,7 +17,20 @@ import { bulkPatch, normalizeBulkPatch } from './bulk.js';
 import { loadHealth } from './health.js';
 import { CredentialStore } from '../core/credentials.js';
 import { supportsPasswordLogin } from '../adapters/legado/login.js';
-import { classifyFailure, failureLabel, isTrustedQuality, qualityLabel, qualityOf, qualityOfStatus, qualityRank } from '../core/quality.js';
+import {
+  authRemedy,
+  classifyFailure,
+  dispositionLabel,
+  dispositionMeta,
+  dispositionOf,
+  failureLabel,
+  isTrustedQuality,
+  qualityLabel,
+  qualityOf,
+  qualityOfStatus,
+  qualityRank,
+  remedyLabel
+} from '../core/quality.js';
 
 const CAT_IDS = new Set(CATEGORIES.map((c) => c.id));
 const ENGINE_LABEL = {
@@ -112,6 +125,14 @@ export function registerPool(router, ctx) {
       const kind = kindOf(entry);
       const board = boardKey(entry);
       const failure = row && row.ok === false ? classifyFailure(row) : '';
+      const disposition = failure ? dispositionOf(failure) : '';
+      const credential = credentials[entry.id] || null;
+      const hasCredential = Boolean(credential?.hasToken || credential?.hasHeaders);
+      // auth 是 121 条的大头，但“可登录 / 要手填 / 已失效”是三种动作，
+      // 在源池行上先标明，避免用户点进每条源才知道该怎么补。
+      const remedy = failure === 'auth'
+        ? authRemedy({ loginReady: Boolean(entry.raw?.loginUrl), hasCredential })
+        : '';
       items.push(
         itemCommon({
           key: `reg:${entry.id}`,
@@ -136,11 +157,15 @@ export function registerPool(router, ctx) {
           detail: healthDetail(row),
           failure,
           failureLabel: failure ? failureLabel(failure) : '',
+          disposition,
+          dispositionLabel: disposition ? dispositionLabel(disposition) : '',
+          remedy,
+          remedyLabel: remedy ? remedyLabel(remedy) : '',
           healthAt: row?.at || 0,
           sourceGroup: entry.userGroup || '',
           loginReady: Boolean(entry.raw?.loginUrl),
           passwordLogin: Boolean(entry.raw?.loginUrl && supportsPasswordLogin(entry.raw)),
-          credential: credentials[entry.id] || null,
+          credential,
           tab: board === 'read' ? 'sources' : 'tvbox',
           sub: board === 'read' ? (kind === 'comic' ? 'comic' : kind === 'audio' ? 'audio' : kind === 'web' ? 'rss' : 'novel') : ''
         })
@@ -232,6 +257,8 @@ export function registerPool(router, ctx) {
     const byQuality = {};
     const byChannel = {};
     const byFailure = {};
+    const byDisposition = {};
+    const byRemedy = {};
     for (const item of items) {
       byKind[item.kind] = (byKind[item.kind] || 0) + 1;
       byBoard[item.board] = (byBoard[item.board] || 0) + 1;
@@ -242,10 +269,29 @@ export function registerPool(router, ctx) {
         // 单独归到 other，别让「全部异常 295」和原因合计 294 对不上。
         const fid = item.failure || (item.scope === 'reg' ? 'unknown' : 'other');
         byFailure[fid] = (byFailure[fid] || 0) + 1;
+        // 处置是工作队列：规则修复、补凭证、等重试、站点侧、人工复核分开算。
+        const did = item.disposition || 'review';
+        byDisposition[did] = (byDisposition[did] || 0) + 1;
+        if (did === 'credential') {
+          const rid = item.remedy || 'token';
+          byRemedy[rid] = (byRemedy[rid] || 0) + 1;
+        }
       }
     }
     const failureRows = Object.entries(byFailure)
       .map(([id, count]) => ({ id, count, label: failureLabel(id) }))
+      .sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
+    const dispositionRows = Object.entries(byDisposition)
+      .map(([id, count]) => ({
+        id,
+        count,
+        label: dispositionLabel(id),
+        action: dispositionMeta(id).action,
+        tone: dispositionMeta(id).tone
+      }))
+      .sort((a, b) => dispositionMeta(a.id).rank - dispositionMeta(b.id).rank);
+    const remedyRows = Object.entries(byRemedy)
+      .map(([id, count]) => ({ id, count, label: remedyLabel(id) }))
       .sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
 
     // 体检覆盖：只统计注册源，直播/猫源有各自探活，不能混进百分比。
@@ -271,7 +317,17 @@ export function registerPool(router, ctx) {
 
     return {
       at: Date.now(),
-      stats: { ...stats, byKind, byBoard, byQuality, byChannel, byFailure: failureRows, health: healthCoverage },
+      stats: {
+        ...stats,
+        byKind,
+        byBoard,
+        byQuality,
+        byChannel,
+        byFailure: failureRows,
+        byDisposition: dispositionRows,
+        byRemedy: remedyRows,
+        health: healthCoverage
+      },
       items
     };
   });

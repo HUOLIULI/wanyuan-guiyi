@@ -114,6 +114,75 @@ export function failureLabel(id) {
   return failureMeta(id).label;
 }
 
+/**
+ * 处置分流：失败原因回答「红在哪」，处置回答「下一步谁来做」。
+ *
+ * 这两层不能混：
+ *   - 原因会随着站点改版变化，适合排障；
+ *   - 处置是工作队列，决定这条源该进「修规则」「补凭证」「等重试」还是「换源」。
+ * 一条 auth 源即使同时有正文空，也先归到补凭证，避免把 121 条凭证问题
+ * 混进只有 32 条的规则修复队列。
+ */
+export const DISPOSITION = {
+  fix_rule: { label: '可修规则', tone: 'warn', action: '改解析规则后复测', rank: 1 },
+  credential: { label: '补凭证', tone: 'warn', action: '登录或填 token', rank: 2 },
+  retry: { label: '待重试', tone: 'bad', action: '重试体检或等站点恢复', rank: 3 },
+  site: { label: '站点侧', tone: 'muted', action: '换源或保留观察', rank: 4 },
+  review: { label: '待复核', tone: 'muted', action: '人工看站点与原始日志', rank: 5 },
+  capability: { label: '壳子不支持', tone: 'muted', action: '换支持 WebView 的壳子', rank: 6 }
+};
+
+const FAILURE_DISPOSITION = {
+  auth: 'credential',
+  webview: 'capability',
+  network: 'retry',
+  script: 'fix_rule',
+  toc: 'fix_rule',
+  paging_param: 'fix_rule',
+  content: 'fix_rule',
+  detail: 'fix_rule',
+  paging_site: 'site',
+  empty: 'review',
+  unknown: 'review',
+  other: 'review'
+};
+
+export function dispositionOf(failureId) {
+  return FAILURE_DISPOSITION[failureId] || 'review';
+}
+
+export function dispositionMeta(id) {
+  return DISPOSITION[id] || DISPOSITION.review;
+}
+
+export function dispositionLabel(id) {
+  return dispositionMeta(id).label;
+}
+
+/**
+ * 凭证子类：同样叫 auth，下一步并不一样。
+ * 已有 token 还 401 是失效；有登录页可以走账号密码；两者都没有只能手填。
+ */
+export const REMEDY = {
+  login: { label: '可登录', action: '保存源站账号密码' },
+  token: { label: '需手填令牌', action: '粘贴站点 token / cookie' },
+  expired: { label: '凭证失效', action: '重新登录或更换 token' }
+};
+
+export function authRemedy({ loginReady = false, hasCredential = false } = {}) {
+  if (hasCredential) return 'expired';
+  if (loginReady) return 'login';
+  return 'token';
+}
+
+export function remedyMeta(id) {
+  return REMEDY[id] || REMEDY.token;
+}
+
+export function remedyLabel(id) {
+  return remedyMeta(id).label;
+}
+
 function failureText(row) {
   return [
     row?.error,
@@ -162,4 +231,17 @@ export function summarizeFailures(rows) {
   return Object.entries(counts)
     .map(([id, count]) => ({ id, count, label: failureLabel(id), action: failureMeta(id).action, tone: failureMeta(id).tone }))
     .sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
+}
+
+/** 体检报告用：把失败行压成「处置 → 数量」，按工作优先级排序。 */
+export function summarizeDispositions(rows) {
+  const counts = {};
+  for (const row of Object.values(rows || {})) {
+    if (!row || row.ok !== false) continue;
+    const id = dispositionOf(classifyFailure(row) || 'unknown');
+    counts[id] = (counts[id] || 0) + 1;
+  }
+  return Object.entries(counts)
+    .map(([id, count]) => ({ id, count, label: dispositionLabel(id), action: dispositionMeta(id).action, tone: dispositionMeta(id).tone, rank: dispositionMeta(id).rank }))
+    .sort((a, b) => a.rank - b.rank || b.count - a.count);
 }

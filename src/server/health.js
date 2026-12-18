@@ -14,7 +14,7 @@ import path from 'node:path';
 import { t4KeyOf } from './t4.js';
 import { pMap, probeEntry } from '../repo/probe.js';
 import { boardOf } from '../core/registry.js';
-import { isTrustedQuality, qualityOf, summarizeFailures } from '../core/quality.js';
+import { isTrustedQuality, qualityOf, summarizeDispositions, summarizeFailures } from '../core/quality.js';
 import { readJsonBody } from './http.js';
 
 const STEP_TIMEOUT = 12_000;
@@ -772,7 +772,12 @@ export function registerHealth(router, ctx) {
         ids: (url.searchParams.get('ids') || '').split(',').map((x) => x.trim()).filter(Boolean),
         aiClassify: /^(1|true|yes)$/.test(String(url.searchParams.get('aiClassify') || ''))
       });
-      return { ...data, failureSummary: summarizeFailures(data.sources), refreshed: true };
+      return {
+        ...data,
+        failureSummary: summarizeFailures(data.sources),
+        dispositionSummary: summarizeDispositions(data.sources),
+        refreshed: true
+      };
     }
     const data = await loadHealth(ctx);
     return {
@@ -780,6 +785,7 @@ export function registerHealth(router, ctx) {
       refreshed: false,
       stale: !data.at || Date.now() - data.at > 6 * 3600_000,
       failureSummary: summarizeFailures(data.sources),
+      dispositionSummary: summarizeDispositions(data.sources),
       hint: '快体检：?refresh=1（只查首屏）；深度体检：?refresh=1&deep=1（再加翻页/搜索/详情/正文，可配 offset+limit 分批）；/t4.json 默认只放行有正向证据的源（未测/失败都不出），?quality=all 查看全量'
     };
   });

@@ -4376,6 +4376,22 @@ body[data-skin] .pool-bento::before{
   white-space:nowrap;
 }
 .qg-cause:hover{background:color-mix(in srgb,var(--bad,#ff5d73) 16%,transparent);color:#fff}
+/* v2.9.5 · 处置分流：先告诉用户“谁去做”，再展开错误原因 */
+.qg-cause.disp{
+  border-color:color-mix(in srgb,var(--accent,#64d8ff) 40%,var(--line,rgba(255,255,255,.12)));
+  background:color-mix(in srgb,var(--accent,#64d8ff) 9%,transparent);
+  color:color-mix(in srgb,var(--accent,#64d8ff) 72%,#fff 28%);
+}
+.qg-cause.disp:hover,.qg-cause.disp.on{
+  background:color-mix(in srgb,var(--accent,#64d8ff) 20%,transparent);
+  border-color:var(--accent,#64d8ff);color:#fff
+}
+.qg-remedies[hidden]{display:none!important}
+.qg-cause.remedy{
+  border-color:rgba(255,196,92,.36);background:rgba(255,196,92,.08);
+  color:#ffd79a;font-size:10px
+}
+.qg-cause.remedy:hover,.qg-cause.remedy.on{background:rgba(255,196,92,.18);border-color:#ffc45c;color:#fff}
 .pool-chip.fail-chip{
   border-color:color-mix(in srgb,var(--bad,#ff5d73) 34%,var(--line,rgba(255,255,255,.12)));
   color:color-mix(in srgb,var(--bad,#ff5d73) 60%,#fff 40%);
@@ -4384,6 +4400,7 @@ body[data-skin] .pool-bento::before{
 .tag.src-fail{
   margin-left:5px;color:#ff9aaa;border:1px solid rgba(255,120,140,.32);
   background:rgba(255,90,110,.08);font-family:inherit;font-weight:600;
+  max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.35;
 }
 @media (max-width:560px){
   .qg-causes{gap:4px;margin-top:5px}

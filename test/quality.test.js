@@ -8,7 +8,21 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyFailure, failureLabel, summarizeFailures, qualityOf, qualityOfStatus, qualityLabel, qualityRank, isTrustedQuality } from '../src/core/quality.js';
+import {
+  authRemedy,
+  classifyFailure,
+  dispositionLabel,
+  dispositionOf,
+  failureLabel,
+  remedyLabel,
+  summarizeDispositions,
+  summarizeFailures,
+  qualityOf,
+  qualityOfStatus,
+  qualityLabel,
+  qualityRank,
+  isTrustedQuality
+} from '../src/core/quality.js';
 import { buildT4Config } from '../src/server/t4.js';
 import { buildDsConfig } from '../src/server/site-api.js';
 import { settleRow } from '../src/server/health.js';
@@ -94,6 +108,45 @@ test('失败归因：汇总按数量倒序，且只算明确失败的行', () =>
   assert.equal(out.reduce((n, x) => n + x.count, 0), 4);
   assert.equal(out[0].id, 'auth');
   assert.equal(out.find((x) => x.id === 'paging_param').count, 1);
+});
+
+test('处置分流：同样异常要落到不同工作队列', () => {
+  assert.equal(dispositionOf('auth'), 'credential');
+  assert.equal(dispositionOf('script'), 'fix_rule');
+  assert.equal(dispositionOf('toc'), 'fix_rule');
+  assert.equal(dispositionOf('content'), 'fix_rule');
+  assert.equal(dispositionOf('detail'), 'fix_rule');
+  assert.equal(dispositionOf('network'), 'retry');
+  assert.equal(dispositionOf('paging_site'), 'site');
+  assert.equal(dispositionOf('empty'), 'review');
+  assert.equal(dispositionOf('other'), 'review');
+  assert.equal(dispositionLabel('fix_rule'), '可修规则');
+  // 未知归因不能丢进“可修”，否则 4 条未归类会污染 32 条规则队列。
+  assert.equal(dispositionOf('unknown'), 'review');
+});
+
+test('处置汇总：只算失败行，按工作优先级排序且数量守恒', () => {
+  const rows = {
+    a: { ok: false, error: '缺少访问令牌' },
+    b: { ok: false, error: '超时 15000ms' },
+    c: { ok: false, error: 'is not defined' },
+    d: { ok: false, fail: ['home'], items: 0, classes: 0 },
+    e: { ok: true, fail: [], items: 1 }
+  };
+  const out = summarizeDispositions(rows);
+  assert.equal(out.reduce((n, x) => n + x.count, 0), 4);
+  assert.equal(out[0].id, 'fix_rule');
+  assert.equal(out.find((x) => x.id === 'credential').count, 1);
+  assert.equal(out.find((x) => x.id === 'retry').count, 1);
+  assert.equal(out.find((x) => x.id === 'review').count, 1);
+});
+
+test('凭证子类：已登录但失败、可登录、只能手填要分开', () => {
+  assert.equal(authRemedy({ loginReady: true, hasCredential: false }), 'login');
+  assert.equal(authRemedy({ loginReady: false, hasCredential: true }), 'expired');
+  assert.equal(authRemedy({ loginReady: true, hasCredential: true }), 'expired');
+  assert.equal(authRemedy({ loginReady: false, hasCredential: false }), 'token');
+  assert.equal(remedyLabel('expired'), '凭证失效');
 });
 
 
