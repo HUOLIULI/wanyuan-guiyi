@@ -2845,6 +2845,9 @@ button.btn.ghost:hover,a.btn.ghost:hover{
 }
 .bento-type{padding:3px 5px;margin:0 -5px;border-radius:8px;transition:background .14s}
 .bento-type:hover{background:rgba(255,255,255,.06)}
+.bento-type.is-static{cursor:default;opacity:.82}
+.bento-type.is-static:hover{background:none}
+.bento-type:nth-child(5) .bt-track i{background:linear-gradient(90deg,#7a8794,#aab6c2)}
 .bento-type b{color:#f2f5ff}
 .bento-type:nth-child(1) .bt-track i{background:linear-gradient(90deg,#a57bff,#dcc7ff);box-shadow:0 0 14px rgba(165,123,255,.5)}
 .bento-type:nth-child(2) .bt-track i{background:linear-gradient(90deg,#ffb457,#ffe0a8);box-shadow:0 0 14px rgba(255,180,87,.42)}

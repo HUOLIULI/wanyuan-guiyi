@@ -53,9 +53,16 @@ test('频道判定：英文走词边界，不能把 javascript 当成 jav', () =
 test('频道判定：域名优先，名称其次，覆盖表最高', () => {
   assert.equal(isAdultHost('www.missav.com'), true);
   assert.equal(isAdultHost('www.missavv.com'), false);
+  assert.equal(isAdultHost('jmtt1.net'), true);
   assert.equal(classifyChannel({ name: '世界名著网', url: 'https://www.shijiemingzhu.com' }), CHANNEL.PURE);
   assert.equal(classifyChannel({ name: '某某站', url: 'https://javdb.com/api' }), CHANNEL.ADULT);
   assert.equal(classifyChannel({ name: '🔞合集' }), CHANNEL.ADULT);
+  // 导入器默认打的 pure 章不能压过硬信号；否则禁漫/黄色仓库会漏进纯净 T4
+  assert.equal(classifyChannel({ name: '禁漫天堂', url: 'https://jmtt1.net', channel: 'pure' }), CHANNEL.ADULT);
+  assert.equal(classifyChannel({ name: '某站', url: 'https://wnacg.btbox.cc', channel: 'pure' }), CHANNEL.ADULT);
+  assert.equal(classifyChannel({ name: '黄色仓库资源', channel: 'pure' }), CHANNEL.ADULT);
+  assert.equal(classifyChannel({ name: '普通书源', channel: 'pure' }), CHANNEL.PURE);
+  assert.equal(classifyChannel({ name: '普通源', channel: 'adult' }), CHANNEL.ADULT);
   // 人工改判压过一切自动判定
   assert.equal(classifyChannel({ id: 'x', name: '🔞合集' }, { overrides: { x: 'pure' } }), CHANNEL.PURE);
 });

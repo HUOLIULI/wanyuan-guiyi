@@ -224,6 +224,9 @@ function normalizeUrl(value, baseUrl) {
   const s = String(value || '').trim();
   if (!s) return '';
   if (/^(https?:)?\/\//i.test(s) || /^(data:|magnet:|ed2k:|thunder:)/i.test(s)) return s;
+  // 搜索接口常把纯数字/短 token 当影片 id，不是相对路径。
+  // 以前把 `7803970720192301` 解析成 `https://search.../780...`，详情必然 404。
+  if (/^\d+$/.test(s) || /^[A-Za-z0-9_-]{1,64}$/.test(s)) return s;
   return baseUrl ? resolveUrl(baseUrl, s) : s;
 }
 

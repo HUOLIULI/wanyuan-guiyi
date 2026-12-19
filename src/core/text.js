@@ -49,7 +49,12 @@ export function escapeAttr(s = '') {
 
 export function resolveUrl(baseUrl, href) {
   if (!href) return '';
-  const h = String(href).trim();
+  // 上游规则偶尔把 https:// 写成 https//（丢冒号）。直接 new URL 会把它当相对路径，
+  // 拼成 https://hosthttps//... 这种坏封面。先补回协议再解析。
+  let h = String(href).trim().replace(/^(https?):?\/\/?/i, '$1://');
+  // 有的源规则把「补全前缀」写成了无条件拼接，产出 https://hosthttps//host/x.jpg。
+  // 只修这种 host 后紧跟第二个协议的畸形串，正常 URL 不动。
+  h = h.replace(/^(https?:\/\/[^/]+?)(https?):?\/\//i, '$2://');
   // javascript: 伪链接里偶尔真的夹着地址（onclick="read('…','https://…')"），能抽就抽
   if (/^javascript:/i.test(h)) {
     const m = /https?:\/\/[^\s'"()\\]+/i.exec(h);

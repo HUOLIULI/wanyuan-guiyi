@@ -47,7 +47,8 @@ export function registerQueryRoutes(router, ctx) {
         ? requestedBudget
         : undefined;
     return gateway.search({
-      keyword: q.wd || q.keyword || '',
+      // 兼容 TVBox / 第三方常见的 q= 写法；内部与 T4 仍以 wd 为准。
+      keyword: q.wd || q.q || q.keyword || '',
       page,
       mediaType: q.mediaType,
       engine: q.engine,

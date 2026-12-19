@@ -293,35 +293,40 @@
 
     // 主卡：默认能出到 T4 / DS 的源，而不是“库里有几条”。
     // 总源数仍然可见，但退到副文案；用户第一眼应该看到可被壳子消费的量。
-    var total = s.total || 0;
-    var trusted = s.trusted != null ? s.trusted : total;
-    var pct = total ? Math.round(trusted / total * 100) : 0;
+    // 「全部源」= 注册源 + 猫源包 + 直播源；猫/直播不进 T4，不能拿来当 T4 分母，
+    // 否则会出现「230 / 263 = 87%」这种把猫源算成未出源的假低覆盖。
+    var allTotal = s.total || 0;
+    var registry = s.registry || 0;
+    var t4Total = Number(s.registryPureEnabled ?? s.registryPure) || 0;
+    var trusted = s.trusted != null ? s.trusted : t4Total;
+    var pct = t4Total ? Math.round(trusted / t4Total * 100) : 0;
     var totalEl = $('#poolTotal'); if (totalEl) totalEl.textContent = String(trusted);
     var bar = $('#poolEnableBar'); if (bar) bar.style.width = pct + '%';
-    var pctEl = $('#poolEnablePct'); if (pctEl) pctEl.textContent = trusted + ' / ' + total;
+    var pctEl = $('#poolEnablePct'); if (pctEl) pctEl.textContent = trusted + ' / ' + t4Total;
     // 质量环：可信 / 异常 / 未测三段。数字不是装饰，直接对应闸门口径。
     var ring = $('#poolQualityRing');
+    var pureBad = Number(s.registryPureBad) || 0;
+    var pureUntested = Number(s.registryPureUntested) || 0;
+    var regUntested = (s.registryUntested != null ? s.registryUntested : s.untested) || 0;
     if (ring) {
-      var badPct = total ? Math.round(((s.bad || 0) / total) * 100) : 0;
+      var badPct = t4Total ? Math.round((pureBad / t4Total) * 100) : 0;
       var badEnd = Math.min(100, pct + badPct);
       ring.style.background = 'conic-gradient(var(--ok-ink) 0 ' + pct + '%, var(--bad-ink) ' + pct + '% ' + badEnd + '%, rgba(255,255,255,.08) ' + badEnd + '% 100%)';
-      ring.setAttribute('aria-label', 'T4 可信出源 ' + trusted + ' 条，占 ' + pct + '%；异常 ' + (s.bad || 0) + ' 条；未测 ' + (s.untested || 0) + ' 条');
+      ring.setAttribute('aria-label', 'T4 默认出源 ' + trusted + ' 条，体检通过 ' + pct + '%；异常 ' + pureBad + ' 条；未测 ' + pureUntested + ' 条');
     }
     var ringPct = $('#poolRingPct'); if (ringPct) ringPct.textContent = pct + '%';
-    var regUntested = (s.registryUntested != null ? s.registryUntested : s.untested) || 0;
-    var sub = $('#poolEnableSub'); if (sub) sub.textContent = 'T4 默认出源 · 拦截 ' + (s.bad || 0) + ' · 未测 ' + regUntested;
+    var sub = $('#poolEnableSub'); if (sub) sub.textContent = 'T4 默认出源 · 拦截 ' + pureBad + ' · 未测 ' + pureUntested;
     var ai = s.ai || {};
     var live = s.live || 0;
-    var registry = s.registry || 0;
     var byChannel = s.byChannel || {};
     var meta = $('#poolMeta');
     var hc = s.health || {};
     var healthText = hc.total ? ('体检 ' + (hc.covered || 0) + '/' + hc.total + (hc.stale ? ' 旧' : '')) : '体检 —';
     var playText = s.playTested ? ('播放 ' + (s.playOk || 0) + '/' + s.playTested) : '播放 —';
-    if (meta) meta.textContent = '全池 ' + total + ' · 纯净 ' + (byChannel.pure || 0) + ' / 圣人 ' + (byChannel.adult || 0) + ' · ' + healthText + ' · ' + playText + ' · AI ' + (ai.model || '—');
+    if (meta) meta.textContent = '全池 ' + allTotal + ' · 注册 ' + registry + ' · 纯净 ' + (s.registryPure ?? byChannel.pure ?? 0) + ' / 圣人 ' + (s.registryAdult ?? byChannel.adult ?? 0) + ' · ' + healthText + ' · ' + playText + ' · AI ' + (ai.model || '—');
     var liveEl = $('#poolLive'); if (liveEl) liveEl.textContent = String(live);
     var regEl = $('#poolRegistry'); if (regEl) regEl.textContent = String(registry);
-    var regPct = $('#poolRegistryPct'); if (regPct) regPct.textContent = total ? Math.round(registry / total * 100) + '%' : '—';
+    var regPct = $('#poolRegistryPct'); if (regPct) regPct.textContent = allTotal ? Math.round(registry / allTotal * 100) + '%' : '—';
     var aiEl = $('#poolAiLabel'); if (aiEl) aiEl.textContent = ai.model || '本地规则';
     var aiSub = $('#poolAiSub'); if (aiSub) aiSub.textContent = ai.ready ? '就绪' : '未就绪';
 
@@ -334,8 +339,9 @@
     // 类型分布：按接口的总量画条，不随筛选缩水；点条直接落到对应类型。
     var typeHost = $('#poolTypes');
     if (typeHost) {
-      var defs = [['book', '书籍'], ['comic', '漫画'], ['audio', '听书'], ['film', '影视']];
+      var defs = [['book', '书籍'], ['comic', '漫画'], ['audio', '听书'], ['film', '影视'], ['other', '其他']];
       var by = s.byKind || {};
+      by = Object.assign({}, by, { other: (by.web || 0) + (by.cat || 0) + (by.live || 0) });
       var max = 1;
       defs.forEach(function(d){ max = Math.max(max, by[d[0]] || 0); });
       typeHost.replaceChildren();
@@ -353,7 +359,8 @@
           el('span', { class: 'bt-track' }, [fill]),
           el('b', { text: String(n) })
         ]);
-        row.addEventListener('click', function(){
+        if (d[0] === 'other') { row.disabled = true; row.classList.add('is-static'); row.title = '其他 ' + n + ' 条：资讯/猫源/直播，不参与内容类型筛选'; }
+        else row.addEventListener('click', function(){
           var next = on ? '' : d[0];
           poolState.board = '';
           poolState.kind = next;
@@ -389,10 +396,10 @@
       var gateTest = $('#poolGateTest');
       if (gateTitle) {
         gateTitle.textContent = bad
-          ? ('T4 可信出源 · 已拦截 ' + bad + ' 条异常')
+          ? ('T4 默认出源 · 已拦截 ' + bad + ' 条异常')
           : untested
-            ? ('T4 可信出源 · 还有 ' + untested + ' 条未测')
-            : 'T4 可信出源已开启';
+            ? ('T4 默认出源 · 还有 ' + untested + ' 条未测')
+            : 'T4 默认出源已开启';
       }
       if (gateText) {
         var bits = [];

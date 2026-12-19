@@ -384,7 +384,13 @@ export function vodOf(media, entry, baseUrl = '') {
   const inline = buildPlayStrings(detail, entry);
   return {
     vod_id: String(detail.id || ''),
-    vod_name: detail.title || '',
+    // 少数源详情只给章节/线路，不带标题（听书电台、TXT 下载最常见）。
+    // 这时退回源名，避免壳子详情页出现“未命名”。
+    vod_name: (() => {
+      const title = String(detail.title || '').trim();
+      if (title && title !== '未命名' && title !== 'Untitled') return title;
+      return entry?.name || title || '';
+    })(),
     vod_pic: absUrl(baseUrl, detail.coverProxy || detail.cover || ''),
     vod_remarks: detail.remarks || detail.lastChapter || countRemark(detail, entry),
     vod_content: detail.intro || '',

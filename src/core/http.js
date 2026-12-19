@@ -341,7 +341,9 @@ export class HttpClient {
           const h = { ...this.headers, ...headers };
           const cookie = this.jar.getCookieHeader(currentUrl);
           if (cookie) h.Cookie = cookie;
-          if (bodyNow && typeof bodyNow === 'string') h['Content-Length'] = Buffer.byteLength(bodyNow);
+          // 不手写 Content-Length：fetch/undici 会按实际字节数补。
+          // 手写数字在 undici 7（Node 20 下被 cheerio 带进来）会被判成非法头，
+          // 表现为 UND_ERR_INVALID_ARG，JX 的 POST 规则全部 502。
 
           const ac = new AbortController();
           const timer = setTimeout(() => ac.abort(new Error('timeout')), timeout);
@@ -488,7 +490,11 @@ export function netReason(err) {
 export function resolveUrl(baseUrl, href) {
   if (!href) return '';
   try {
-    return new URL(String(href).trim(), baseUrl).toString();
+    let h = String(href).trim().replace(/^(https?):?\/\/?/i, '$1://');
+    // 有的源规则把「补全前缀」写成了无条件拼接，产出 https://hosthttps//host/x.jpg。
+    // 只修这种 host 后紧跟第二个协议的畸形串，正常 URL 不动。
+    h = h.replace(/^(https?:\/\/[^/]+?)(https?):?\/\//i, '$2://');
+    return new URL(h, baseUrl).toString();
   } catch {
     return String(href).trim();
   }

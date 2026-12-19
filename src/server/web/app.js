@@ -790,7 +790,7 @@
             rememberRead();
             add.textContent = '已加入';
             add.disabled = true;
-            toast(msg || '已加入本机书架');
+            toast(msg || (TOKEN ? '已加入书架' : '已加入本机书架'));
           };
           // 壳内优先写 DSPlayer 书柜；桥不存在/旧版壳子时退回本机书架。
           addDsShelf(d).then(function (ok) {

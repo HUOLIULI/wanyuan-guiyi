@@ -123,7 +123,8 @@ export class DrpyAdapter extends BaseAdapter {
       // TVBox JS spider 的签名是 home(filter)，drpy 的签名是 home(ctx)。
       // 之前统一按 drpy 传 ctx，TVBox 源会把 ctx 当成 filter，虽然多数源不用参数，
       // 但像布布/火云这种把 filter 传进 URL 的源会直接出错。
-      const args = this.spiderHooks ? [{}] : [ctx, {}];
+      // TVBox spider: home(filter)；drpy3 模块: home()/home(filter)；drpy2: home(ctx)。
+      const args = this.spiderHooks || this.kind === 'drpy3' ? [{}] : [ctx, {}];
       const result = parseMaybeJson(
         (await this.#exclusive(() => this.exports.home(...args))) ?? (this.spiderHooks ? null : ctx.__result)
       );
@@ -133,7 +134,9 @@ export class DrpyAdapter extends BaseAdapter {
       if (!home.items.length && this.#has('homeVod')) {
         const vodCtx = this.sandbox.buildCtx({ rule: this.rule, page: 1 });
         const vod = parseMaybeJson(
-          (await this.#exclusive(() => this.exports.homeVod(...(this.spiderHooks ? [] : [vodCtx])))) ??
+          (await this.#exclusive(() =>
+            this.exports.homeVod(...(this.spiderHooks || this.kind === 'drpy3' ? [] : [vodCtx]))
+          )) ??
             (this.spiderHooks ? null : vodCtx.__result)
         );
         home.items = normalizeHome(vod).items;
@@ -154,7 +157,7 @@ export class DrpyAdapter extends BaseAdapter {
       const ctx = this.sandbox.buildCtx({ rule: this.rule, page: pg, filter, extend: filter, classId: tid });
       const result = parseMaybeJson(
         (await this.#exclusive(() =>
-          this.spiderHooks
+          this.spiderHooks || this.kind === 'drpy3'
             ? this.exports.category(tid, pg, filter, filter)
             : this.exports.category(ctx, tid, pg, filter, filter)
         )) ?? (this.spiderHooks ? null : ctx.__result)
@@ -184,7 +187,7 @@ export class DrpyAdapter extends BaseAdapter {
       const ctx = this.sandbox.buildCtx({ rule: this.rule, page: pg, key: wd });
       const result = parseMaybeJson(
         (await this.#exclusive(() =>
-          this.spiderHooks
+          this.spiderHooks || this.kind === 'drpy3'
             ? this.exports.search(wd, quick ? 1 : 0, pg)
             : this.exports.search(ctx, wd, quick ? 1 : 0, pg)
         )) ?? (this.spiderHooks ? null : ctx.__result)
@@ -213,7 +216,9 @@ export class DrpyAdapter extends BaseAdapter {
       const ctx = this.sandbox.buildCtx({ rule: this.rule, page: 1 });
       const result = parseMaybeJson(
         (await this.#exclusive(() =>
-          this.spiderHooks ? this.exports.detail(rawId) : this.exports.detail(ctx, rawId)
+          this.spiderHooks || this.kind === 'drpy3'
+            ? this.exports.detail(rawId)
+            : this.exports.detail(ctx, rawId)
         )) ?? (this.spiderHooks ? null : ctx.__result)
       );
       return this.#toDetail(pickDetailObject(result), rawId);
@@ -228,7 +233,9 @@ export class DrpyAdapter extends BaseAdapter {
     let obj = {};
     if (this.rule.二级) {
       obj = await extractDetail({
-        html, rule: this.rule.二级, baseUrl: url, sandbox: this.sandbox, input: rawId
+        // drpy 的 `二级` 脚本通常直接 `request(input)`；input 必须是详情 URL，
+        // 不是列表里的裸 id。传 rawId 会让奇奇/爱奇艺这类 API 源把 id 当 URL 请求。
+        html, rule: this.rule.二级, baseUrl: url, sandbox: this.sandbox, input: url
       });
     } else {
       obj = guessDetail(html, url);
@@ -284,8 +291,8 @@ export class DrpyAdapter extends BaseAdapter {
       const ctx = this.sandbox.buildCtx({ rule: this.rule, page: 1 });
       const result = parseMaybeJson(
         (await this.#exclusive(() =>
-          this.spiderHooks
-            ? this.exports.play(flag || '', epId, flags || [])
+          this.spiderHooks || this.kind === 'drpy3'
+            ? this.exports.play(flag || '', epId, flags || [], vipFlags || [])
             : this.exports.play(ctx, flag || '', epId, flags || [], vipFlags || [])
         )) ?? (this.spiderHooks ? null : ctx.__result)
       );
@@ -452,8 +459,16 @@ export class DrpyAdapter extends BaseAdapter {
   #detailUrl(id) {
     const tpl0 = String(this.rule.detailUrl || '');
     if (!tpl0) return /^https?:\/\//i.test(id) ? id : this.host ? absolutize(id, this.host) : '';
-    const fyid = id.includes('$') ? id.split('$').filter(Boolean).pop() : id;
-    const tpl = fillPage(tpl0.replace(/fyid/g, fyid).replace(/\{id\}/g, fyid), 1);
+    const raw = id.includes('$') ? id.split('$').filter(Boolean).pop() : id;
+    // 详情模板里的 fyid 是占位符，但 `subkey=fyid` 是接口固定参数，不能一起替换。
+    // 只替换 `{id}` 和 `fyid=fyid` 这种真正的占位；没有占位时按 FY 接口补 tvid。
+    let tpl = tpl0.replace(/\{id\}/g, raw).replace(/([?&])fyid=fyid(?=&|$)/g, `$1fyid=${raw}`);
+    // 没写占位符的模板保持原样（不少源详情 URL 本身就是固定接口）。
+    if (/pcw-api\.iqiyi\.com\/video\/video\/videoinfowithuser\/fyid/.test(tpl) && !/[?&]tvid=/.test(tpl)) {
+      const num = String(raw).match(/(?:^|[\/=&])(\d{5,})$/)?.[1] || raw;
+      tpl += `&tvid=${encodeURIComponent(num)}`;
+    }
+    tpl = fillPage(tpl, 1);
     return absolutize(tpl, this.host);
   }
 }

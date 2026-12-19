@@ -7,9 +7,12 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { readJsonBody } from '../http.js';
 
 const MAX_ITEMS = 120;
+// 同一进程内串行化「读-改-写」，避免进度同步与加书架并发时后写覆盖先写。
+let writeChain = Promise.resolve();
 
 function shelfFile(ctx) {
   return path.join(ctx.configDir || '.', 'shelf.json');
@@ -27,9 +30,16 @@ async function readShelf(ctx) {
 async function writeShelf(ctx, data) {
   const file = shelfFile(ctx);
   await fs.mkdir(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(data, null, 2) + '\n', 'utf8');
-  await fs.rename(tmp, file);
+  // 不能用 `${pid}.tmp`：同进程两个并发写会复用同一个临时文件，
+  // 一个 rename 成功后另一个 rename 就 ENOENT（实测书架 500 的根因）。
+  const tmp = `${file}.${process.pid}.${Date.now()}.${randomUUID()}.tmp`;
+  try {
+    await fs.writeFile(tmp, JSON.stringify(data, null, 2) + '\n', 'utf8');
+    await fs.rename(tmp, file);
+  } catch (err) {
+    await fs.rm(tmp, { force: true }).catch(() => {});
+    throw err;
+  }
 }
 
 function keyOf(item = {}) {
@@ -60,40 +70,45 @@ export function registerShelf(router, ctx) {
 
   router.post('/api/v1/shelf', async (req) => {
     const body = await readJsonBody(req);
-    const current = await readShelf(ctx);
-    if (body?.item) {
-      const item = { ...body.item, key: keyOf(body.item), at: Number(body.item.at) || Date.now() };
-      current.items = [item, ...current.items.filter((x) => keyOf(x) !== item.key)].slice(0, MAX_ITEMS);
-    }
-    if (body?.items) {
-      for (const raw of body.items) {
-        if (!raw || typeof raw !== 'object') continue;
-        const item = { ...raw, key: keyOf(raw), at: Number(raw.at) || Date.now() };
-        current.items = [item, ...current.items.filter((x) => keyOf(x) !== item.key)];
+    // 串行执行整个读改写事务：两个请求同时读到旧文件再各自写回会丢更新。
+    const task = writeChain.then(async () => {
+      const current = await readShelf(ctx);
+      if (body?.item) {
+        const item = { ...body.item, key: keyOf(body.item), at: Number(body.item.at) || Date.now() };
+        current.items = [item, ...current.items.filter((x) => keyOf(x) !== item.key)].slice(0, MAX_ITEMS);
       }
-      current.items = current.items.slice(0, MAX_ITEMS);
-    }
-    if (body?.progress && typeof body.progress === 'object') {
-      for (const [key, value] of Object.entries(body.progress)) {
-        if (!key || !value || typeof value !== 'object') continue;
-        current.progress[key] = {
-          pct: Math.max(0, Math.min(1, Number(value.pct) || 0)),
-          at: Number(value.at) || Date.now()
-        };
+      if (body?.items) {
+        for (const raw of body.items) {
+          if (!raw || typeof raw !== 'object') continue;
+          const item = { ...raw, key: keyOf(raw), at: Number(raw.at) || Date.now() };
+          current.items = [item, ...current.items.filter((x) => keyOf(x) !== item.key)];
+        }
+        current.items = current.items.slice(0, MAX_ITEMS);
       }
-      const keys = Object.keys(current.progress).sort((a, b) => (current.progress[b].at || 0) - (current.progress[a].at || 0)).slice(0, 80);
-      current.progress = Object.fromEntries(keys.map((k) => [k, current.progress[k]]));
-    }
-    if (body?.remove) {
-      const key = String(body.remove);
-      current.items = current.items.filter((x) => keyOf(x) !== key);
-    }
-    if (body?.clear === true) {
-      current.items = [];
-      current.progress = {};
-    }
-    current.updatedAt = Date.now();
-    await writeShelf(ctx, current);
-    return current;
+      if (body?.progress && typeof body.progress === 'object') {
+        for (const [key, value] of Object.entries(body.progress)) {
+          if (!key || !value || typeof value !== 'object') continue;
+          current.progress[key] = {
+            pct: Math.max(0, Math.min(1, Number(value.pct) || 0)),
+            at: Number(value.at) || Date.now()
+          };
+        }
+        const keys = Object.keys(current.progress).sort((a, b) => (current.progress[b].at || 0) - (current.progress[a].at || 0)).slice(0, 80);
+        current.progress = Object.fromEntries(keys.map((k) => [k, current.progress[k]]));
+      }
+      if (body?.remove) {
+        const key = String(body.remove);
+        current.items = current.items.filter((x) => keyOf(x) !== key);
+      }
+      if (body?.clear === true) {
+        current.items = [];
+        current.progress = {};
+      }
+      current.updatedAt = Date.now();
+      await writeShelf(ctx, current);
+      return current;
+    });
+    writeChain = task.catch(() => {});
+    return task;
   });
 }

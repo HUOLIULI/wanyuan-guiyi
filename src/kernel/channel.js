@@ -38,6 +38,8 @@ export const ADULT_HOSTS = [
   'brazzers', 'blacked', 'realitykings', 'bangbros', 'naughtyamerica',
   'dlsite', 'fc2', 'fanza', 'mgstage', 'caribbeancom', '1pondo',
   'tokyohot', 'hotav', 'avmoo', 'sehuatang', 't66y',
+  // 禁漫/绅士一类站点：镜像域名多，按主标签登记
+  'jmtt', 'jmtt1', 'jmtt2', 'jmtt3', '18comic', 'wnacg', 'misskon',
   // PO18 一类站点：域名标签本身就是硬信号，不能只看书名判断
   'po18', 'po18dd', 'po18xs', 'po18casa'
 ];
@@ -48,7 +50,8 @@ export const ADULT_CJK = [
   '黄片', '三级片', '麻豆', '蜜桃', '果冻传媒', '天美传媒', '星空传媒', 'av女优', '女优',
   '裸聊', '裸舞', '约炮', '楼凤', '吃瓜', '黑料', '反差婊', '涩涩', '无码', '無碼', '有码',
   '🔞', '18+', '成人动漫', '成人漫画', '成人小说',
-  'javbus', 'javdb', 'missav', '91porn', '禁漫', 'nhentai', 'po18'
+  'javbus', 'javdb', 'missav', '91porn', '禁漫', 'nhentai', 'po18',
+  '紳士漫畫', '绅士漫画', '老色逼', '黄色仓库'
 ];
 
 /**
@@ -127,9 +130,14 @@ export function classifyChannel(entry = {}, { overrides = {}, moduleChannel = ''
   // 人工覆盖必须压过源里写死的 channel：否则管理台改判后，一同步/重导入又被旧值顶回去。
   const id = entry.id ? String(entry.id) : '';
   if (id && overrides[id]) return normalizeChannel(overrides[id]);
-  if (entry.channel && !force) return normalizeChannel(entry.channel);
+  const declared = entry.channel ? normalizeChannel(entry.channel) : '';
+  // 显式 adult 永远保留；但显式 pure 不能压过硬信号。
+  // 导入器会给所有新源先打一个 pure 默认章，如果这里让 pure 优先，
+  // 「🔞禁漫」「黄色仓库」这类源会直接漏进纯净 T4。
+  if (declared === CHANNEL.ADULT) return CHANNEL.ADULT;
   if (urlsOf(entry).some((u) => isAdultHost(hostnameOf(u)))) return CHANNEL.ADULT;
   if (looksAdult(signalsOf(entry))) return CHANNEL.ADULT;
+  if (declared) return declared;
   if (moduleChannel) return normalizeChannel(moduleChannel);
   return CHANNEL.PURE;
 }
