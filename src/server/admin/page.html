@@ -493,21 +493,22 @@
       <div class="grid2" style="margin-top:10px">
         <div>
           <label class="fld" for="aiBase">接口地址</label>
-          <input id="aiBase" placeholder="https://api.openai.com/v1" autocomplete="off"/>
+          <input id="aiBase" type="url" inputmode="url" placeholder="https://api.openai.com/v1" autocomplete="off" autocapitalize="off" spellcheck="false"/>
         </div>
         <div>
           <label class="fld" for="aiModel">模型名</label>
-          <input id="aiModel" placeholder="gpt-4o-mini" autocomplete="off"/>
+          <input id="aiModel" placeholder="gpt-4o-mini" autocomplete="off" autocapitalize="off" spellcheck="false"/>
         </div>
       </div>
       <label class="fld" for="aiKey">API Key</label>
-      <input id="aiKey" type="password" placeholder="留空表示保留已保存的 Key" autocomplete="new-password"/>
+      <input id="aiKey" type="password" placeholder="粘贴 API Key，留空不改" autocomplete="new-password" aria-describedby="aiKeyHint"/>
+      <div id="aiKeyHint" class="hint" style="margin:4px 0 0"></div>
       <div class="row" style="margin-top:10px">
         <button class="btn primary" id="btnAiSave">保存并启用</button>
         <button class="btn" id="btnAiTest">测试连接</button>
-        <span id="aiConfigState" class="hint"></span>
+        <span id="aiConfigState" class="hint" role="status" aria-live="polite"></span>
       </div>
-      <p class="hint">Key 只写进本机 <code>config/sources.json</code>，页面不回显；也可以继续用环境变量 <code>WANYUAN_AI_BASE</code> / <code>WANYUAN_AI_KEY</code> / <code>WANYUAN_AI_MODEL</code>。</p>
+      <p class="hint">接口地址只填到 <code>/v1</code>，不要带 <code>/chat/completions</code>；Key 只写进本机 <code>config/sources.json</code>，页面不回显；也可以继续用环境变量 <code>WANYUAN_AI_BASE</code> / <code>WANYUAN_AI_KEY</code> / <code>WANYUAN_AI_MODEL</code>。</p>
     </div>
     </div>
   </section>

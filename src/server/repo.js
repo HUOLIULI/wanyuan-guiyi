@@ -5,6 +5,25 @@ import { parseQuery, readJsonBody } from './http.js';
 import { AppError, ErrorCode } from '../core/errors.js';
 import { aiSettings, chatJson } from '../ai/provider.js';
 
+// 接口地址只接受带主机名的 http(s)，并提前拦住最常见的“填到 /chat/completions”错误。
+function aiBaseUrl(raw) {
+  const value = String(raw || '').trim().replace(/\/+$/, '');
+  let url = null;
+  try { url = new URL(value); } catch { /* 下面统一报错 */ }
+  if (!url || !url.host || !/^https?:$/.test(url.protocol)) {
+    throw new AppError(ErrorCode.BAD_REQUEST, 'baseUrl 必须是 http(s) 地址，例如 https://api.openai.com/v1', 400);
+  }
+  if (/\/chat\/completions$/i.test(url.pathname)) {
+    throw new AppError(ErrorCode.BAD_REQUEST, 'baseUrl 只填到 /v1，不要带 /chat/completions', 400);
+  }
+  return value;
+}
+
+// 允许用户直接粘贴 “Bearer sk-...”，避免请求头出现两个 Bearer。
+function aiApiKey(raw) {
+  return String(raw || '').trim().replace(/^Bearer\s+/i, '');
+}
+
 export function registerRepo(router, ctx) {
   const { repo, ai } = ctx;
 
@@ -136,19 +155,18 @@ export function registerRepo(router, ctx) {
       if (err.code !== 'ENOENT') throw new AppError(ErrorCode.BAD_REQUEST, `读取配置失败：${err.message}`, 500);
     }
     const current = aiSettings(ctx.config);
-    const baseUrl = String(body.baseUrl ?? current.baseUrl ?? '').trim().replace(/\/+$/, '');
+    const baseUrl = aiBaseUrl(body.baseUrl ?? current.baseUrl ?? '');
     const model = String(body.model ?? current.model ?? '').trim();
-    const apiKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
-    if (!/^https?:\/\//i.test(baseUrl)) {
-      throw new AppError(ErrorCode.BAD_REQUEST, 'baseUrl 必须是 http(s) 地址，例如 https://api.openai.com/v1', 400);
-    }
+    const apiKey = typeof body.apiKey === 'string' ? aiApiKey(body.apiKey) : '';
     if (!model) throw new AppError(ErrorCode.BAD_REQUEST, 'model 不能为空', 400);
     const next = { ...(full.ai || {}), baseUrl, model, enabled: true };
     if (apiKey) next.apiKey = apiKey;
     full.ai = next;
     const tmp = `${file}.tmp-${process.pid}`;
-    await fs.writeFile(tmp, `${JSON.stringify(full, null, 2)}\n`, 'utf8');
+    // 配置里有 Key，落盘只给当前用户读写；rename 会替换旧文件的权限。
+    await fs.writeFile(tmp, `${JSON.stringify(full, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
     await fs.rename(tmp, file);
+    await fs.chmod(file, 0o600).catch(() => {});
     ctx.config.ai = { ...(ctx.config.ai || {}), ...next };
     if (service.config) service.config.ai = { ...(service.config.ai || {}), ...next };
     await service.load();
@@ -161,14 +179,11 @@ export function registerRepo(router, ctx) {
     const current = aiSettings(ctx.config);
     const settings = {
       ...current,
-      baseUrl: String(body.baseUrl || current.baseUrl || '').trim().replace(/\/+$/, ''),
+      baseUrl: aiBaseUrl(body.baseUrl || current.baseUrl || ''),
       model: String(body.model || current.model || '').trim(),
-      apiKey: String(body.apiKey || current.apiKey || '').trim(),
+      apiKey: aiApiKey(body.apiKey || current.apiKey || ''),
       enabled: true
     };
-    if (!/^https?:\/\//i.test(settings.baseUrl)) {
-      throw new AppError(ErrorCode.BAD_REQUEST, 'baseUrl 必须是 http(s) 地址', 400);
-    }
     if (!settings.apiKey) throw new AppError(ErrorCode.BAD_REQUEST, '还没填 API Key', 400);
     if (!settings.model) throw new AppError(ErrorCode.BAD_REQUEST, 'model 不能为空', 400);
     const started = Date.now();

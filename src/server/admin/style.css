@@ -303,6 +303,8 @@ label.fld{display:block;font-size:11.5px;color:var(--muted);margin:10px 0 5px;fo
 .row.chk{font-size:12px;color:var(--ink2);gap:5px;cursor:pointer}
 .row.chk input{width:auto;margin:0;accent-color:var(--acc)}
 .hint{font-size:11.5px;color:var(--muted);line-height:1.6;margin:8px 0 0}
+.hint.ok{color:var(--ok-ink)}
+.hint.bad{color:var(--bad-ink)}
 .panel .wrap{margin-top:2px}
 code{font:12px/1.5 var(--mono);color:var(--ink2);word-break:break-all}
 .panel code{background:var(--panel2);padding:1px 5px;border-radius:4px}
@@ -3316,6 +3318,8 @@ body[data-skin] .panel{
 body[data-skin] .panel h3{color:var(--sk-ink);font-size:13px;letter-spacing:.01em}
 body[data-skin] .panel h3 .sub{color:var(--sk-faint);font-weight:400;font-size:10px}
 body[data-skin] .hint{color:var(--sk-muted);font-size:10.5px;line-height:1.55}
+body[data-skin] .hint.ok{color:var(--sk-ok)}
+body[data-skin] .hint.bad{color:var(--sk-bad)}
 body[data-skin] .fld{color:var(--sk-faint);font-size:9.5px;letter-spacing:.08em;text-transform:uppercase}
 body[data-skin] .outlet,body[data-skin] .launchcard,body[data-skin] .modcard,body[data-skin] .patrolbar{
   background:linear-gradient(180deg,var(--sk-panel),var(--sk-panel2));border-color:var(--sk-line);

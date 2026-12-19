@@ -31,13 +31,15 @@ export class AiService {
   status() {
     const enabled = Boolean(this.settings?.enabled);
     const key = String(this.settings?.apiKey || '');
+    // 短 Key 不截末四位，避免把整个 Key 当成“提示”回显。
+    const keyHint = key.length >= 8 ? `****${key.slice(-4)}` : (key ? '****' : '');
     return {
       llm: {
         enabled,
         model: this.settings?.model || '',
         baseUrl: this.settings?.baseUrl || '',
         hasKey: Boolean(key),
-        keyHint: key ? `****${key.slice(-4)}` : ''
+        keyHint
       },
       classify: { ready: true, mode: enabled ? 'llm' : 'local', label: enabled ? (this.settings?.model || '大模型') : '本地规则' },
       skills: this.skills.stats()

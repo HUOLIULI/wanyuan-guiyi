@@ -1,62 +1,84 @@
   var aiLoaded = false;
-  function loadAi(){
+  function aiState(text, kind){
+    var node = $('#aiConfigState');
+    if (!node) return;
+    node.textContent = text;
+    node.className = 'hint' + (kind ? ' ' + kind : '');
+  }
+  function loadAi(force){
     api('/api/v1/ai').then(function(s){
       var sk = (s.skills && s.skills.total) || 0;
       var mode = s.classify && s.classify.mode === 'llm' ? ('大模型 ' + (s.classify.label || '已接入')) : '本地规则';
-      $('#aiSkills').textContent = '技能库 ' + sk + ' 条 · 分类 ' + mode + ' · ' + (s.llm && s.llm.enabled ? '造源/修源走大模型' : '造源/修源需配 Key');
-      if (!aiLoaded) {
-        aiLoaded = true;
-        if (s.llm) {
-          if ($('#aiBase') && s.llm.baseUrl) $('#aiBase').value = s.llm.baseUrl;
-          if ($('#aiModel') && s.llm.model) $('#aiModel').value = s.llm.model;
-          if ($('#aiKey')) $('#aiKey').placeholder = s.llm.hasKey ? ('已保存 ' + s.llm.keyHint + '，留空不改') : '粘贴 API Key';
-        }
+      if ($('#aiSkills')) $('#aiSkills').textContent = '技能库 ' + sk + ' 条 · 分类 ' + mode + ' · ' + (s.llm && s.llm.enabled ? '造源/修源走大模型' : '造源/修源需配 Key');
+      if (s.llm && (force || !aiLoaded)) {
+        if ($('#aiBase') && s.llm.baseUrl) $('#aiBase').value = s.llm.baseUrl;
+        if ($('#aiModel') && s.llm.model) $('#aiModel').value = s.llm.model;
       }
-    }).catch(function(){});
+      if (s.llm && $('#aiKey')) {
+        $('#aiKey').placeholder = s.llm.hasKey ? '粘贴新 Key，留空不改' : '粘贴 API Key';
+        if ($('#aiKeyHint')) $('#aiKeyHint').textContent = s.llm.hasKey ? ('已保存 ' + s.llm.keyHint + '；留空沿用') : '还没有保存 Key';
+      }
+      aiLoaded = true;
+    }).catch(function(){
+      if ($('#aiSkills')) $('#aiSkills').textContent = '读取失败，稍后重试';
+    });
   }
-  var aiSave = $('#btnAiSave');
-  if (aiSave) aiSave.addEventListener('click', function(){
+  function aiBody(){
     var body = {
       baseUrl: ($('#aiBase').value || '').trim(),
       model: ($('#aiModel').value || '').trim(),
       apiKey: ($('#aiKey').value || '').trim()
     };
     if (!body.apiKey) delete body.apiKey;
+    return body;
+  }
+  function aiCheck(body){
+    if (!body.baseUrl) { toast('先填接口地址', true); if ($('#aiBase')) $('#aiBase').focus(); return false; }
+    if (!body.model) { toast('先填模型名', true); if ($('#aiModel')) $('#aiModel').focus(); return false; }
+    return true;
+  }
+  var aiSave = $('#btnAiSave');
+  if (aiSave) aiSave.addEventListener('click', function(){
+    var body = aiBody();
+    if (!aiCheck(body)) return;
     busy(aiSave, true);
-    if ($('#aiConfigState')) $('#aiConfigState').textContent = '保存中…';
+    aiState('保存中…');
     api('/api/v1/ai/config', { method: 'PUT', body: body })
       .then(function(r){
         if ($('#aiKey')) $('#aiKey').value = '';
-        if ($('#aiConfigState')) $('#aiConfigState').textContent = '已保存，立即生效';
-        toast('模型配置已保存：' + (r.llm && r.llm.model || ''));
-        loadAi();
+        var ready = Boolean(r.llm && r.llm.enabled);
+        aiState(ready ? '已保存，立即生效' : '已保存；再填 API Key 即可启用', ready ? 'ok' : 'bad');
+        toast(ready ? '模型配置已保存' : '配置已保存，还差 API Key', !ready);
+        loadAi(true);
       })
       .catch(function(err){
-        if ($('#aiConfigState')) $('#aiConfigState').textContent = '保存失败';
+        aiState('保存失败', 'bad');
         fail(err);
       })
       .finally(function(){ busy(aiSave, false); });
   });
   var aiTest = $('#btnAiTest');
   if (aiTest) aiTest.addEventListener('click', function(){
-    var body = {
-      baseUrl: ($('#aiBase').value || '').trim(),
-      model: ($('#aiModel').value || '').trim(),
-      apiKey: ($('#aiKey').value || '').trim()
-    };
-    if (!body.apiKey) delete body.apiKey;
+    var body = aiBody();
+    if (!aiCheck(body)) return;
     busy(aiTest, true);
-    if ($('#aiConfigState')) $('#aiConfigState').textContent = '测试中…';
+    aiState('测试中…');
     api('/api/v1/ai/test', { method: 'POST', body: body })
       .then(function(r){
-        if ($('#aiConfigState')) $('#aiConfigState').textContent = r.ok ? ('连接成功 · ' + r.ms + 'ms') : '连接失败';
+        aiState(r.ok ? ('连接成功 · ' + r.ms + 'ms') : '连接失败', r.ok ? 'ok' : 'bad');
         toast(r.message, !r.ok);
       })
       .catch(function(err){
-        if ($('#aiConfigState')) $('#aiConfigState').textContent = '连接失败';
+        aiState('连接失败', 'bad');
         fail(err);
       })
       .finally(function(){ busy(aiTest, false); });
+  });
+  ['aiBase','aiModel','aiKey'].forEach(function(id){
+    var input = $('#' + id);
+    if (input) input.addEventListener('keydown', function(e){
+      if (e.key === 'Enter') { e.preventDefault(); if (aiSave) aiSave.click(); }
+    });
   });
   var makeBtn = $('#btnMake');
   if (makeBtn) makeBtn.addEventListener('click', function(){
