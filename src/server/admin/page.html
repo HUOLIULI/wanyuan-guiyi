@@ -325,6 +325,8 @@
         <option value="toc">有详情没目录</option>
         <option value="cover">缺封面</option>
         <option value="untested">没体检过</option>
+        <option value="playfail">播放失败</option>
+        <option value="playok">播放通过</option>
       </select>
     </div>
 
@@ -358,6 +360,8 @@
       <button class="btn primary" id="btnSync">同步全部上游</button>
       <button class="btn" id="btnStatus">刷新同步状态</button>
       <button class="btn" id="btnProbe">全量探活</button>
+      <button class="btn" id="btnSyncDiff" title="只拉取、探活并对比，不入库；先看清会新增多少源">同步预览</button>
+      <button class="btn" id="btnSyncRollback" title="恢复同步前快照，并摘掉上次同步新增的源">回滚上次</button>
       <span id="syncState" class="muted"></span>
     </div>
     <div class="wrap"><table>
@@ -453,6 +457,7 @@
         </div>
         <div class="row" style="margin-top:10px">
           <button class="btn primary" id="btnAiHealth">开始体检</button>
+          <button class="btn" id="btnPlayProbe" title="只对基础体检通过的影视/听书源，验证 m3u8 清单和第一段字节；不改源">播放深检</button>
           <button class="btn" id="btnAiClassify" title="不跑体检，按站名/分类/媒体类型判一轮（有模型走模型，没模型走本地规则）">只跑分类</button>
           <a class="btn ghost" href="#pool">去源池看结果</a>
         </div>

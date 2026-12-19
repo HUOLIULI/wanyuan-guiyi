@@ -1,3 +1,13 @@
+## v3.6.16
+
+- 新增播放级深检：`POST /api/v1/health/play-probe` 对基础体检通过的音视频源真的取一次流，m3u8 解析 master/media 并取首段，mp4/音频直链读前缀字节；HTML 播放页单独标为「播放需解析」，不冒充可播。
+- 影视/听书源优先走 `gateway.play()` 取直链，只有适配器不支持 play 时才退回 content，修掉 CMS 源被误判「不支持 content」。
+- 请求头统一清理非 ByteString 字符，中文 Referer/Cookie 不再触发 `Cannot convert argument to a ByteString`；直播流探测前缀降到 16KB，避免慢速电台流被 8 秒超时误杀。
+- 源池增加 `playTested / playOk / playFail` 与播放徽标，管理台新增「播放深检」、播放通过与失败筛选。
+- 上游同步增加变更留痕：同步前落快照，记录本次新增源；新增 `POST /api/v1/repo/sync/diff` 只预览不入库、`POST /api/v1/repo/sync/rollback` 恢复候选并摘掉新增源；管理台「同步预览 / 回滚上次」已接线。
+- 三条真实源复测：光速资源站、豪华资源站、MP3 流媒体电台合集全部 `playable`。
+- 回归：`npm test` 220/220；`npm run lint` 206 文件；`npm run arch` 302 条跨层 import / 9 模块；`npm run ui` 294 id / 261 引用 / 88 接口对 146 路由。
+
 ## v3.6.15
 
 - `GET /api/v1/ai` 新增 `llm.keySource`（`config` / `env` / `none`）：环境变量提供的 Key 不再被说成“已保存”，管理台明确显示来源。

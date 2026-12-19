@@ -25,6 +25,9 @@ export class RepoManager {
     this.config = config;
     this.ai = ai;
     this.file = path.join(configDir, 'repo.json');
+    this.journalFile = path.join(configDir, 'repo-journal.json');
+    this.journalSnapshot = path.join(configDir, 'repo-journal.snapshot.json');
+    this.journal = { version: 1, last: null, history: [] };
     this.state = { version: 1, upstreams: [], candidates: {}, updatedAt: '' };
     this.timer = null;
     this.syncing = false;
@@ -46,6 +49,16 @@ export class RepoManager {
     } catch {
       /* 首次运行：空状态 */
     }
+    try {
+      const j = JSON.parse(await fs.readFile(this.journalFile, 'utf8'));
+      this.journal = {
+        version: j.version || 1,
+        last: j.last && typeof j.last === 'object' ? j.last : null,
+        history: Array.isArray(j.history) ? j.history.slice(0, 10) : []
+      };
+    } catch {
+      /* 没有同步留痕 */
+    }
     return this.state;
   }
 
@@ -54,6 +67,78 @@ export class RepoManager {
     await fs.mkdir(this.configDir, { recursive: true });
     const tmp = `${this.file}.tmp`;
     await writeJsonAtomic(this.file, this.state, { backup: true });
+  }
+
+  async saveJournal() {
+    await fs.mkdir(this.configDir, { recursive: true });
+    await writeJsonAtomic(this.journalFile, this.journal, { backup: true });
+  }
+
+  /**
+   * 同步前留一份 repo.json 快照，并把当时的源 id 记下来。
+   * 回滚时恢复候选/上游，再摘掉这次新增的源；比逐条改候选更可靠。
+   */
+  async #openJournal(report) {
+    const beforeIds = new Set(this.registry.list().map((e) => e.id));
+    // 先落盘一次，保证快照包含内存里的最新候选，而不是上一轮遗留的 repo.json
+    await this.save();
+    try {
+      await fs.copyFile(this.file, this.journalSnapshot);
+    } catch {
+      await fs.writeFile(this.journalSnapshot, JSON.stringify(this.state, null, 2)).catch(() => {});
+    }
+    report.journal = { openedAt: new Date().toISOString(), beforeIds: beforeIds.size, snapshot: Boolean(this.journalSnapshot) };
+    return beforeIds;
+  }
+
+  async #closeJournal(beforeIds, report) {
+    const afterIds = new Set(this.registry.list().map((e) => e.id));
+    const addedSourceIds = [...afterIds].filter((id) => !beforeIds.has(id));
+    const last = {
+      at: new Date().toISOString(),
+      upstreams: report.upstreams.map((u) => u.name),
+      pulled: report.pulled,
+      imported: report.imported,
+      addedSourceIds,
+      beforeCandidates: report.beforeCandidates,
+      afterCandidates: Object.keys(this.state.candidates).length,
+      ms: report.ms
+    };
+    this.journal.last = last;
+    this.journal.history = [last, ...(this.journal.history || [])].slice(0, 10);
+    await this.saveJournal();
+    report.journal.addedSourceIds = addedSourceIds.length;
+  }
+
+  /** 回滚最近一次同步：恢复同步前快照并删除本次新增的源。 */
+  async rollbackLastSync() {
+    const last = this.journal.last;
+    if (!last) throw new Error('没有可回滚的同步记录');
+    if (this.syncing) throw new Error('同步进行中，不能回滚');
+    let removed = 0;
+    for (const id of last.addedSourceIds || []) {
+      if (this.registry.get(id)) {
+        this.registry.remove(id);
+        this.gateway?.invalidate?.(id);
+        removed += 1;
+      }
+    }
+    await this.registry.save?.();
+    let restored = false;
+    try {
+      await fs.copyFile(this.journalSnapshot, this.file);
+      await this.load();
+      restored = true;
+    } catch {
+      /* 快照丢失：只摘源，不回候选 */
+    }
+    this.journal.history = [
+      { ...last, rolledBackAt: new Date().toISOString(), removedSources: removed, restored },
+      ...(this.journal.history || []).filter((x) => x.at !== last.at)
+    ].slice(0, 10);
+    this.journal.last = null;
+    await this.saveJournal();
+    return { ok: true, removedSources: removed, restored, at: last.at };
   }
 
   // ---------------- 上游管理 ----------------
@@ -143,6 +228,8 @@ export class RepoManager {
     if (this.syncing) throw new Error('已有同步任务在执行');
     this.syncing = true;
     const started = Date.now();
+    const beforeStatus = new Map(Object.entries(this.state.candidates).map(([fp, rec]) => [fp, rec.status]));
+    const beforeCandidates = beforeStatus.size;
     const report = {
       startedAt: new Date(started).toISOString(),
       finishedAt: '',
@@ -154,8 +241,10 @@ export class RepoManager {
       repaired: 0,
       siteDown: 0,
       failed: 0,
-      items: []
+      items: [],
+      beforeCandidates
     };
+    const beforeIds = dryRun ? null : await this.#openJournal(report);
 
     try {
       const targets = this.state.upstreams.filter(
@@ -293,10 +382,12 @@ export class RepoManager {
 
             this.state.candidates[identity.fp] = record;
             report.items.push({
+              fp: record.fp,
               name: record.name,
               engine: record.engine,
               mediaType: record.mediaType,
               status: record.status,
+              beforeStatus: beforeStatus.get(record.fp) || 'new',
               imported: record.imported,
               sourceId: record.sourceId,
               cause: record.cause || '',
@@ -319,12 +410,19 @@ export class RepoManager {
         report.upstreams.push(stat);
       }
 
+      report.diff = {
+        new: report.items.filter((x) => x.beforeStatus === 'new').length,
+        changed: report.items.filter((x) => x.beforeStatus !== 'new' && x.beforeStatus !== x.status).length,
+        wouldImport: report.items.filter((x) => !x.imported && IMPORTABLE.has(x.status)).length,
+        unchanged: report.items.filter((x) => x.beforeStatus === x.status).length
+      };
       report.finishedAt = new Date().toISOString();
       report.ms = Date.now() - started;
       const trimmed = this.#trimCandidates();
       if (trimmed) this.logger?.info('候选池已裁剪', { removed: trimmed });
       await this.save();
       if (report.imported > 0) await this.registry.save?.();
+      if (!dryRun && beforeIds) await this.#closeJournal(beforeIds, report);
       this.lastReport = report;
       return report;
     } finally {

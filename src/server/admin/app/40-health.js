@@ -75,6 +75,52 @@
     return runHealthEntries(list, { label: label, aiClassify: aiClassifyOn(), btn: $('#btnAiHealth') });
   }
 
+  /** 播放深检：只读验证 m3u8/直链首段，不修源、不改出口。 */
+  async function playProbeRun(){
+    var list = state.sources.filter(function(e){
+      return e.enabled !== false && (e.mediaType === 'video' || e.mediaType === 'audio') && state.quality[e.id] && state.quality[e.id].ok;
+    });
+    if (!list.length) return toast('没有基础体检通过的影视/听书源可验播放', true);
+    if (!confirm('播放深检：' + list.length + ' 条，逐条走首屏→详情→播放产物→m3u8/直链首段，约几分钟。只验不改，开始？')) return;
+    if (state.checking) return toast('已有体检在跑，等它结束', true);
+    state.checking = true;
+    var btn = $('#btnPlayProbe');
+    busy(btn, true);
+    var chunks = [];
+    for (var i = 0; i < list.length; i += 20) chunks.push(list.slice(i, i + 20).map(function(x){ return x.id; }));
+    var done = 0, ok = 0, fail = 0;
+    try {
+      while (chunks.length) {
+        var ids = chunks.shift();
+        setAiClassState('播放深检进行中：' + done + ' / ' + list.length);
+        var r = await api('/api/v1/health/play-probe', { method: 'POST', body: { ids: ids, limit: ids.length, concurrency: 3 } });
+        (r.rows || []).forEach(function(row){
+          var q = state.quality[row.id] || (state.quality[row.id] = {});
+          q.play = row.ok ? 1 : 0;
+          q.playOk = row.ok ? 1 : 0;
+          q.playStatus = row.status;
+          q.playMs = row.playMs || row.ms || 0;
+          q.playError = row.error || '';
+          q.playHost = row.host || '';
+        });
+        done += ids.length;
+        ok += r.ok || 0;
+        fail += r.fail || 0;
+        renderSources();
+        setAiClassState('播放深检进行中：' + Math.min(done, list.length) + ' / ' + list.length);
+        toast('播放深检 ' + Math.min(done, list.length) + ' / ' + list.length);
+      }
+      setAiClassState('播放深检完成：' + ok + ' 条可播，' + fail + ' 条失败', fail > 0);
+      toast('播放深检完成：可播 ' + ok + '，失败 ' + fail, fail > 0);
+      log('播放深检完成', { total: list.length, ok: ok, fail: fail });
+      await loadSources();
+      if (typeof loadPool === 'function') loadPool();
+    } finally {
+      state.checking = false;
+      busy(btn, false);
+    }
+  }
+
   function deepCheckAll(ids, loaded){
     // 从源池直接进来时 state.sources 可能还没落地；先补一次，否则“体检筛选”会空跑。
     if (!loaded && Array.isArray(ids) && ids.length && !state.sources.length) {
@@ -133,6 +179,8 @@
   $('#qfilter').addEventListener('change', function(e){ state.qfilter = e.target.value; renderSources(); });
   var aiHealthBtn = $('#btnAiHealth');
   if (aiHealthBtn) aiHealthBtn.addEventListener('click', function(){ aiHealthRun().catch(fail); });
+  var playProbeBtn = $('#btnPlayProbe');
+  if (playProbeBtn) playProbeBtn.addEventListener('click', function(){ playProbeRun().catch(fail); });
   $('#btnFixPaging').addEventListener('click', fixPaging);
 
   // 搜不到分流：体检给的是「0 条」，但 0 条有四种原因，处置正好相反。

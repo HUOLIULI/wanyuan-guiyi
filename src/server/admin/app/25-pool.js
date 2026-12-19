@@ -317,7 +317,8 @@
     var meta = $('#poolMeta');
     var hc = s.health || {};
     var healthText = hc.total ? ('体检 ' + (hc.covered || 0) + '/' + hc.total + (hc.stale ? ' 旧' : '')) : '体检 —';
-    if (meta) meta.textContent = '全池 ' + total + ' · 纯净 ' + (byChannel.pure || 0) + ' / 圣人 ' + (byChannel.adult || 0) + ' · ' + healthText + ' · AI ' + (ai.model || '—');
+    var playText = s.playTested ? ('播放 ' + (s.playOk || 0) + '/' + s.playTested) : '播放 —';
+    if (meta) meta.textContent = '全池 ' + total + ' · 纯净 ' + (byChannel.pure || 0) + ' / 圣人 ' + (byChannel.adult || 0) + ' · ' + healthText + ' · ' + playText + ' · AI ' + (ai.model || '—');
     var liveEl = $('#poolLive'); if (liveEl) liveEl.textContent = String(live);
     var regEl = $('#poolRegistry'); if (regEl) regEl.textContent = String(registry);
     var regPct = $('#poolRegistryPct'); if (regPct) regPct.textContent = total ? Math.round(registry / total * 100) + '%' : '—';

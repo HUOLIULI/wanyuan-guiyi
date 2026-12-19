@@ -16,6 +16,7 @@ import { pMap, probeEntry } from '../repo/probe.js';
 import { boardOf } from '../core/registry.js';
 import { isTrustedQuality, qualityOf, summarizeDispositions, summarizeFailures } from '../core/quality.js';
 import { readJsonBody } from './http.js';
+import { probePlayback, playHost } from '../core/play-probe.js';
 
 const STEP_TIMEOUT = 12_000;
 
@@ -588,6 +589,125 @@ async function saveHealth(ctx, data) {
   await writeJsonAtomic(file, data);
 }
 
+/**
+ * 播放深检：只对「基础体检已通过」的影视/听书源，再走一遍
+ * 首屏 → 详情 → 播放产物 → m3u8/直链首段。结果只补 play 字段，
+ * 不把基础体检的 ok 覆盖掉：播放失败不等于搜索/详情也坏了。
+ */
+function firstPlayTarget(detail = {}) {
+  for (const line of detail.lines || []) {
+    for (const ep of line?.episodes || []) {
+      if (ep && (ep.url || ep.id)) return { target: ep, flag: line.name || '' };
+    }
+  }
+  const ch = (detail.chapters || [])[0];
+  return ch && (ch.url || ch.id) ? { target: ch, flag: '' } : null;
+}
+
+async function probeOnePlay(ctx, entry) {
+  const started = Date.now();
+  try {
+    const home = await withTimeout(() => ctx.gateway.home(entry.id, { skipCache: true }), 12_000);
+    const first = (home.items || [])[0];
+    if (!first) return { id: entry.id, status: 'empty', error: '首屏没有可播放条目', ms: Date.now() - started };
+    const detail = await withTimeout(() => ctx.gateway.detail(entry.id, { id: first.id }), 12_000);
+    const found = firstPlayTarget(detail);
+    if (!found) return { id: entry.id, status: 'no-target', error: '详情里没有播放/章节目标', ms: Date.now() - started };
+    const target = found.target;
+
+    // 影视/听书走 gateway.play：CMS 源没有 content，但 play 会返回直链或播放页；
+    // 只有 play 不可用时才退回 content，避免把「适配器没实现 content」当成源坏。
+    let media = null;
+    try {
+      const play = await withTimeout(
+        () => ctx.gateway.play(entry.id, { id: target.url || target.id, flag: found.flag }),
+        15_000
+      );
+      if (play?.url) media = { type: entry.mediaType === 'audio' ? 'audio' : 'video', url: play.url, headers: play.headers || {} };
+    } catch {
+      /* 下面用 content 兜底 */
+    }
+    if (!media) {
+      const content = await withTimeout(
+        () => ctx.gateway.content(entry.id, { id: target.url || target.id, chapterUrl: target.url || target.id }),
+        15_000
+      );
+      if (content && ['audio', 'video'].includes(content.type)) media = content;
+    }
+    if (!media) return { id: entry.id, status: 'not-media', error: '适配器没有返回音视频地址', ms: Date.now() - started };
+
+    const p = await probePlayback(media, { headers: media.headers || entry.headers || {}, timeout: 8_000 });
+    return {
+      id: entry.id,
+      status: p.status,
+      ok: p.ok,
+      ms: Date.now() - started,
+      playMs: p.ms,
+      bytes: p.bytes,
+      host: p.host || playHost(media.url),
+      kind: p.kind,
+      error: p.error || ''
+    };
+  } catch (err) {
+    return { id: entry.id, status: 'error', ok: false, ms: Date.now() - started, error: err?.message || String(err) };
+  }
+}
+
+/** 批量播放深检；只补 play 字段，不动基础 ok / 质量分类。 */
+export async function runPlayProbe(ctx, { ids = null, board = '', limit = 40, concurrency = 3 } = {}) {
+  const health = await loadHealth(ctx).catch(() => ({ sources: {} }));
+  const healthRows = health.sources || {};
+  let list = ctx.registry.list({ enabled: true }).filter((e) => ['video', 'audio'].includes(String(e.mediaType || '')));
+  if (Array.isArray(ids) && ids.length) {
+    const want = new Set(ids.map(String));
+    list = list.filter((e) => want.has(e.id));
+  } else if (board === 'video' || board === 'read') {
+    list = list.filter((e) => (board === 'read' ? boardOf(e.engine) === 'legado' : boardOf(e.engine) !== 'legado'));
+  }
+  const skipped = list.filter((e) => healthRows[e.id]?.ok !== true);
+  list = list.filter((e) => healthRows[e.id]?.ok === true).slice(0, Math.max(1, Math.min(100, Number(limit) || 40)));
+  const started = Date.now();
+  const rows = await pMap(list, (entry) => probeOnePlay(ctx, entry), Math.max(1, Math.min(6, Number(concurrency) || 3)));
+  const at = Date.now();
+  const sources = { ...healthRows };
+  for (const row of rows) {
+    const base = sources[row.id] || {};
+    sources[row.id] = {
+      ...base,
+      play: row.ok ? 1 : 0,
+      playOk: row.ok ? 1 : 0,
+      playStatus: row.status,
+      playMs: row.playMs || row.ms || 0,
+      playBytes: row.bytes || 0,
+      playHost: row.host || '',
+      playKind: row.kind || '',
+      playError: row.error || '',
+      playAt: at
+    };
+  }
+  await saveHealth(ctx, { ...health, at: Math.max(Number(health.at) || 0, at), sources });
+  const ok = rows.filter((r) => r.ok).length;
+  return {
+    total: rows.length,
+    ok,
+    fail: rows.length - ok,
+    skipped: skipped.length,
+    ms: Date.now() - started,
+    rows: rows.map((r) => ({ ...r, name: ctx.registry.get(r.id)?.name || r.id }))
+  };
+}
+
+function playSummary(sources = {}) {
+  let tested = 0;
+  let ok = 0;
+  for (const row of Object.values(sources || {})) {
+    if (!row || row.play === undefined) continue;
+    tested++;
+    if (row.playOk > 0 || row.play === 1) ok++;
+  }
+  return { tested, ok, fail: tested - ok };
+}
+
 export async function runHealthCheck(ctx, { deep = false, offset = 0, limit = 0, ids = null, aiClassify = false } = {}) {
   const all = ctx.registry.list({ enabled: true });
   const start = Math.max(0, Number(offset) || 0);
@@ -802,6 +922,17 @@ export function registerHealth(router, ctx) {
     });
   });
 
+  // 播放深检是只读动作，绝不改源；前端单独一个按钮，避免普通体检把全站拖慢。
+  router.post('/api/v1/health/play-probe', async (req) => {
+    const body = await readJsonBody(req).catch(() => ({}));
+    return runPlayProbe(ctx, {
+      ids: Array.isArray(body.ids) ? body.ids : null,
+      board: body.board || '',
+      limit: Number(body.limit) || 40,
+      concurrency: Number(body.concurrency) || 3
+    });
+  });
+
   router.get('/health-report', async (req, url) => {
     const refresh = url.searchParams.get('refresh');
     if (refresh === '1' || refresh === 'true') {
@@ -816,6 +947,7 @@ export function registerHealth(router, ctx) {
         ...data,
         failureSummary: summarizeFailures(data.sources),
         dispositionSummary: summarizeDispositions(data.sources),
+        playSummary: playSummary(data.sources),
         refreshed: true
       };
     }
@@ -826,6 +958,7 @@ export function registerHealth(router, ctx) {
       stale: !data.at || Date.now() - data.at > 6 * 3600_000,
       failureSummary: summarizeFailures(data.sources),
       dispositionSummary: summarizeDispositions(data.sources),
+      playSummary: playSummary(data.sources),
       hint: '快体检：?refresh=1（只查首屏）；深度体检：?refresh=1&deep=1（再加翻页/搜索/详情/正文，可配 offset+limit 分批）；/t4.json 默认只放行有正向证据的源（未测/失败都不出），?quality=all 查看全量'
     };
   });

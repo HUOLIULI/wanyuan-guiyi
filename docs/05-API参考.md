@@ -210,6 +210,7 @@ curl "$S/play?source=demo-dr3&id=http%3A%2F%2Fcdn%2F1.m3u8&flag=DR3线路"
 | 接口 | 说明 |
 |---|---|
 | `GET /api/v1/health` | `{ok, sources:[...], uptime, memory}`，含每源 `calls/errors/errorRate/avgMs/cooldownSeconds` |
+| `POST /api/v1/health/play-probe` | 播放级深检：`{ids,board:"video"\|"read",limit,concurrency}`；只测基础体检通过的音视频源，返回 `{total,ok,fail,skipped,rows}`，结果写回 health 行，不覆盖基础 `ok` |
 | `GET /api/v1/matrix` | 源 × 能力矩阵 |
 | `GET /api/v1/engines` | 引擎清单 |
 | `DELETE /api/v1/cache?source=` | 清源缓存；不带 `source` 清全部 |
@@ -382,6 +383,9 @@ curl "$S/play?source=demo-dr3&id=http%3A%2F%2Fcdn%2F1.m3u8&flag=DR3线路"
 | DELETE | `/repo/upstreams/:id?removeSources=1` | 删除，可顺带卸载其入库的源 |
 | POST | `/repo/sync` | 同步：`{id,force,deep,dryRun,keyword,concurrency,repair,background}`；`repair:true` 时对「站点好的坏源」自动修复；`background:true` 立即返回 `{started}` |
 | GET | `/repo/sync/status` | `{syncing,lastReport}`；后台同步完成前 `lastReport` 可能为 `null` |
+| POST | `/repo/sync/diff` | 同步预览：参数同 `/repo/sync`，强制 `dryRun`、不导入；返回 `diff:{new,changed,wouldImport,unchanged}` |
+| POST | `/repo/sync/rollback` | 回滚最近一次同步：恢复同步前候选快照，并摘掉这次新增的源 |
+| GET | `/repo/journal` | 最近一次同步留痕：新增源 id、前后候选数、历史 10 条 |
 | GET | `/repo/candidates` | 候选池：`?status=dead&imported=0&upstream=&cause=site&limit=`；不返回完整规则，避免响应过大 |
 | POST | `/repo/candidates/:fp/import` | 手动入库（`status` 非 alive/slow 会拒绝） |
 | POST | `/repo/candidates/:fp/repair` | 修候选：`{keyword,dryRun}`；站点侧故障返回 `cause=site` 且不入库 |

@@ -14,6 +14,28 @@ import { assertPublicUrl } from './http.js';
 const DEFAULT_MAX_BYTES = 16 * 1024 * 1024;
 const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308]);
 
+/** fetch 的 header value 必须是 ByteString；中文 Referer/Cookie 直接传会抛错。 */
+function safeHeaderValue(value) {
+  const text = String(value == null ? '' : value).replace(/[\r\n]/g, '').trim();
+  if (!text) return '';
+  if (!/[^\x00-\xff]/.test(text)) return text;
+  try {
+    return encodeURI(text);
+  } catch {
+    return '';
+  }
+}
+
+export function sanitizeHeaders(headers = {}) {
+  const out = {};
+  for (const [key, value] of Object.entries(headers || {})) {
+    if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(String(key))) continue;
+    const v = safeHeaderValue(value);
+    if (v) out[key] = v;
+  }
+  return out;
+}
+
 function sameOrigin(a, b) {
   try {
     const ua = new URL(String(a));
@@ -73,7 +95,7 @@ export async function fetchText(input, {
   acceptHttpErrors = false
 } = {}) {
   let current = String(input || '').trim();
-  let requestHeaders = { 'User-Agent': 'Mozilla/5.0 wanyuan/1.0', ...(headers || {}) };
+  let requestHeaders = sanitizeHeaders({ 'User-Agent': 'Mozilla/5.0 wanyuan/1.0', ...(headers || {}) });
   let redirects = 0;
 
   while (true) {
@@ -131,6 +153,90 @@ export async function fetchText(input, {
       status: res.status,
       text: buffer.toString('utf8'),
       buffer,
+      url: target.href,
+      contentType: res.headers.get('content-type') || '',
+      headers: res.headers
+    };
+  }
+}
+
+/**
+ * 只读响应前缀：媒体探活只需要确认「地址真能出字节」，不能把整部电影拉下来。
+ * 与 fetchText 共用同一套出站校验/手动重定向；超过 maxBytes 立即 cancel。
+ */
+export async function fetchPrefix(input, {
+  headers = {},
+  timeout = 15_000,
+  maxBytes = 64 * 1024,
+  maxRedirects = 4
+} = {}) {
+  let current = String(input || '').trim();
+  let requestHeaders = sanitizeHeaders({ 'User-Agent': 'Mozilla/5.0 wanyuan/1.0', ...(headers || {}) });
+  let redirects = 0;
+  const limit = Math.max(1, Number(maxBytes) || 64 * 1024);
+
+  while (true) {
+    const target = await assertPublicUrl(current);
+    let res;
+    try {
+      res = await fetch(target, {
+        method: 'GET',
+        headers: requestHeaders,
+        redirect: 'manual',
+        signal: AbortSignal.timeout(Math.max(1, Number(timeout) || 15_000))
+      });
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+      throw new AppError(ErrorCode.UPSTREAM_HTTP, `播放地址请求失败：${err?.message || String(err)}`, 502);
+    }
+
+    if (REDIRECT_STATUS.has(res.status)) {
+      const location = res.headers.get('location');
+      if (!location) throw new AppError(ErrorCode.UPSTREAM_HTTP, `播放地址返回 ${res.status} 但没有 Location`, 502);
+      try {
+        await res.body?.cancel?.();
+      } catch {
+        /* ignore */
+      }
+      if (redirects >= maxRedirects) throw new AppError(ErrorCode.UPSTREAM_HTTP, `播放地址重定向超过 ${maxRedirects} 次`, 502);
+      const next = new URL(location, target).href;
+      requestHeaders = safeRedirectHeaders(requestHeaders, target.href, next);
+      current = next;
+      redirects++;
+      continue;
+    }
+
+    if (!res.ok && res.status !== 206) {
+      throw new AppError(ErrorCode.UPSTREAM_HTTP, `播放地址返回 HTTP ${res.status}`, 502);
+    }
+
+    const reader = res.body?.getReader?.();
+    const chunks = [];
+    let size = 0;
+    if (reader) {
+      try {
+        while (size < limit) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          const take = value.byteLength > limit - size ? value.subarray(0, limit - size) : value;
+          chunks.push(Buffer.from(take));
+          size += take.byteLength;
+          if (size >= limit) break;
+        }
+      } finally {
+        try {
+          await reader.cancel();
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+    const buffer = Buffer.concat(chunks);
+    return {
+      status: res.status,
+      buffer,
+      bytes: buffer.length,
+      text: buffer.toString('utf8'),
       url: target.href,
       contentType: res.headers.get('content-type') || '',
       headers: res.headers

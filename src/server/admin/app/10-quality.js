@@ -66,6 +66,16 @@
       }));
     }
     else if (q.search > 0) out.push(el('span', { class: 'ok', text: '搜到 ' + q.search }));
+    // 播放验证单独一栏：有播放地址不等于真能出流，尤其是 m3u8/直链。
+    if (q.playStatus === 'playable' || q.play === 1 || q.playOk > 0) {
+      out.push(el('span', { class: 'ok', text: '播放 ok', title: q.playHost ? ('已取到媒体字节 · ' + q.playHost) : '已取到媒体字节' }));
+    } else if (q.play === 0 && q.playStatus === 'needs-parse') {
+      out.push(el('span', { class: 'warn', text: '播放需解析', title: q.playError || '拿到的是播放页，交给壳子/JX 解析，Node 侧未验到直链' }));
+    } else if (q.play === 0) {
+      out.push(el('span', { class: 'bad', text: '播放失败', title: q.playError || ('播放探活：' + (q.playStatus || '失败')) }));
+    } else if (q.ok && (e.mediaType === 'video' || e.mediaType === 'audio')) {
+      out.push(el('span', { class: 'muted', text: '播放未验', title: '还没跑播放深检；点「播放深检」验证 m3u8/直链首段' }));
+    }
     // 能力边界先判：@webjs: 的正文只能在 App 的 WebView 里跑，标红只会制造「修不完的红」
     if (q.unsupported === 'webjs') out.push(el('span', { class: 'muted', text: '需 WebView', title: q.bodyNote || '正文规则是 @webjs:，Node 侧跑不了，换源比修源划算' }));
     else if (q.body === 0) out.push(el('span', { class: 'bad', text: '正文空' }));
@@ -95,6 +105,8 @@
     if (mode === 'paging') return q.paging === 'dup' || q.paging === 'empty' || q.paging === 'nofetch' || q.paging === 'param';
     if (mode === 'search') return q.search === 0;
     if (mode === 'body') return q.body === 0;
+    if (mode === 'playfail') return q.play === 0;
+    if (mode === 'playok') return q.play === 1 || q.playOk > 0;
     // 「有详情没目录」只算能修的（rule）；站上本来就没目录的不该混进来
     if (mode === 'toc') return q.chapters === 0 && q.tocWhy !== 'site';
     if (mode === 'cover') return q.cover === 0;

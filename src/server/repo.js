@@ -79,6 +79,23 @@ export function registerRepo(router, ctx) {
 
   router.get('/api/v1/repo/sync/status', async () => needRepo().syncStatus());
 
+  // 只预览差异：dryRun 不导入，但会重新探活，返回 new/changed/wouldImport
+  router.post('/api/v1/repo/sync/diff', async (req) => {
+    const body = await readJsonBody(req).catch(() => ({}));
+    return needRepo().sync({
+      id: body.id,
+      force: Boolean(body.force),
+      deep: Boolean(body.deep),
+      dryRun: true,
+      keyword: body.keyword || '测试',
+      concurrency: body.concurrency,
+      repair: false
+    });
+  });
+
+  router.post('/api/v1/repo/sync/rollback', async () => needRepo().rollbackLastSync());
+  router.get('/api/v1/repo/journal', async () => needRepo().journal);
+
   // ---------- 候选与探活 ----------
   router.get('/api/v1/repo/candidates', async (req, url) => {
     const q = parseQuery(url);

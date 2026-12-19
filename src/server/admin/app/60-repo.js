@@ -109,6 +109,31 @@
       .catch(fail).finally(function(){ busy(btn, false); });
   });
   $('#btnStatus').addEventListener('click', function(){ pollSync(); toast('已刷新'); });
+  var diffBtn = $('#btnSyncDiff');
+  if (diffBtn) diffBtn.addEventListener('click', function(){
+    if (!confirm('同步预览会重新拉取上游并探活，但不入库。源多时可能要几十秒，继续？')) return;
+    var btn = this; busy(btn, true); toast('正在生成同步差异…');
+    api('/api/v1/repo/sync/diff', { method: 'POST', body: {} })
+      .then(function(r){
+        log('同步预览', r);
+        var d = r.diff || {};
+        toast('预览：新增 ' + (d.new || 0) + ' / 状态变化 ' + (d.changed || 0) + ' / 可入库 ' + (d.wouldImport || 0));
+        $('#syncState').textContent = '预览：新增 ' + (d.new || 0) + '，可入库 ' + (d.wouldImport || 0) + '，未写库';
+      })
+      .catch(fail).finally(function(){ busy(btn, false); });
+  });
+  var rbBtn = $('#btnSyncRollback');
+  if (rbBtn) rbBtn.addEventListener('click', function(){
+    if (!confirm('回滚最近一次同步？会恢复同步前的候选与上游统计，并删除这次新增的源。')) return;
+    var btn = this; busy(btn, true);
+    api('/api/v1/repo/sync/rollback', { method: 'POST' })
+      .then(function(r){
+        log('回滚同步', r);
+        toast('已回滚：摘掉 ' + (r.removedSources || 0) + ' 个源' + (r.restored ? '，候选已恢复' : '，快照缺失'));
+        loadRepo(); loadSources();
+      })
+      .catch(fail).finally(function(){ busy(btn, false); });
+  });
   $('#btnProbe').addEventListener('click', function(){
     var btn = this; busy(btn, true); toast('探活中，源多时要等一会');
     api('/api/v1/repo/probe', { method: 'POST', body: { keyword: '测试' } })
