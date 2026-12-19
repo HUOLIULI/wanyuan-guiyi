@@ -128,7 +128,7 @@
     var d = modState.data;
     if (!host || !d) return;
     var shortNames = {
-      jdd: '聚多多', hghubx: '影视源', music: '曲库后端',
+      jdd: '聚多多', music: '曲库后端',
       musicbox: '多平台音乐', hongguo: '短剧网关', danmu: '弹幕接口'
     };
     // 前端入口固定放最前：阅读和音乐是成品页面，不该只在模块树里翻。
@@ -150,7 +150,7 @@
           path: entry,
           desc: m.webEntry ? m.id : '接口',
           icon: m.id === 'music' || m.id === 'musicbox' ? 'music'
-            : (m.id === 'hongguo' || m.id === 'hghubx' || m.id === 'danmu' ? 'film'
+            : (m.id === 'hongguo' || m.id === 'danmu' ? 'film'
               : (m.id === 'jdd' ? 'play' : 'book'))
         });
       });
@@ -347,7 +347,7 @@
       }
     }
     if ((m.kind === 'service' || m.kind === 'binary') && m.installed && isLive(m)) {
-      // 有 webEntry 的项目（聚多多 / 曲库 / hghubx）直接打开它自己的网页；
+      // 有 webEntry 的项目（聚多多 / 曲库 / 短剧网关）直接打开它自己的网页；
       // 音乐两个模块只作为后端 provider，按钮统一回万源音乐前端，不再弹原版页面。
       var entry = m.webEntry || '';
       if (m.id === 'music' || m.id === 'musicbox') entry = '/app/#music';

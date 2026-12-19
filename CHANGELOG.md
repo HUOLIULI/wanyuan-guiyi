@@ -1,3 +1,10 @@
+## v3.6.11
+
+- 彻底移除 hghubx 模块：115 条死源此前已归档删除，卸载时又清掉 4 条挂在模块下的残留源；`apps/builtin/hghubx`、`vendor/projects/hghubx` 已移入备份，`config/modules.json` 不再登记，重启后模块列表与源池都不再出现。
+- 清理管理台里 hghubx 的硬编码名称与分类分支，避免模块卸载后还留一个空壳入口。
+- 管理台「技能与大模型」补上模型配置位置：`config/sources.json` 的 `ai.baseUrl` / `ai.apiKey` / `ai.model`，并说明对应环境变量；使用说明同步补示例。
+- 源池复检：260 条总量（250 注册表 + 4 直播 + 6 猫源），0 条 bad，1 条直播待观察，7 条未测；hghubx 源与模块均为 0。
+
 ## v3.6.10
 
 修复 Android arm64 包里 `music-dl` 明明有 0755 却报「可执行体没有执行权限」的问题。
