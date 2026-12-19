@@ -1,3 +1,13 @@
+## v3.6.10
+
+修复 Android arm64 包里 `music-dl` 明明有 0755 却报「可执行体没有执行权限」的问题。
+
+- 根因不是 zip 权限：DSPlayer 把服务包解到 `/sdcard`，该挂载点常带 `noexec`，`chmod 0755` 能成功但 `access(X_OK)` / `spawn` 仍然 EACCES。
+- 新增 `src/kernel/exec-bin.js`：桌面端优先原地执行，执行位丢了就补；Android 或原地不可执行时，把可执行体复制到 `TMPDIR`、模块数据目录、HOME 缓存或 node 目录下的可执行位置，再用副本启动。
+- 模块层预检不再只做 `chmod`，失败时自动落位副本；Supervisor 新增 `binPath`，cwd 仍保持项目目录，`music-dl` 的内嵌模板与相对资源不受影响。
+- 副本按源文件大小/mtime 复用，不会每次启动都复制 33MB；升级模块后源文件变化会自动刷新。
+- 新增 `test/exec-bin.test.js`：覆盖原地补执行位与强制复制到可执行目录两条路径。
+
 ## v3.6.9
 
 源池去死源、drpy 函数规则修复与产物收口。

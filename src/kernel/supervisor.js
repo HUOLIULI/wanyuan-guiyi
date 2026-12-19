@@ -66,6 +66,7 @@ export class Supervisor {
     cwd,
     entry = '',
     bin = '',
+    binPath = '',
     args = [],
     env = {},
     port = 0,
@@ -82,6 +83,8 @@ export class Supervisor {
     this.cwd = cwd;
     this.entry = entry;
     this.bin = bin;
+    // Android noexec 目录里原地不可执行时，模块层会复制到 tmp/应用目录，这里用副本启动。
+    this.binPath = binPath;
     this.args = args;
     this.env = env;
     this.wantPort = Number(port) || 0;
@@ -133,8 +136,9 @@ export class Supervisor {
   async preflight() {
     if (!this.cwd) return { ok: false, status: 'missing', reason: '模块没有配置服务目录' };
     if (this.bin) {
+      const target = this.binPath || path.resolve(this.cwd, this.bin);
       try {
-        await fsp.access(path.resolve(this.cwd, this.bin), fs.constants.X_OK);
+        await fsp.access(target, fs.constants.X_OK);
       } catch {
         return { ok: false, status: 'missing', reason: `可执行体不存在或没有执行权限：${this.bin}` };
       }
@@ -189,7 +193,7 @@ export class Supervisor {
     }
     const args = this.args.map((a) => String(a).replace(/\{port\}/g, String(this.port)).replace(/\{dataDir\}/g, this.env.DATA_DIR || ''));
     // 三种启动形态：二进制插件直接执行；node 服务用当前 node 解释器；都没有则把 cwd 当命令
-    const cmd = this.bin ? path.resolve(this.cwd, this.bin) : this.entry ? process.execPath : this.cwd;
+    const cmd = this.bin ? (this.binPath || path.resolve(this.cwd, this.bin)) : this.entry ? process.execPath : this.cwd;
     const argv = this.bin ? args : this.entry ? [this.entry, ...args] : args;
     this.status = 'starting';
     this.error = '';

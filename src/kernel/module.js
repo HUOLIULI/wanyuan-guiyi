@@ -9,12 +9,12 @@
  *   2. 自带 index.js 的原生模块：只实现自己的业务（比如主题解析），其余能力从 mod.api 拿。
  */
 import fs from 'node:fs/promises';
-import { constants as FS } from 'node:fs';
 import { categoryLabel, groupOf } from '../core/taxonomy.js';
 import { endpointKey } from '../core/registry.js';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { Supervisor, trackSupervisor } from './supervisor.js';
+import { ensureExecutable } from './exec-bin.js';
 import { createBridge, proxyUpgrade } from './bridge.js';
 import { importSourcePack, describePack, listPackAssets } from './pack.js';
 import { escapeHtml } from '../core/text.js';
@@ -45,6 +45,8 @@ export class BaseModule {
     this.activatedAt = 0;
     this.supervisor = null;
     this.bridge = null;
+    // 可执行体真正落地后的路径：Android 的 /sdcard 是 noexec，必须换成 tmp/应用目录里的副本。
+    this.execPaths = new Map();
   }
 
   get id() {
@@ -362,14 +364,16 @@ export class ServiceModule extends BaseModule {
       } catch {
         return { ok: false, status: MODULE_STATUS.MISSING, reason: `缺少可执行体：${bin}` };
       }
-      // 安卓解压/模块更新常把 0755 弄丢，文件明明在却 spawn EACCES；
-      // 这里统一补执行位，失败不阻断（只读包仍交给 supervisor 报真实错误）。
-      await fs.chmod(file, 0o755).catch(() => {});
-      try {
-        await fs.access(file, FS.X_OK);
-      } catch {
+      // Android 的 /sdcard 是 noexec：补 0755 也没用，access(X_OK) 仍会 EACCES。
+      // 先尝试原地执行；不行就复制到 tmp/应用目录，返回真正可执行的路径。
+      const exec = await ensureExecutable(file, {
+        dataDir: this.dataDir,
+        forceCopy: process.platform === 'android'
+      });
+      if (!exec) {
         return { ok: false, status: MODULE_STATUS.ERROR, reason: `可执行体没有执行权限：${bin}` };
       }
+      this.execPaths.set(bin, exec);
     }
     if (svc.requireDeps.length) {
       const missing = [];
@@ -437,6 +441,7 @@ export class ServiceModule extends BaseModule {
         cwd: svc.cwd,
         entry: svc.entry,
         bin: svc.bin,
+        binPath: this.execPaths.get(svc.bin) || '',
         args: svc.args,
         env: { ...svc.env, DATA_DIR: this.dataDir },
         port: svc.port,
