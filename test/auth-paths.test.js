@@ -17,13 +17,13 @@ test('圣人出口和后台接口必须带 token', () => {
 test('LX 页面与静态资源免 token，其他模块 API 不免', () => {
   assert.equal(isAuthFreePath('/m/music/'), true);
   assert.equal(isAuthFreePath('/m/music/assets/fontawesome/webfonts/fa-solid-900.woff2'), true);
-  assert.equal(isAuthFreePath('/m/hghubx/'), false);
-  assert.equal(isAuthFreePath('/m/hghubx/api/list'), false);
+  assert.equal(isAuthFreePath('/m/jdd/'), false);
+  assert.equal(isAuthFreePath('/m/jdd/api/list'), false);
   assert.equal(isAuthFreePath('/api/custom-source/list'), true);
   assert.equal(isAuthFreePath('/api/status'), true);
 });
 
 test('模块声明的 webAlias 仍可免 token', () => {
-  assert.equal(isAuthFreePath('/hghubx/anything', true), true);
-  assert.equal(isAuthFreePath('/hghubx/anything', false), false);
+  assert.equal(isAuthFreePath('/jdd/anything', true), true);
+  assert.equal(isAuthFreePath('/jdd/anything', false), false);
 });

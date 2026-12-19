@@ -411,7 +411,9 @@ curl -X POST 'http://127.0.0.1:7788/api/v1/repo/sync' \
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/ai` | 是否接了大模型、技能统计 |
+| GET | `/ai` | 是否接了大模型、技能统计；Key 只回显 `hasKey` 与末四位 |
+| PUT | `/ai/config` | 保存模型配置：`{baseUrl,model,apiKey}`；`apiKey` 省略或空表示保留原值，保存后立即生效 |
+| POST | `/ai/test` | 测试连接：同样字段；只发一条最小 JSON 请求，不落盘 |
 | POST | `/ai/make` | 造源：`{url,searchUrl,name,mediaType,keyword,register,dryRun}` |
 | POST | `/ai/fix` | 修源：`{id,keyword,dryRun}`；返回 `cause`（`site` 表示站点侧故障、未重建）+ `triage.evidence` |
 | POST | `/ai/diagnose` | 只诊断不修：`{id,keyword}`；返回 `failing` + `cause` + `triage` |

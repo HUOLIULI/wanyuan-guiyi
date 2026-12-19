@@ -1,6 +1,9 @@
 /** 源仓库 + AI 助手路由：/api/v1/repo/* 与 /api/v1/ai/*。 */
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { parseQuery, readJsonBody } from './http.js';
 import { AppError, ErrorCode } from '../core/errors.js';
+import { aiSettings, chatJson } from '../ai/provider.js';
 
 export function registerRepo(router, ctx) {
   const { repo, ai } = ctx;
@@ -119,6 +122,71 @@ export function registerRepo(router, ctx) {
 
   // ---------- AI 造源 / 修源 / 技能 ----------
   router.get('/api/v1/ai', async () => needAi().status());
+
+  // 管理台直接改模型配置：只动 sources.json 的 ai 段，Key 留空表示保留原值。
+  // 这样手机用户不用去翻服务目录，也不会把 Key 回显到页面。
+  router.put('/api/v1/ai/config', async (req) => {
+    const service = needAi();
+    const body = (await readJsonBody(req)) || {};
+    const file = path.join(ctx.configDir, 'sources.json');
+    let full = {};
+    try {
+      full = JSON.parse(await fs.readFile(file, 'utf8'));
+    } catch (err) {
+      if (err.code !== 'ENOENT') throw new AppError(ErrorCode.BAD_REQUEST, `读取配置失败：${err.message}`, 500);
+    }
+    const current = aiSettings(ctx.config);
+    const baseUrl = String(body.baseUrl ?? current.baseUrl ?? '').trim().replace(/\/+$/, '');
+    const model = String(body.model ?? current.model ?? '').trim();
+    const apiKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
+    if (!/^https?:\/\//i.test(baseUrl)) {
+      throw new AppError(ErrorCode.BAD_REQUEST, 'baseUrl 必须是 http(s) 地址，例如 https://api.openai.com/v1', 400);
+    }
+    if (!model) throw new AppError(ErrorCode.BAD_REQUEST, 'model 不能为空', 400);
+    const next = { ...(full.ai || {}), baseUrl, model, enabled: true };
+    if (apiKey) next.apiKey = apiKey;
+    full.ai = next;
+    const tmp = `${file}.tmp-${process.pid}`;
+    await fs.writeFile(tmp, `${JSON.stringify(full, null, 2)}\n`, 'utf8');
+    await fs.rename(tmp, file);
+    ctx.config.ai = { ...(ctx.config.ai || {}), ...next };
+    if (service.config) service.config.ai = { ...(service.config.ai || {}), ...next };
+    await service.load();
+    return { saved: true, ...service.status() };
+  });
+
+  // 测试连接只发一条最小 JSON 请求，不落盘、不把 Key 回显。
+  router.post('/api/v1/ai/test', async (req) => {
+    const body = (await readJsonBody(req)) || {};
+    const current = aiSettings(ctx.config);
+    const settings = {
+      ...current,
+      baseUrl: String(body.baseUrl || current.baseUrl || '').trim().replace(/\/+$/, ''),
+      model: String(body.model || current.model || '').trim(),
+      apiKey: String(body.apiKey || current.apiKey || '').trim(),
+      enabled: true
+    };
+    if (!/^https?:\/\//i.test(settings.baseUrl)) {
+      throw new AppError(ErrorCode.BAD_REQUEST, 'baseUrl 必须是 http(s) 地址', 400);
+    }
+    if (!settings.apiKey) throw new AppError(ErrorCode.BAD_REQUEST, '还没填 API Key', 400);
+    if (!settings.model) throw new AppError(ErrorCode.BAD_REQUEST, 'model 不能为空', 400);
+    const started = Date.now();
+    const out = await chatJson(
+      [
+        { role: 'system', content: '只输出 JSON，不要解释。' },
+        { role: 'user', content: '返回 {"ok":true}' }
+      ],
+      { settings }
+    );
+    return {
+      ok: Boolean(out),
+      model: settings.model,
+      baseUrl: settings.baseUrl,
+      ms: Date.now() - started,
+      message: out ? '连接成功，模型能返回 JSON' : '未拿到 JSON：检查地址、Key、模型名，或该模型是否支持 response_format=json_object'
+    };
+  });
 
   router.post('/api/v1/ai/make', async (req) => {
     const body = await readJsonBody(req);

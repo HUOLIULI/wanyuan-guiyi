@@ -457,7 +457,7 @@
           <a class="btn ghost" href="#pool">去源池看结果</a>
         </div>
         <div id="aiClassState" class="hint" style="margin-top:8px">等待开始</div>
-        <p class="hint">没配模型也能分类（本地规则）；在 config/sources.json 的 ai.apiKey 填 Key 并重启后，自动升级为模型分类。</p>
+        <p class="hint">没配模型也能分类（本地规则）；在下方或 config/sources.json 配置后，自动升级为模型分类。</p>
       </div>
       <div class="panel" style="margin-top:0">
         <h3>AI 造源</h3>
@@ -490,7 +490,24 @@
     <div class="panel" style="margin-top:0">
       <h3>技能与大模型</h3>
       <div id="aiSkills" class="hint">加载中…</div>
-      <p class="hint">模型配置在 <code>config/sources.json</code> 的 <code>ai</code> 段：<code>baseUrl</code> 填 OpenAI 兼容地址（通常以 <code>/v1</code> 结尾），<code>apiKey</code> 填 Key，<code>model</code> 填模型名；改完重启。也可用环境变量 <code>WANYUAN_AI_BASE</code> / <code>WANYUAN_AI_KEY</code> / <code>WANYUAN_AI_MODEL</code>。</p>
+      <div class="grid2" style="margin-top:10px">
+        <div>
+          <label class="fld" for="aiBase">接口地址</label>
+          <input id="aiBase" placeholder="https://api.openai.com/v1" autocomplete="off"/>
+        </div>
+        <div>
+          <label class="fld" for="aiModel">模型名</label>
+          <input id="aiModel" placeholder="gpt-4o-mini" autocomplete="off"/>
+        </div>
+      </div>
+      <label class="fld" for="aiKey">API Key</label>
+      <input id="aiKey" type="password" placeholder="留空表示保留已保存的 Key" autocomplete="new-password"/>
+      <div class="row" style="margin-top:10px">
+        <button class="btn primary" id="btnAiSave">保存并启用</button>
+        <button class="btn" id="btnAiTest">测试连接</button>
+        <span id="aiConfigState" class="hint"></span>
+      </div>
+      <p class="hint">Key 只写进本机 <code>config/sources.json</code>，页面不回显；也可以继续用环境变量 <code>WANYUAN_AI_BASE</code> / <code>WANYUAN_AI_KEY</code> / <code>WANYUAN_AI_MODEL</code>。</p>
     </div>
     </div>
   </section>

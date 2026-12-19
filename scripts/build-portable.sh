@@ -115,7 +115,7 @@ fs.writeFileSync(path.join(app, 'config/sources.json'), JSON.stringify(main, nul
 if (!noSources && (iptv.sources || []).length) fs.copyFileSync(path.join(root, 'config/iptv.json'), path.join(app, 'config/iptv.json'));
 
 const runtime = readJson(path.join(root, 'config/sources.runtime.json'), { sources: [] });
-// 服务型应用（jdd / hghubx）的源由模块启动时自己导入。出厂配置如果还带着它们，
+// 服务型应用（jdd / 红果）的源由模块启动时自己导入。出厂配置如果还带着它们，
 // 模块一启动就会多出一份同名的无哈希 id（旧记录又不在新机器的 sourceIds 里，摘不掉）。
 const moduleManaged = new Set();
 for (const base of ['apps/builtin', 'apps/local']) {
@@ -150,7 +150,7 @@ for (const f of ['modules.json', 'channels.json']) {
         if (fs.existsSync(path.join(dir, name, 'manifest.json'))) ids.push(name);
       }
     }
-    // 通用应用（jdd / danmu / music / hghubx）没有 manifest，只有 app.json；
+    // 通用应用（jdd / danmu / music / musicbox / hongguo）没有 manifest，只有 app.json；
     // 漏掉它们，出厂配置会把四个子服务全判成「没装」，装完只剩一个空壳。
     for (const base of ['apps/builtin', 'apps/local']) {
       const dir = path.join(root, base);

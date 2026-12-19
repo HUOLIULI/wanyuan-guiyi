@@ -30,8 +30,15 @@ export class AiService {
 
   status() {
     const enabled = Boolean(this.settings?.enabled);
+    const key = String(this.settings?.apiKey || '');
     return {
-      llm: { enabled, model: this.settings?.model || '', baseUrl: this.settings?.baseUrl || '' },
+      llm: {
+        enabled,
+        model: this.settings?.model || '',
+        baseUrl: this.settings?.baseUrl || '',
+        hasKey: Boolean(key),
+        keyHint: key ? `****${key.slice(-4)}` : ''
+      },
       classify: { ready: true, mode: enabled ? 'llm' : 'local', label: enabled ? (this.settings?.model || '大模型') : '本地规则' },
       skills: this.skills.stats()
     };

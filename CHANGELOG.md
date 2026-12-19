@@ -1,3 +1,12 @@
+## v3.6.12
+
+- 管理台「技能与大模型」升级为可编辑表单：`baseUrl` / `model` / `apiKey` 直接保存，保存即生效；`apiKey` 留空保留原值，页面只回显末四位。
+- 新增 `PUT /api/v1/ai/config` 与 `POST /api/v1/ai/test`：前者原子写 `config/sources.json` 的 `ai` 段，后者发一条最小 JSON 请求验证地址、Key、模型，测试不落盘。
+- 模型配置不再要求手工改文件或重启；仍保留 `config/sources.json` 与环境变量两种方式，管理台与文档文案统一。
+- 清理文档里 hghubx 的过期模块表、115 源说明和旧测试/模块数字；音乐入口统一写 `/app/#music`，不再把 LX / musicbox 原版网页当入口。
+- 口径修正：模块启动完成后源池为 264 条（254 注册表 + 4 直播 + 6 猫源），v3.6.11 的 260 是模块仍在启动时的快照；当前 0 bad、1 warn、7 未测。
+- 验证：`npm test` 206/206；`npm run lint` 202 文件；`npm run arch` 300 条跨层 import / 9 模块；`npm run ui` 290 id / 257 引用 / 85 接口对 142 路由；管理台 390px 与 1280px 截图无溢出。
+
 ## v3.6.11
 
 - 彻底移除 hghubx 模块：115 条死源此前已归档删除，卸载时又清掉 4 条挂在模块下的残留源；`apps/builtin/hghubx`、`vendor/projects/hghubx` 已移入备份，`config/modules.json` 不再登记，重启后模块列表与源池都不再出现。

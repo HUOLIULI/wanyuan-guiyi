@@ -299,7 +299,7 @@ export class BaseModule {
       })),
       // 本模块名下的源总数（含子服务登记的接口），卸载前就能知道会摘掉多少
       sourceCount: this.registry ? this.registry.list().filter((e) => e.module === this.id).length : 0,
-      // 会自动并入子服务源清单的模块（hghubx），页面要能看出纯净/圣人各多少
+      // 会自动并入子服务源清单的模块，页面要能看出纯净/圣人各多少
       sourceExport: Boolean(this.manifest.service?.sourceExport),
       sourceChannels: this.registry
         ? this.registry
@@ -554,7 +554,7 @@ export class ServiceModule extends BaseModule {
   }
 
   /**
-   * 子服务自带一份 TVBox 配置（hghubx 的 /config）：拉下来按 source.channel 分流，
+   * 子服务自带一份 TVBox 配置（子服务自带的 /config）：拉下来按 source.channel 分流，
    * 纯净进纯净、圣人进圣人，避免把整包圣人源塞进纯净出口。
    */
   async importExportSources(port) {
@@ -571,7 +571,7 @@ export class ServiceModule extends BaseModule {
     const base = `http://127.0.0.1:${this.ctx?.config?.port || 7788}/m/${this.id}`;
     const rewrite = (s) => ({ ...s, api: String(s.api || '').replace(/^https?:\/\/[^/]+/, base) });
     // 上游 /config 每条都带 enabled:true；直接透传会把用户在源池里手动停用的
-    // 模块源重新点亮（hghubx 115 条曾被重启复活）。按接入点继承上一次的启停。
+    // 模块源重新点亮（模块源曾被重启复活）。按接入点继承上一次的启停。
     const prevEnabled = new Map();
     for (const e of this.registry.list()) {
       if (e.module !== this.id) continue;

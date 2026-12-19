@@ -89,7 +89,7 @@ export function rewriteManifestText(text, prefix = '') {
 /**
  * 模块页的手机兜底样式。
  *
- * 第三方项目的桌面表格不会自己适配手机：115 源服务在 390px 下会把「操作」
+ * 第三方项目的桌面表格不会自己适配手机：影视源服务在 390px 下会把「操作」
  * 挤成一列竖排汉字。这里不重画它们的界面，只做三件不改变语义的事：
  * 把表格放进可横滑的壳、给输入框 16px 防 iOS 聚焦缩放、图片不超宽。
  * 只影响 ≤640px，桌面端完全不动。
@@ -197,7 +197,7 @@ h1{font-size:16px;margin:0 0 8px}p{color:#4E5969;margin:6px 0}code{background:#F
         // 挂在 /m/<id>/ 下就会打到主服务身上。只在模块显式声明 rewriteHtml 时才改写 HTML，
         // 而且只缓冲 HTML：视频 Range、SSE、下载流一律原样透传。
         const ctype = String(up.headers['content-type'] || '');
-        // 有些原包会把「自己的回环地址」写进 JSON（hghubx 的 /config 就是
+        // 有些原包会把「自己的回环地址」写进 JSON（子服务的 /config 就是
         // http://127.0.0.1:<随机端口>/cms/<id>），壳子/浏览器拿到必然连不上。
         // 只在这类文本响应里把回环 host 换成「当前访问地址 + 模块前缀」，流与 Range 不动。
         if ((rewriteUrls || (rewriteManifest && /manifest\+json/i.test(ctype))) && req.method === 'GET' && !/text\/html/i.test(ctype) && /^(text\/|application\/(?:json|javascript|manifest\+json))/i.test(ctype)) {
@@ -271,7 +271,7 @@ h1{font-size:16px;margin:0 0 8px}p{color:#4E5969;margin:6px 0}code{background:#F
           });
           return;
         }
-        // 没开 bridgeRewrite 的页面（如 115 源服务）也要吃手机兜底：
+        // 没开 bridgeRewrite 的页面（如影视源服务）也要吃手机兜底：
         // 只把 HTML 缓冲下来注入样式，路径、接口、流全不动。
         if (!rewriteHtml && req.method === 'GET' && /text\/html/i.test(ctype)) {
           const chunks = [];

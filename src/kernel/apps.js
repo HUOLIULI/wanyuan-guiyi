@@ -134,7 +134,7 @@ export async function buildAppManifest(dir, opts = {}) {
       })(),
       seedFiles: app.seedFiles && typeof app.seedFiles === 'object' ? app.seedFiles : null,
       sources: Array.isArray(app.sources) ? app.sources : [],
-      // 子服务自己暴露一份 TVBox/T4 配置（如 hghubx 的 /config）：启动后按纯净/圣人分流并入源表，
+      // 子服务自己暴露一份 TVBox/T4 配置（子服务自带的 /config）：启动后按纯净/圣人分流并入源表，
       // 不用把 100 多个源的 api 一条条写进清单。
       sourceExport: app.sourceExport && typeof app.sourceExport === 'object'
         ? { path: String(app.sourceExport.path || ''), timeout: Number(app.sourceExport.timeout) || 20_000 }

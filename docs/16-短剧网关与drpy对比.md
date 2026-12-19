@@ -59,7 +59,7 @@ drpy-node 的强项集中在“单源 JS 运行时 + 源级代理 + 现成工具
 
 - `npm test`：166/166。
 - `npm run lint`：181 个文件通过。
-- `npm run arch`：278 条跨层 import，10 个模块清单正常。
+- `npm run arch`：300 条跨层 import，9 个模块清单正常。
 - `npm run ui`：264 个 id / 240 处引用 / 81 条接口调用 / 133 条路由。
 - 实测：
   - `/m/hongguo/health` 返回 `ok:true`，模式 `tvbox,bili,hongguo,renren,douyin`。

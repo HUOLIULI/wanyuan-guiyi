@@ -7,7 +7,7 @@
 ```text
 wanyuan/
 ├─ apps/
-│  ├─ builtin/          # 随包项目：jdd / danmu / music / hghubx，各有 app.json
+│  ├─ builtin/          # 随包项目：jdd / danmu / music / musicbox / hongguo，各有 app.json
 │  └─ local/            # 你自己的项目，一个项目一个目录
 │     ├─ README.md
 │     └─ my-app/
@@ -122,7 +122,7 @@ node src/index.js module logs my-app
 | `{dataDir}` | `data/modules/<id>` |
 | `{mainPort}` | 总服务端口（默认 7788） |
 
-`sourceExport` 用于「子服务自己会吐 TVBox/T4 配置」的项目（hghubx 就是这种）：启动成功后内核拉一次 `path`，把里面的站点 api 改写到 `/m/<id>/...`，按 `channel` 分纯净/成人入库；停用/卸载时按模块摘源，不残留。
+`sourceExport` 用于「子服务自己会吐 TVBox/T4 配置」的项目（影视网关就是这种）：启动成功后内核拉一次 `path`，把里面的站点 api 改写到 `/m/<id>/...`，按 `channel` 分纯净/成人入库；停用/卸载时按模块摘源，不残留。
 
 ## 七、自带前端的项目
 

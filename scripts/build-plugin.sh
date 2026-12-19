@@ -138,7 +138,7 @@ main.sources = [];
 fs.writeFileSync(path.join(app, 'config/sources.json'), JSON.stringify(main, null, 2));
 if ((iptv.sources || []).length) fs.copyFileSync(path.join(root, 'config/iptv.json'), path.join(app, 'config/iptv.json'));
 
-// 运行时源：只保留启用中的；模块托管的源（jdd / hghubx）由模块启动时自己导入，
+// 运行时源：只保留启用中的；模块托管的源（jdd / 红果）由模块启动时自己导入，
 // 不写进厂配置，否则第一次启动会多出一份同名的无哈希 id。
 const runtime = readJson(path.join(root, 'config/sources.runtime.json'), { sources: [] });
 const moduleManaged = new Set();

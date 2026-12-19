@@ -183,7 +183,7 @@ export function normalizeManifest(raw = {}, { dir = '', origin = '' } = {}) {
       // 子服务固定鉴权头（hongguo 的 Bearer），只由模块声明注入
       headers: svc.headers && typeof svc.headers === 'object' ? svc.headers : {},
       requireBins: Array.isArray(svc.requireBins) ? svc.requireBins.map(String) : [],
-      // 子服务自带「源清单」接口时，启动后自动拉取并入（hghubx 的 /config 就是这种）
+      // 子服务自带「源清单」接口时，启动后自动拉取并入（子服务自带的 /config 就是这种）
       sourceExport: svc.sourceExport && typeof svc.sourceExport === 'object' && svc.sourceExport.path
         ? { path: String(svc.sourceExport.path), timeout: Number(svc.sourceExport.timeout) || 20_000 }
         : null,

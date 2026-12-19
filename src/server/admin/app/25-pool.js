@@ -866,7 +866,7 @@
       if (note) {
         note.classList.toggle('hidden', Boolean(ai.ready));
         if (!ai.ready) note.textContent = '分类不可用：AI 服务和本地规则都没起来，请检查服务日志。';
-        else if (ai.local) note.textContent = '未接大模型：当前按站名 / 媒体类型 / 首屏样本走本地规则；在 config/sources.json 填 ai.baseUrl / ai.apiKey / ai.model 后重启即接入。';
+        else if (ai.local) note.textContent = '未接大模型：当前按站名 / 媒体类型 / 首屏样本走本地规则；在「技能与大模型」里填地址 / Key / 模型，保存即接入；也可改 config/sources.json。';
       }
       var aiBtn = $('#poolAi');
       if (aiBtn) aiBtn.title = ai.ready
