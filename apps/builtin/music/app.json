@@ -1,7 +1,7 @@
 {
   "id": "music",
-  "name": "LX 音乐（网页版 + 同步）",
-  "desc": "原 lx-music-sync-server：LX Music 的同步后端（歌单/收藏/自定义源），自带网页版可搜索、播放、管理歌单。原包启动，只监听回环，出口 /m/music/。",
+  "name": "同步曲库（后端）",
+  "desc": "兼容 LX Music 同步协议的曲库后端（歌单/收藏/自定义源）。只作为万源音乐前端的音源 provider，不再单独暴露网页版。",
   "dir": "../../../vendor/projects/lx-music-sync-server",
   "entry": "index.js",
   "healthPath": "/",
@@ -31,14 +31,9 @@
   "rewriteManifest": true,
   "outlets": [
     {
-      "label": "LX 网页版",
-      "path": "/m/music/",
-      "desc": "浏览器打开：搜索、播放、歌单与文件管理（账号 wanyuan / wanyuan）"
-    },
-    {
-      "label": "LX 同步地址",
+      "label": "同步地址",
       "path": "/m/music",
-      "desc": "LX Music 客户端填这里（账号 wanyuan / wanyuan）"
+      "desc": "外部 LX 兼容客户端填这里（账号 wanyuan / wanyuan）"
     }
   ],
   "apiIndex": [
@@ -60,5 +55,5 @@
     }
   ],
   "web": false,
-  "webEntry": "/m/music/"
+  "webEntry": ""
 }

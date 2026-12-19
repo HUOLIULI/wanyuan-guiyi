@@ -8,6 +8,7 @@ const HTML_ATTRS = new Set(['Html', 'html', 'innerHtml']);
 
 /** 判断规则形态。 */
 export function ruleKind(rule) {
+  if (typeof rule === 'function') return 'js';
   const s = String(rule ?? '').trim();
   if (!s) return 'empty';
   if (/^js:/i.test(s)) return 'js';

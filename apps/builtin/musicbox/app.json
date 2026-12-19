@@ -1,7 +1,7 @@
 {
   "id": "musicbox",
   "name": "多平台音乐聚合（Go）",
-  "desc": "内置 guohuiyuan/go-music-dl 的 Web 服务（AGPL-3.0，源码与许可见 vendor/projects/go-music-dl）：QQ、酷我、咪咕、酷狗、网易、B站等平台搜索与直链解析，Go 单文件启动，出口 /m/musicbox/。用于补齐 LX 单个平台出口失效时的播放兜底。",
+  "desc": "内置 go-music-dl 多平台解析服务（QQ/酷我/咪咕/酷狗/网易/B站），只作为万源音乐前端的多平台 provider 与播放兜底，不单独展示网页。",
   "dir": "../../../vendor/projects/go-music-dl",
   "bin": "music-dl",
   "args": [
@@ -34,13 +34,7 @@
   "infoRoot": false,
   "keepPrefix": true,
   "shim": false,
-  "outlets": [
-    {
-      "label": "多平台音乐台",
-      "path": "/m/musicbox/",
-      "desc": "Go 版 Web/TUI 音乐聚合：搜索、试听、歌单与下载"
-    }
-  ],
+  "outlets": [],
   "apiIndex": [
     {
       "path": "/m/musicbox/api/remote/search?q=晴天&limit=10&source=kuwo",
@@ -59,8 +53,8 @@
       "desc": "健康检查"
     }
   ],
-  "web": true,
-  "webEntry": "/m/musicbox/",
+  "web": false,
+  "webEntry": "",
   "requireArch": [
     "x64",
     "arm64"

@@ -955,6 +955,21 @@
       acts.append(testBtn);
     }
 
+    // 阅读/漫画/听书源多给一个 Web 源入口：同一个源直接给 DSPlayer 当网页源，
+    // 不再要求每个源都另写一份前端；影视仍以 T4 为主，避免播放协议被网页层削弱。
+    if (x.scope === 'reg' && ['novel', 'comic', 'audio', 'rss'].indexOf(x.mediaType) >= 0) {
+      var webBtn = el('button', { class: 'btn ghost', type: 'button', text: 'Web 源' });
+      webBtn.addEventListener('click', function(){
+        webBtn.disabled = true;
+        api('/api/v1/sources/' + encodeURIComponent(x.id) + '/web').then(function(d){
+          copyText(d && d.api || '', 'Web 源地址已复制，DSPlayer 新建 Web 源时填入');
+        }).catch(function(e){
+          toast(e.message || 'Web 源地址生成失败', true);
+        }).finally(function(){ webBtn.disabled = false; });
+      });
+      acts.append(webBtn);
+    }
+
     var credReady = x.loginReady || x.headerCredential;
     if (credReady) {
       var signed = !!(x.credential && (x.credential.hasToken || x.credential.hasHeaders));

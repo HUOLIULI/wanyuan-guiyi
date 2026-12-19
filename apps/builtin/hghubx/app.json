@@ -1,7 +1,7 @@
 {
   "id": "hghubx",
-  "name": "影视源本地服务（115 源合并版）",
-  "desc": "原 hghubx 影视源服务：115 个源合并去重，只有源状态页（无浏览/播放前端），启动后按纯净/成人自动并入 T4；原包启动，端口收口，出口 /m/hghubx/。",
+  "name": "影视源本地服务（状态页）",
+  "desc": "原 hghubx 影视源服务：保留 115 源状态页与人工检查入口；上游长期 401/503，已停止自动并入 T4，避免死源反复回灌。",
   "dir": "../../../vendor/projects/hghubx",
   "entry": "hghubx.js",
   "args": [
@@ -53,9 +53,5 @@
       "desc": "TVBox CMS 兼容接口"
     }
   ],
-  "rewriteUrls": true,
-  "sourceExport": {
-    "path": "/config",
-    "timeout": 20000
-  }
+  "rewriteUrls": true
 }

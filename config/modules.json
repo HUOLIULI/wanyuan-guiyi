@@ -45,11 +45,6 @@
       },
       "enabledAt": 1797396506110
     },
-    "theme": {
-      "enabled": true,
-      "installed": true,
-      "enabledAt": 1797395866484
-    },
     "jdd": {
       "enabled": true,
       "installed": true,
@@ -69,11 +64,6 @@
       "enabled": false,
       "installed": true,
       "enabledAt": 1797396268023
-    },
-    "demo-node": {
-      "enabled": true,
-      "installed": true,
-      "enabledAt": 1797427103227
     },
     "hghubx": {
       "enabled": true,

@@ -20,7 +20,9 @@ const SOURCE_NAMES = {
   qianqian: '千千',
   soda: '汽水'
 };
-const DEFAULT_SOURCES = ['kuwo', 'qq', 'migu', 'kugou', 'netease'];
+const ALL_SOURCES = ['kuwo', 'qq', 'migu', 'kugou', 'netease'];
+// 自动搜索/换源跳过咪咕：它的搜索接口会挂到 20s 以上，手动点“咪咕”仍可单独试。
+const DEFAULT_SOURCES = ['kuwo', 'qq', 'kugou', 'netease'];
 const SEARCH_TIMEOUT = 12_000;
 const INSPECT_TIMEOUT = 15_000;
 
@@ -227,6 +229,36 @@ export async function playlistMusicBox(ctx, { source, id, name, cover, creator, 
   return { online: true, source, id, name: name || '', songs, total: songs.length };
 }
 
+/** 歌词：musicbox 的 /lyric 直接回 LRC 文本，前端按时间轴渲染。
+ *  extra 必须原样带回，部分平台（QQ/酷狗）缺它就拿不到歌词。 */
+export async function lyricsMusicBox(ctx, { id, source, name, artist, album, extra } = {}) {
+  if (!source || !id) throw new AppError(ErrorCode.BAD_REQUEST, '缺少歌曲 source/id', 400);
+  let parsed = {};
+  if (extra) {
+    try {
+      parsed = typeof extra === 'string' ? JSON.parse(extra) : extra;
+    } catch {
+      parsed = {};
+    }
+  }
+  const { text } = await boxFetch(ctx, '/lyric', {
+    id,
+    source,
+    name: name || '',
+    artist: artist || '',
+    album: album || '',
+    extra: JSON.stringify(parsed || {})
+  }, INSPECT_TIMEOUT);
+  return {
+    online: true,
+    provider: 'musicbox',
+    source,
+    id,
+    format: /\[\d{1,2}:\d{2}/.test(text) ? 'lrc' : 'text',
+    lrc: String(text || '').trim()
+  };
+}
+
 function norm(text) {
   return String(text || '').toLowerCase().replace(/[\s（）()【】\[\]·・,，&/+-]/g, '');
 }
@@ -290,7 +322,19 @@ export async function resolveMusicBox(ctx, { name, artist, prefer = DEFAULT_SOUR
 export function registerMusic(router, ctx) {
   router.add('GET', '/api/v1/music/status', async () => {
     const port = portOf(ctx);
-    return { online: Boolean(port), port, sources: DEFAULT_SOURCES.map((id) => ({ id, name: SOURCE_NAMES[id] || id })) };
+    const lxInfo = ctx.modules?.get?.('music')?.statusInfo?.();
+    const lxPort = lxInfo?.service?.port;
+    return {
+      online: Boolean(port),
+      port,
+      // 前端“手动换源”只认这一份清单：LX 是完整曲库，musicbox 是跨平台兜底，
+      // 每个平台单独可点，避免把“自动换源”做成盲盒。
+      providers: [
+        { id: 'lx', name: '同步曲库', kind: 'library', online: Boolean(lxPort) },
+        ...ALL_SOURCES.map((id) => ({ id, name: SOURCE_NAMES[id] || id, kind: 'platform', online: Boolean(port) }))
+      ],
+      sources: ALL_SOURCES.map((id) => ({ id, name: SOURCE_NAMES[id] || id }))
+    };
   });
 
   router.add('GET', '/api/v1/music/search', async (req, url) => searchMusicBox(ctx, {
@@ -320,5 +364,14 @@ export function registerMusic(router, ctx) {
     artist: url.searchParams.get('artist') || '',
     prefer: url.searchParams.get('prefer') || '',
     limit: url.searchParams.get('limit') || 8
+  }));
+
+  router.add('GET', '/api/v1/music/lyrics', async (req, url) => lyricsMusicBox(ctx, {
+    id: url.searchParams.get('id') || '',
+    source: url.searchParams.get('source') || '',
+    name: url.searchParams.get('name') || '',
+    artist: url.searchParams.get('artist') || '',
+    album: url.searchParams.get('album') || '',
+    extra: url.searchParams.get('extra') || ''
   }));
 }

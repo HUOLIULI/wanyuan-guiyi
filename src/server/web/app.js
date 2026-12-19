@@ -25,7 +25,8 @@
     music: {
       queue: [], index: -1, songs: [], mode: 'board', boards: [], boardId: '', boardName: '', query: '', ready: false,
       boardPage: 1, boardPageSize: 30, searchAll: [], searchPage: 1, searchPageSize: 24, searchQ: '',
-      recs: [], recsAt: 0, recLoading: false, recActive: '', recName: ''
+      recs: [], recsAt: 0, recLoading: false, recActive: '', recName: '',
+      sourcePref: 'auto', lyric: null, lyricOn: false, lyricKey: '', lyricAt: 0, localFavs: []
     }
   };
 
@@ -76,7 +77,11 @@
    *  /app/ 时不存在。所有书架/壳子动作都必须先探测，不能无条件调用。 */
   function dsBridge() {
     var ds = window.ds;
-    return ds && (typeof ds.tab === 'function' || typeof ds.openVod === 'function') ? ds : null;
+    return ds && (
+      typeof ds.tab === 'function' ||
+      typeof ds.openVod === 'function' ||
+      (ds.shelf && (typeof ds.shelf.add === 'function' || typeof ds.shelf.open === 'function'))
+    ) ? ds : null;
   }
 
   var toastTimer = null;
@@ -94,18 +99,42 @@
     toastTimer = setTimeout(function () { el.classList.remove('on'); }, 2200);
   }
 
-  /** 壳子书架：DSPlayer 没有暴露 shelf.add，唯一稳定入口是切到它自己的书架 Tab。
-   *  前端只负责把用户送过去；真正的写入发生在壳子详情页的收藏动作。 */
+  /** 壳子书架：旧版 DSPlayer 没有 shelf.add，只能切到它自己的书架 Tab；
+   *  新版若注入 ds.shelf.add，就直接把当前书元数据写进书柜，再切过去。
+   *  两条路都先探测，绝不在普通浏览器里假写入。 */
+  function addDsShelf(detail) {
+    var ds = dsBridge();
+    if (!ds || !ds.shelf || typeof ds.shelf.add !== 'function' || !detail) return Promise.resolve(false);
+    var payload = {
+      vod_id: detail.id || '',
+      vod_name: detail.title || '',
+      vod_pic: detail.cover || '',
+      author: detail.author || '',
+      source_kind: detail.kind === '漫画' ? 'comic' : 'novel',
+      source_id: detail.sourceId || S.read.source || ''
+    };
+    return Promise.resolve(ds.shelf.add(payload)).then(function (r) {
+      if (r && r.ok === false) throw new Error(r.error || '书架写入失败');
+      toast('已加入 DSPlayer 书架');
+      return true;
+    }).catch(function (e) {
+      toast((e && e.message) || 'DSPlayer 书架写入失败');
+      return false;
+    });
+  }
+
   function openDsShelf() {
     var ds = dsBridge();
-    if (!ds || typeof ds.tab !== 'function') {
+    if (!ds || (typeof ds.tab !== 'function' && !(ds.shelf && typeof ds.shelf.open === 'function'))) {
       toast('当前不在 DSPlayer 内，先看本机书架');
       openShelfPanel();
       return;
     }
     try {
-      var ret = ds.tab('shelf');
-      if (ret && ret.catch) ret.catch(function (e) { toast((e && e.message) || 'DSPlayer 书架打不开'); });
+      var ret = ds.shelf && typeof ds.shelf.open === 'function' ? ds.shelf.open() : ds.tab('shelf');
+      if (ret && ret.then) ret.then(function (r) {
+        if (r && r.ok === false) toast(r.reason || 'DSPlayer 书架 Tab 未启用，请在设置里打开「书架」');
+      }).catch(function (e) { toast((e && e.message) || 'DSPlayer 书架打不开'); });
     } catch (e) {
       toast(e.message || 'DSPlayer 书架打不开');
     }
@@ -743,10 +772,19 @@
         $('#rdStart').onclick = function () { openChapter(0); };
         var add = $('#rdAddShelf');
         if (add) add.onclick = function () {
-          rememberRead();
-          add.textContent = '已加入';
           add.disabled = true;
-          toast('已加入本机书架');
+          var local = function (msg) {
+            rememberRead();
+            add.textContent = '已加入';
+            add.disabled = true;
+            toast(msg || '已加入本机书架');
+          };
+          // 壳内优先写 DSPlayer 书柜；桥不存在/旧版壳子时退回本机书架。
+          addDsShelf(d).then(function (ok) {
+            if (ok) { rememberRead(); add.textContent = '已加入'; add.disabled = true; return; }
+            add.disabled = false;
+            local(dsBridge() ? '已存本机书架；DSPlayer 书架需在详情页点收藏' : '');
+          });
         };
         var dss = $('#rdDsShelf');
         if (dss) {
@@ -1115,15 +1153,15 @@
   }
 
   function musicPing() {
-    $('#musicTip').textContent = '正在连 LX 同步服务…';
+    $('#musicTip').textContent = '正在连同步曲库…';
     subApi('ping').then(function () {
-      $('#musicTip').textContent = 'LX 同步服务 · ' + SUB.user;
+      $('#musicTip').textContent = '同步曲库 · ' + SUB.user;
       if (S.music.mode === 'board') { loadBoards(); loadRecommend(); }
       else if (!S.music.songs.length) $('#musicList').innerHTML = '<div class="empty"><b>搜一首歌</b><span>输入歌名或歌手，回车开始</span></div>';
     }).catch(function (e) {
-      $('#musicBoard').innerHTML = '<div class="board-empty"><b>LX 服务未就绪</b><span class="err">' + esc(e.message) + '</span></div>';
+      $('#musicBoard').innerHTML = '<div class="board-empty"><b>同步曲库未就绪</b><span class="err">' + esc(e.message) + '</span></div>';
       api('/api/v1/music/status', {}, 8000).then(function (st) {
-        if (st && st.online) $('#musicTip').textContent = 'LX 未就绪 · 多平台搜索与播放仍可用';
+        if (st && st.online) $('#musicTip').textContent = '同步曲库未就绪 · 多平台搜索与播放仍可用';
         else $('#musicTip').innerHTML = '<span class="err">音乐服务未就绪：' + esc(e.message) + '</span>';
       }).catch(function () {
         $('#musicTip').innerHTML = '<span class="err">音乐服务未就绪：' + esc(e.message) + '</span>';
@@ -1179,6 +1217,77 @@
     if (s && s.sourceName) return s.sourceName;
     var m = String(s && s.id || '').match(/^(kw|kg|tx|wy|mg|qq)_/i);
     return m ? ({ kw: '酷我', kg: '酷狗', tx: 'QQ', wy: '网易', mg: '咪咕', qq: 'QQ' }[m[1].toLowerCase()] || '') : '';
+  }
+
+  /** LX 曲目补上 provider：前端后面收藏/歌词/换源都按这个字段分流。 */
+  function normalizeLx(s) {
+    if (!s || !s.id) return s;
+    s.provider = 'lx';
+    s.title = s.title || s.name || '';
+    if (!s.sourceName) s.sourceName = '曲库';
+    return s;
+  }
+
+  var SOURCE_LABELS = { auto: '自动', kuwo: '酷我', qq: 'QQ', migu: '咪咕', kugou: '酷狗', netease: '网易', lx: '曲库' };
+
+  function musicSourceLabel(id) {
+    return SOURCE_LABELS[id] || id || '自动';
+  }
+
+  function paintSourceBtn() {
+    var btn = $('#nowSource');
+    if (!btn) return;
+    var pref = S.music.sourcePref || 'auto';
+    btn.disabled = !currentSong();
+    btn.querySelector('span').textContent = musicSourceLabel(pref);
+    btn.classList.toggle('on', pref !== 'auto');
+    var pop = $('#nowSrcPop');
+    if (pop) {
+      Array.prototype.forEach.call(pop.querySelectorAll('button'), function (b) {
+        b.classList.toggle('on', b.getAttribute('data-src') === pref);
+      });
+    }
+  }
+
+  function favKey(s) {    return String((s && s.provider) || 'lx') + '|' + String((s && s.id) || '');
+  }
+
+  function loadLocalFavs() {
+    try {
+      var list = JSON.parse(localStorage.getItem('wy-music-fav') || '[]');
+      S.music.localFavs = Array.isArray(list) ? list.filter(function (x) { return x && x.id; }) : [];
+    } catch (e) {
+      S.music.localFavs = [];
+    }
+    return S.music.localFavs;
+  }
+
+  function localFav(s) {
+    if (!s || !s.id) return null;
+    var key = favKey(s);
+    return loadLocalFavs().filter(function (x) { return favKey(x) === key; })[0] || null;
+  }
+
+  function isFaved(s) {
+    return !!(s && (s.starred || localFav(s)));
+  }
+
+  function writeLocalFav(s, on) {
+    var list = loadLocalFavs().slice();
+    var key = favKey(s);
+    list = list.filter(function (x) { return favKey(x) !== key; });
+    if (on) {
+      var copy = {};
+      Object.keys(s).forEach(function (k) {
+        if (k === 'fallback') return;
+        copy[k] = s[k];
+      });
+      copy.starred = true;
+      copy.favAt = Date.now();
+      list.unshift(copy);
+    }
+    S.music.localFavs = list.slice(0, 200);
+    try { localStorage.setItem('wy-music-fav', JSON.stringify(S.music.localFavs)); } catch (e) { /* 无痕模式忽略 */ }
   }
 
   function trackMeta(s) {
@@ -1267,7 +1376,7 @@
 
   function loadBoards() {
     if (S.music.boards.length) { renderBoard(); return; }
-    $('#musicBoard').innerHTML = '<div class="board-empty"><b>正在取榜单…</b><span>从 LX 同步服务读取公开榜单</span></div>';
+    $('#musicBoard').innerHTML = '<div class="board-empty"><b>正在取榜单…</b><span>从同步曲库读取公开榜单</span></div>';
     subApi('getPlaylists').then(function (res) {
       var raw = (res.playlists && res.playlists.playlist) || [];
       if (!Array.isArray(raw)) raw = raw ? [raw] : [];
@@ -1276,7 +1385,7 @@
       S.music.boards = mine.concat(boards);
       loadRecommend();
       if (!boards.length) {
-        $('#musicBoard').innerHTML = '<div class="board-empty"><b>榜单还没开</b><span>LX 的公开榜单开关没打开，仍可直接搜歌。</span>' +
+        $('#musicBoard').innerHTML = '<div class="board-empty"><b>榜单还没开</b><span>曲库公开榜单开关没打开，仍可直接搜歌。</span>' +
           '<div style="margin-top:14px"><button class="btn primary" id="boardToSearch">去搜索</button></div></div>';
         var b = $('#boardToSearch');
         if (b) b.onclick = function () { setMusicMode('search'); $('#musicQ').focus(); };
@@ -1300,7 +1409,7 @@
     var today = new Date();
     var date = today.getFullYear() + '.' + String(today.getMonth() + 1).padStart(2, '0') + '.' + String(today.getDate()).padStart(2, '0');
     $('#musicBoard').innerHTML =
-      '<div class="board-head"><div class="board-head-main"><span class="eyebrow">LX CHARTS / DAILY</span><h1>音乐榜单</h1>' +
+      '<div class="board-head"><div class="board-head-main"><span class="eyebrow">CHARTS / DAILY</span><h1>音乐榜单</h1>' +
       '<p id="boardSub">' + esc(boardDisplay(activeBoard)) + ' · 实时热歌</p></div>' +
       '<div class="board-head-side"><div class="board-date">' + date + ' · ' + boards.length + ' 个歌单</div>' +
       '<button class="btn sm primary" id="boardPlayAll" type="button">' + ICONS.play + '<span>播放全部</span></button></div></div>' +
@@ -1344,11 +1453,15 @@
       var p = res.playlist || {};
       var entries = p.entry || [];
       if (!Array.isArray(entries)) entries = entries ? [entries] : [];
+      entries = entries.map(normalizeLx);
+      // 「我的喜爱」把本机收藏并进来：多平台曲目没有 LX 星标，但用户仍然应该
+      // 在这里看到自己收藏过的歌，而不是被 provider 挡在门外。
+      if (id === 'love') entries = uniqueTracks(loadLocalFavs().concat(entries));
       S.music.songs = entries;
       S.music.index = -1;
       S.music.boardName = boardDisplay({ ...board, name: p.name || board.name });
       if (sub) sub.textContent = S.music.boardName + ' · 共 ' + entries.length + ' 首';
-      $('#musicTip').textContent = 'LX 同步服务 · ' + S.music.boardName + ' ' + entries.length + ' 首';
+      $('#musicTip').textContent = '同步曲库 · ' + S.music.boardName + ' ' + entries.length + ' 首';
       renderBoardBody();
     }).catch(function (e) {
       $('#boardBody').innerHTML = '<div class="board-empty"><b>这个榜单没取到</b><span class="err">' + esc(e.message) + '</span>' +
@@ -1452,7 +1565,7 @@
     var start = (page - 1) * size;
     var pageSongs = all.slice(start, start + size);
     S.music.songs = all;
-    var tip = 'LX + 多平台 · 合并后 ' + all.length + ' 首';
+    var tip = '曲库 + 多平台 · 合并后 ' + all.length + ' 首';
     $('#musicTip').textContent = tip;
     $('#musicList').innerHTML = '<div class="search-head"><div><span class="eyebrow">SEARCH RESULT / MULTI-SOURCE</span>' +
       '<b>“' + esc(S.music.searchQ) + '”</b><span>共 ' + all.length + ' 首 · 第 ' + page + ' / ' + totalPages + ' 页 · 同曲版本已合并</span></div>' +
@@ -1482,11 +1595,11 @@
     S.music.searchPage = 1;
     S.music.searchAll = [];
     setMusicMode('search', false);
-    $('#musicList').innerHTML = '<div class="empty"><b>搜索中…</b><span>正在向 LX + 多平台曲库取结果</span></div>';
+    $('#musicList').innerHTML = '<div class="empty"><b>搜索中…</b><span>正在向曲库 + 多平台取结果</span></div>';
     var lx = subApi('search3', { query: q, songCount: 80, artistCount: 0, albumCount: 0 })
-      .then(function (res) { return (res.searchResult3 && res.searchResult3.song) || []; })
+      .then(function (res) { return ((res.searchResult3 && res.searchResult3.song) || []).map(normalizeLx); })
       .catch(function () { return []; });
-    var box = api('/api/v1/music/search', { q: q, limit: 50, page: 1, sources: 'kuwo,qq,migu,kugou,netease' }, 16000)
+    var box = api('/api/v1/music/search', { q: q, limit: 50, page: 1, sources: 'kuwo,qq,kugou,netease' }, 16000)
       .then(function (res) { return (res && res.songs) || []; })
       .catch(function () { return []; });
     Promise.all([lx, box]).then(function (both) {
@@ -1501,7 +1614,7 @@
       }
       var lxCount = (both[0] || []).length;
       var boxCount = (both[1] || []).length;
-      $('#musicTip').textContent = 'LX ' + lxCount + ' 首 · 多平台 ' + boxCount + ' 首 · 合并后 ' + songs.length + ' 首';
+      $('#musicTip').textContent = '曲库 ' + lxCount + ' 首 · 多平台 ' + boxCount + ' 首 · 合并后 ' + songs.length + ' 首';
       renderSearchPage();
     }).catch(function (e) {
       $('#musicList').innerHTML = '<div class="empty"><b>搜索失败</b><span class="err">' + esc(e.message) + '</span></div>';
@@ -1575,6 +1688,7 @@
     if (dur) dur.textContent = fmtDur(d);
     var seek = $('#nowSeek');
     if (seek && document.activeElement !== seek) seek.value = d ? String(Math.round(t / d * 1000)) : '0';
+    paintLyricHighlight(t);
   }
 
   function paintQueue() {
@@ -1605,6 +1719,125 @@
     host.innerHTML = '<div class="nq-head"><span>接下来</span><em>' + rows.length + ' 首</em></div>' + rows.join('');
   }
 
+  function parseLyricText(text) {
+    var raw = String(text || '').replace(/\r/g, '').trim();
+    if (!raw) return [];
+    var out = [];
+    raw.split('\n').forEach(function (line) {
+      var stamps = [];
+      var rest = line;
+      var m;
+      var re = /\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
+      while ((m = re.exec(line))) {
+        var frac = m[3] ? Number(('0.' + m[3]).slice(0, 4)) : 0;
+        stamps.push(Number(m[1]) * 60 + Number(m[2]) + frac);
+        rest = line.slice(re.lastIndex);
+      }
+      var body = rest.replace(/^\s+|\s+$/g, '');
+      if (!body || /^\[[a-z]+:/i.test(line)) return;
+      if (!stamps.length) stamps = [out.length * 4];
+      stamps.forEach(function (t) { out.push({ t: t, text: body }); });
+    });
+    return out.sort(function (a, b) { return a.t - b.t; });
+  }
+
+  function lyricEmpty(msg) {
+    var body = $('#nowLrcBody');
+    if (body) body.innerHTML = '<div class="now-lyric-empty">' + esc(msg || '暂无歌词') + '</div>';
+  }
+
+  function paintLyricHighlight(forceTime) {
+    var data = S.music.lyric;
+    if (!data || !data.lines || !data.lines.length) return;
+    var a = AUDIO || $('#nowAudio');
+    var t = Number(forceTime);
+    if (!isFinite(t)) t = Number(a && a.currentTime) || 0;
+    var idx = -1;
+    for (var i = 0; i < data.lines.length; i++) {
+      if (data.lines[i].t <= t + 0.12) idx = i;
+      else break;
+    }
+    if (idx === data.at) return;
+    data.at = idx;
+    var rows = $$('#nowLrcBody p');
+    rows.forEach(function (p, k) { p.classList.toggle('on', k === idx); });
+    var on = rows[idx];
+    var body = $('#nowLrcBody');
+    if (on && body && S.music.lyricOn) {
+      var top = on.offsetTop - body.clientHeight / 2 + on.offsetHeight / 2;
+      body.scrollTop = Math.max(0, top);
+    }
+  }
+
+  function renderLyrics(lines) {
+    var body = $('#nowLrcBody');
+    if (!body) return;
+    S.music.lyric = { lines: lines || [], at: -2 };
+    if (!lines || !lines.length) { lyricEmpty('纯音乐 / 暂无歌词'); return; }
+    body.innerHTML = lines.map(function (x, i) {
+      return '<p data-i="' + i + '">' + esc(x.text) + '</p>';
+    }).join('');
+    paintLyricHighlight(0);
+  }
+
+  function loadLyrics() {
+    var s = currentSong();
+    if (!s || !s.id) { lyricEmpty('先播放一首歌'); return; }
+    var key = favKey(s);
+    var body = $('#nowLrcBody');
+    if (S.music.lyricKey === key && S.music.lyric && Date.now() - S.music.lyricAt < 600000) {
+      renderLyrics(S.music.lyric.lines || []);
+      return;
+    }
+    S.music.lyricKey = key;
+    S.music.lyricAt = Date.now();
+    if (body) body.innerHTML = '<div class="now-lyric-empty">正在加载歌词…</div>';
+    var title = s.title || s.name || '';
+    var done = function (text) {
+      if (favKey(currentSong()) !== key) return;
+      renderLyrics(parseLyricText(text));
+    };
+    if (s.provider === 'musicbox') {
+      api('/api/v1/music/lyrics', {
+        id: s.id,
+        source: s.source || s.platform || '',
+        name: title,
+        artist: s.artist || '',
+        album: s.album || '',
+        extra: s.extra ? (typeof s.extra === 'string' ? s.extra : JSON.stringify(s.extra)) : ''
+      }, 16000).then(function (res) { done(res && res.lrc); }).catch(function (e) {
+        lyricEmpty('歌词加载失败：' + (e.message || '未知错误'));
+      });
+      return;
+    }
+    subApi('getLyrics', { artist: s.artist || '', title: title }).then(function (res) {
+      var l = res.lyrics || {};
+      done(l.value || l.lyrics || l.text || '');
+    }).catch(function () {
+      // LX 没收录时用多平台补：拿同名曲目的歌词，比直接空着有用。
+      api('/api/v1/music/resolve', { name: title, artist: s.artist || '', prefer: 'kuwo,qq,kugou,netease', limit: 8 }, 18000)
+        .then(function (alt) {
+          if (!alt || !alt.id) throw new Error('无匹配歌词');
+          return api('/api/v1/music/lyrics', {
+            id: alt.id, source: alt.source || '', name: alt.name || title, artist: alt.artist || s.artist || '',
+            album: alt.album || '', extra: alt.extra ? JSON.stringify(alt.extra) : ''
+          }, 16000);
+        }).then(function (res) { done(res && res.lrc); })
+        .catch(function () { lyricEmpty('暂无歌词'); });
+    });
+  }
+
+  function toggleLyrics(open) {
+    var host = $('#nowLrc');
+    var btn = $('#nowLyric');
+    if (!host) return;
+    var next = open === undefined ? host.hidden : !!open;
+    host.hidden = !next;
+    S.music.lyricOn = next;
+    if (btn) { btn.classList.toggle('on', next); btn.setAttribute('aria-expanded', next ? 'true' : 'false'); }
+    if (next) loadLyrics();
+  }
+
   function paintNow() {
     var host = $('#musicNow');
     var s = currentSong();
@@ -1616,6 +1849,7 @@
       $('#nowQuality').textContent = '';
       setNowArt('');
       paintFav();
+      paintSourceBtn();
       paintTransport();
       paintQueue();
       updateProgress();
@@ -1627,55 +1861,98 @@
     $('#nowQuality').textContent = [qualityOf(s), sourceOf(s)].filter(Boolean).join(' · ');
     setNowArt(songCover(s));
     paintFav();
+    paintSourceBtn();
     paintTransport();
     paintQueue();
+    paintLyricHighlight();
     updateProgress();
   }
 
   /** 当前平台直链失效时，用同曲名/歌手找另一平台的可播版本。
    *  先走 Go 多平台聚合（酷我/QQ/咪咕），再退回 LX 的 kw_ 搜索。 */
-  function switchPlaybackSource(s) {
+  function rememberPosition(a) {
+    var at = Number(a && a.currentTime) || 0;
+    if (!at) return null;
+    return function () {
+      try {
+        if (Number(a.duration) > at) a.currentTime = at;
+      } catch (e) { /* 某些流不支持 seek，忽略 */ }
+    };
+  }
+
+  function playResolved(res, label, atFn) {
+    var a = AUDIO || $('#nowAudio');
+    var s = currentSong();
+    res = res || {};
+    if (s) s.fallback = res;
+    a.src = res.streamPath ? withModuleToken(res.streamPath) : subUrl('stream', { id: res.id, maxBitrate: 320 });
+    a.load();
+    if (atFn) a.addEventListener('loadedmetadata', atFn, { once: true });
+    $('#nowQuality').textContent = [qualityOf(s), res.sourceName || label, res.bitrate ? res.bitrate + 'k' : ''].filter(Boolean).join(' · ');
+    var p = a.play();
+    if (p && p.catch) p.catch(function () { paintTransport(); });
+  }
+
+  /** 手动换源：auto 走多平台全量，指定平台只认该平台，lx 走 LX 曲库。
+   *  手动失败不会静默跳回别家，避免“点了酷我实际播 QQ”的假象。 */
+  function switchPlaybackSource(s, prefer, manual) {
     var title = s.title || s.name || '';
     var q = [title, s.artist].filter(Boolean).join(' ').trim();
     if (!q) { $('#musicTip').innerHTML = '<span class="err">这首暂时没有可用音源</span>'; return; }
-    $('#musicTip').textContent = '当前音源不可用，正在自动换源…';
+    prefer = prefer || 'auto';
+    var auto = prefer === 'auto';
+    var a = AUDIO || $('#nowAudio');
+    var keepAt = rememberPosition(a);
+    if (manual) {
+      S.music.sourcePref = prefer;
+      try { localStorage.setItem('wy-music-src', prefer); } catch (e) { /* ignore */ }
+    }
+    paintSourceBtn();
+    $('#musicTip').textContent = auto ? '正在自动换源…' : '正在切换到' + musicSourceLabel(prefer) + '…';
+
+    var lxFallback = function () {
+      return subApi('search3', { query: q, songCount: 20, artistCount: 0, albumCount: 0 })
+        .then(function (res) {
+          var list = ((res.searchResult3 && res.searchResult3.song) || []).map(normalizeLx);
+          var alt = list.filter(function (x) { return x && x.id && x.id !== s.id; }).sort(function (x, y) {
+            var rank = function (z) { return /^kw_/i.test(z.id) ? 0 : (/^mg_/i.test(z.id) ? 1 : 2); };
+            return rank(x) - rank(y);
+          })[0];
+          if (!alt) throw new Error('曲库也没有备用音源');
+          delete s.fallback;
+          playResolved({ id: alt.id, sourceName: sourceOf(alt) || '曲库', bitrate: 320 }, '曲库', keepAt);
+          $('#musicTip').textContent = '已切换到' + (sourceOf(alt) || '曲库') + '音源';
+        });
+    };
+
+    if (prefer === 'lx') {
+      lxFallback().catch(function (e) {
+        $('#musicTip').innerHTML = '<span class="err">切换失败：' + esc(e.message || '曲库无可用音源') + '</span>';
+        paintTransport();
+      });
+      return;
+    }
+
     api('/api/v1/music/resolve', {
       name: title,
       artist: s.artist || '',
-      prefer: 'kuwo,qq,migu,kugou,netease',
+      prefer: auto ? 'kuwo,qq,migu,kugou,netease' : prefer,
       limit: 10
     }, 22000).then(function (alt) {
-      if (!alt || !alt.streamPath) throw new Error('no box source');
-      var a = AUDIO || $('#nowAudio');
-      s.fallback = alt;
-      a.src = withModuleToken(alt.streamPath);
-      a.load();
-      $('#nowQuality').textContent = [qualityOf(s), sourceOf(s)].filter(Boolean).join(' · ') + ' · 自动换源';
-      $('#musicTip').textContent = '已自动切换到' + (alt.sourceName || '多平台') + '音源';
-      var p = a.play();
-      if (p && p.catch) p.catch(function () { paintTransport(); });
-    }).catch(function () {
-      // 多平台没解析到，再退回 LX 里更稳的 kw_ 出口。
-      return subApi('search3', { query: q, songCount: 20, artistCount: 0, albumCount: 0 })
-        .then(function (res) {
-          var list = (res.searchResult3 && res.searchResult3.song) || [];
-          var alt = list.filter(function (x) { return x && x.id && x.id !== s.id; }).sort(function (a, b) {
-            var rank = function (x) { return /^kw_/i.test(x.id) ? 0 : (/^mg_/i.test(x.id) ? 1 : 2); };
-            return rank(a) - rank(b);
-          })[0];
-          if (!alt) throw new Error('no alternative source');
-          var a = AUDIO || $('#nowAudio');
-          delete s.fallback;
-          a.src = subUrl('stream', { id: alt.id, maxBitrate: 320 });
-          a.load();
-          $('#nowQuality').textContent = [qualityOf(alt), sourceOf(alt)].filter(Boolean).join(' · ') + ' · 自动换源';
-          $('#musicTip').textContent = '已自动切换到' + (sourceOf(alt) || '备用') + '音源';
-          var p = a.play();
-          if (p && p.catch) p.catch(function () { paintTransport(); });
-        });
-    }).catch(function () {
-      $('#musicTip').innerHTML = '<span class="err">这首暂时没有可用音源，换一首或换个平台试试</span>';
-      paintTransport();
+      if (!alt || !alt.streamPath) throw new Error('该平台没有解析到可播地址');
+      playResolved(alt, alt.sourceName || musicSourceLabel(prefer), keepAt);
+      $('#musicTip').textContent = (manual ? '已手动切换到' : '已自动切换到') + (alt.sourceName || musicSourceLabel(prefer)) + '音源';
+    }).catch(function (e) {
+      if (!auto) {
+        $('#musicTip').innerHTML = '<span class="err">' + esc(musicSourceLabel(prefer)) + '切换失败：' + esc(e.message || '无可用音源') + '</span>';
+        paintTransport();
+        return;
+      }
+      // 自动模式才允许兜底 LX；手动模式让用户明确看到失败。
+      return lxFallback().catch(function () {
+        $('#musicTip').innerHTML = '<span class="err">这首暂时没有可用音源，换一首或换个平台试试</span>';
+        paintTransport();
+      });
     });
   }
 
@@ -1708,8 +1985,8 @@
     var btn = $('#nowFav');
     if (!btn) return;
     var s = currentSong();
-    var on = !!(s && s.starred);
-    btn.disabled = !s || s.provider === 'musicbox';
+    var on = isFaved(s);
+    btn.disabled = !s;
     btn.classList.toggle('on', on);
     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     var label = btn.querySelector('span');
@@ -1720,23 +1997,19 @@
   function toggleFav() {
     var s = currentSong();
     if (!s || !s.id) return;
-    if (s.provider === 'musicbox') {
-      $('#musicTip').textContent = '多平台曲目暂不支持收藏；在 LX 曲目里收藏会同步到「我的喜爱」';
-      return;
-    }
-    var next = !s.starred;
+    var next = !isFaved(s);
     var btn = $('#nowFav');
     if (btn) btn.disabled = true;
-    subApi(next ? 'star' : 'unstar', { id: s.id })
-      .then(function () {
-        s.starred = next;
-        paintFav();
-        $('#musicTip').textContent = next ? '已收藏到「我的喜爱」' : '已取消收藏';
-      })
-      .catch(function (e) {
-        if (btn) btn.disabled = false;
-        $('#musicTip').innerHTML = '<span class="err">收藏失败：' + esc(e.message) + '</span>';
-      });
+    // 本机收藏先落盘：多平台曲目没有星标接口，也必须能进「我的喜爱」。
+    writeLocalFav(s, next);
+    s.starred = next;
+    paintFav();
+    if (btn) btn.disabled = false;
+    $('#musicTip').textContent = next ? '已收藏到「我的喜爱」' : '已取消收藏';
+    // LX 曲目再同步一次服务端星标；失败不回滚本地，离线也能保留。
+    if (s.provider !== 'musicbox') {
+      subApi(next ? 'star' : 'unstar', { id: s.id }).catch(function () { /* 本地已生效 */ });
+    }
   }
 
   function setNowExpanded(open) {
@@ -1751,6 +2024,8 @@
     AUDIO = $('#nowAudio');
     if (!AUDIO) return;
     AUDIO.volume = MUSIC_VOL / 100;
+    try { S.music.sourcePref = localStorage.getItem('wy-music-src') || 'auto'; } catch (e) { /* ignore */ }
+    if (!SOURCE_LABELS[S.music.sourcePref]) S.music.sourcePref = 'auto';
     var vol = $('#nowVol');
     if (vol) vol.value = String(MUSIC_VOL);
     AUDIO.addEventListener('timeupdate', updateProgress);
@@ -1795,6 +2070,40 @@
     };
     var fav = $('#nowFav');
     if (fav) fav.onclick = toggleFav;
+    var sourceBtn = $('#nowSource');
+    var sourcePop = $('#nowSrcPop');
+    if (sourceBtn && sourcePop) {
+      sourceBtn.onclick = function (e) {
+        e.stopPropagation();
+        sourcePop.hidden = !sourcePop.hidden;
+        sourceBtn.setAttribute('aria-expanded', sourcePop.hidden ? 'false' : 'true');
+        $('#musicNow').classList.toggle('src-open', !sourcePop.hidden);
+      };
+      sourcePop.onclick = function (e) {
+        var b = e.target.closest('[data-src]');
+        if (!b) return;
+        var s = currentSong();
+        if (!s) { $('#musicTip').textContent = '先播放一首歌再换源'; return; }
+        sourcePop.hidden = true;
+        sourceBtn.setAttribute('aria-expanded', 'false');
+        $('#musicNow').classList.remove('src-open');
+        switchPlaybackSource(s, b.getAttribute('data-src'), true);
+      };
+      document.addEventListener('click', function (e) {
+        if (sourcePop.hidden) return;
+        if (sourcePop.contains(e.target) || sourceBtn.contains(e.target)) return;
+        sourcePop.hidden = true;
+        sourceBtn.setAttribute('aria-expanded', 'false');
+        $('#musicNow').classList.remove('src-open');
+      });
+    }
+    var lyricBtn = $('#nowLyric');
+    if (lyricBtn) lyricBtn.onclick = function () {
+      if (window.matchMedia('(max-width: 800px)').matches && !$('#musicNow').classList.contains('expanded')) setNowExpanded(true);
+      toggleLyrics();
+    };
+    var lrcClose = $('#nowLrcClose');
+    if (lrcClose) lrcClose.onclick = function () { toggleLyrics(false); };
     var queue = $('#nowQueue');
     if (queue) queue.onclick = function (e) {
       var row = e.target.closest('[data-qi]');
@@ -1925,7 +2234,17 @@
   loadDiscover();
   loadSources().then(function () {
     switchTab((location.hash || '').replace('#', '') || 'read');
-    // 深链：/app/?q=剑来 直接出结果，/app/?open=<源id>|<条目id> 直接开详情
+    // 深链：/app/?source=<源id> 直接把该源当 Web 源打开；?q= 搜索；?open=源|条目 开详情
+    var src0 = params.get('source');
+    if (src0) {
+      var hit = S.sources.filter(function (s) { return s.id === src0; })[0];
+      if (hit && ['novel', 'comic', 'audio', 'rss'].indexOf(hit.mediaType) >= 0) {
+        S.read.source = src0;
+        setReadMode('discover', { render: false });
+        renderSources('read', S.sources.filter(function (s) { return ['novel', 'comic', 'audio', 'rss'].indexOf(s.mediaType) >= 0; }));
+        browseSource({ source: src0, page: 1 });
+      }
+    }
     var q0 = params.get('q');
     if (q0) { $('#readQ').value = q0; setReadMode('search', { render: false }); searchRead(); }
     applyDeepLink();

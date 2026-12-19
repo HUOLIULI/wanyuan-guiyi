@@ -250,7 +250,9 @@ export class SourceRegistry {
       }
     }
     if (old) {
-      // 同 id 且同接入点：视为热更新
+      // 同 id 且同接入点：视为热更新。模块重导时上游清单总带 enabled:true，
+      // 不能用它覆盖用户在源池里的停用选择；启停只由显式 PATCH/bulk 改。
+      if (entry.module && old.module && entry.module === old.module) entry.enabled = old.enabled;
       entry.enabled = entry.enabled ?? old.enabled;
       this.entries.delete(entry.id);
     }

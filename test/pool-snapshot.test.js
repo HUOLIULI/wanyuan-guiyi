@@ -26,3 +26,18 @@ test('源池快照是接入页计数的唯一口径', async () => {
   assert.equal(out.stats.registryPureUntrusted, 2);
   assert.equal(out.stats.registryPureUntrusted + out.stats.trusted, out.stats.registryPure);
 });
+
+test('Web 源入口复用 /app/?source= 并带当前 token', async () => {
+  const { webSourceOf } = await import('../src/server/pool.js');
+  const out = webSourceOf(
+    { id: '书源 1', name: '山海', mediaType: 'novel', engine: 'legado' },
+    'http://127.0.0.1:7788',
+    'wy-test'
+  );
+  assert.equal(out.ok, true);
+  assert.equal(out.type, 3);
+  assert.equal(out.name, '山海');
+  assert.match(out.api, /^http:\/\/127\.0\.0\.1:7788\/app\/\?source=/);
+  assert.match(out.api, /token=wy-test$/);
+  assert.ok(out.api.includes(encodeURIComponent('书源 1')));
+});

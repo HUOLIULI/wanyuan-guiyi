@@ -128,18 +128,21 @@
     var d = modState.data;
     if (!host || !d) return;
     var shortNames = {
-      jdd: '聚多多', hghubx: '影视源', music: 'LX 原版',
+      jdd: '聚多多', hghubx: '影视源', music: '曲库后端',
       musicbox: '多平台音乐', hongguo: '短剧网关', danmu: '弹幕接口'
     };
     // 前端入口固定放最前：阅读和音乐是成品页面，不该只在模块树里翻。
     // 后面再把所有已就绪的子服务列出来；没有 webEntry 的（短剧网关/弹幕）落到接口根。
     var items = [
       { name: '万源前端 · 阅读', short: '阅读', path: '/app/', desc: 'Legado 书源', icon: 'book' },
-      { name: '万源前端 · 音乐', short: '音乐', path: '/app/#music', desc: 'LX 榜单 / 播放', icon: 'music' }
+      { name: '万源前端 · 音乐', short: '音乐', path: '/app/#music', desc: '聚合音源 · 换源 · 歌词', icon: 'music' }
     ];
     (d.modules || []).forEach(function(root){
       (root.children || []).forEach(function(m){
         if (!m.installed || !isLive(m) || m.kind === 'native') return;
+        // 音乐只走万源前端：LX / musicbox 的后端保留，但不再把它们的原版网页
+        // 暴露成入口，避免同一件事出现两个界面。
+        if (m.id === 'music' || m.id === 'musicbox') return;
         var entry = m.webEntry || ('/m/' + m.id + '/');
         items.push({
           name: m.name,
@@ -344,16 +347,17 @@
       }
     }
     if ((m.kind === 'service' || m.kind === 'binary') && m.installed && isLive(m)) {
-      // 有 webEntry 的项目（聚多多 / LX / hghubx）直接打开它自己的网页；
-      // 没有网页界面的（弹幕）才落到接口索引，别把「有前端」的也标成「接口」。
+      // 有 webEntry 的项目（聚多多 / 曲库 / hghubx）直接打开它自己的网页；
+      // 音乐两个模块只作为后端 provider，按钮统一回万源音乐前端，不再弹原版页面。
       var entry = m.webEntry || '';
+      if (m.id === 'music' || m.id === 'musicbox') entry = '/app/#music';
       actions.append(el('a', {
         class: 'btn mini',
         href: withToken(entry || ('/m/' + m.id + '/')),
         target: '_blank',
         rel: 'noopener',
         text: entry || !m.infoRoot ? '打开' : '接口',
-        title: entry ? '打开项目自带网页' : (m.infoRoot ? '这个服务没有网页界面，按钮打开的是接口索引' : '打开模块页面')
+        title: entry ? '打开万源前端' : (m.infoRoot ? '这个服务没有网页界面，按钮打开的是接口索引' : '打开模块页面')
       }));
     }
     if (m.installed && m.upstream && m.upstream.status === 'behind' && m.upstream.kind === 'code') {

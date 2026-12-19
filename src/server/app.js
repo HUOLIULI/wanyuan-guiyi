@@ -247,6 +247,13 @@ export function createServer(ctx) {
       }
 
       // ---- 管理页 ----
+      // 老入口 /admin 与 /admin/ 都 302 到根路径，避免用户按习惯访问时吃 404。
+      if (isRead && (pathname === '/admin' || pathname === '/admin/')) {
+        res.statusCode = 302;
+        res.setHeader('location', `/${url.search || ''}`);
+        res.end();
+        return;
+      }
       if (isRead && pathname === '/') {
         // 管理台升级后旧页面会缓存住脚本，出现「代码改了界面没变」，直接禁缓存
         res.setHeader('cache-control', 'no-store, must-revalidate');

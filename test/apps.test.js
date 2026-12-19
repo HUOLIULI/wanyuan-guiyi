@@ -64,10 +64,10 @@ test('端口收口：写死 19999 + 0.0.0.0 的原包也会被 shim 改到分配
   }
 });
 
-test('内置应用：LX 有网页控制台入口，hghubx 的入口与改写开关正确', async () => {
+test('内置应用：音乐只保留自有前端，hghubx 的入口与改写开关正确', async () => {
   const { buildAppManifest } = await import('../src/kernel/apps.js');
   const { normalizeManifest } = await import('../src/kernel/manifest.js');
-  for (const [id, expectWeb] of [['music', '/m/music/'], ['hghubx', '/m/hghubx/']]) {
+  for (const [id, expectWeb] of [['music', ''], ['musicbox', ''], ['hghubx', '/m/hghubx/']]) {
     const dir = path.join(ROOT, 'apps', 'builtin', id);
     const manifest = normalizeManifest(await buildAppManifest(dir), { dir, origin: 'builtin' });
     assert.equal(manifest.webEntry, expectWeb);
@@ -76,8 +76,8 @@ test('内置应用：LX 有网页控制台入口，hghubx 的入口与改写开�
   const hg = normalizeManifest(await buildAppManifest(path.join(ROOT, 'apps', 'builtin', 'hghubx')), { dir: path.join(ROOT, 'apps', 'builtin', 'hghubx'), origin: 'builtin' });
   assert.equal(hg.bridgeRewrite, true);
   assert.equal(hg.infoRoot, false);
-  // 115 个源不写进清单：启动后从子服务自己的 /config 拉，按 channel 分流
-  assert.equal(hg.service.sourceExport.path, '/config');
+  // 上游 115 源长期 401/503，已停止自动导入；保留模块前端与 /config 供人工检查
+  assert.equal(hg.service.sourceExport ?? null, null);
 });
 
 test('模块桥：脚本里的根路径也改到前缀下，且不重复加前缀', async () => {

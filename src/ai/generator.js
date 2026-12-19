@@ -5,7 +5,7 @@ import { fillTemplate } from '../core/text.js';
  * 流程：首页 → 找搜索入口（表单/常见路径）→ 列表结构 → 详情页 → 目录 → 正文
  *       → 生成 bookSource JSON → 用真实适配器跑一遍 search/detail/content
  */
-import { HttpClient } from '../core/http.js';
+import { HttpClient, hostLabel } from '../core/http.js';
 import { createAdapter } from '../adapters/index.js';
 import { AppError, ErrorCode } from '../core/errors.js';
 import { analyzeList, analyzeDetail, analyzeContent, detectSearchForm, guessSearchUrls } from './detect.js';

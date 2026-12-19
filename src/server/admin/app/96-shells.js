@@ -105,12 +105,12 @@
       return out;
     }
 
-    var shortNames = { jdd: '聚多多', hghubx: '影视源', music: 'LX 音乐', danmu: '弹幕' };
+    var shortNames = { jdd: '聚多多', hghubx: '影视源', music: '曲库', danmu: '弹幕' };
     var moduleUse = {
       jdd: '短剧 / 漫画 / 听书 / 音乐',
       hghubx: '影视源状态页 / CMS / 自检',
       danmu: 'DSPlayer / dandanplay 弹幕接口',
-      music: '网页版 / LX 同步共用；账号 wanyuan / wanyuan'
+      music: '曲库同步共用；账号 wanyuan / wanyuan'
     };
 
     function primaryPath(m){

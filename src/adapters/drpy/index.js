@@ -7,7 +7,7 @@ import { BaseAdapter } from '../base.js';
 import { createSandbox } from './sandbox.js';
 import { extractList, extractDetail } from './parse.js';
 import { parseHeaderMeta, uaOf } from './compat.js';
-import { makeMedia, makeList, makeHome, makeDetail, makePlay } from '../../core/model.js';
+import { makeMedia, makeList, makeHome, makeDetail, makePlay, makeContent } from '../../core/model.js';
 import { parsePlayStrings, pickVod } from '../../core/vod.js';
 import { resolveUrl, stripTags } from '../../core/text.js';
 import { AppError, ErrorCode } from '../../core/errors.js';
@@ -106,7 +106,7 @@ export class DrpyAdapter extends BaseAdapter {
       search: has('search') || Boolean(this.rule.searchUrl),
       detail: has('detail') || Boolean(this.rule.detailUrl || this.rule.二级),
       toc: false,
-      content: false,
+      content: Boolean(this.rule['正文'] || this.rule.content),
       // 即使源没有 play 钩子，也能把选集地址原样交给壳子（或走 lazy 解析）
       play: true
     };
@@ -240,6 +240,40 @@ export class DrpyAdapter extends BaseAdapter {
       if (play) obj.vod_play_url = `正片$${play}`;
     }
     return this.#toDetail(obj, rawId);
+  }
+
+  /**
+   * 正文 / 看图 / 音轨钩子。
+   *
+   * drpy 传统是影视源，但一批 JSON API（番茄小说、漫画 API）本身就用 drpy 的
+   * `搜索/一级/二级` 三件套描述目录，只缺「取一章内容」这一跳。没有这个入口时，
+   * 即使源写对了目录，T4 播放阶段也会落到 `unsupported(content)`，壳子里表现为
+   * 「目录能打开、点章节空白」。这里只接显式声明了 `正文` / `content` 的源，
+   * 不改变纯影视源的既有行为。
+   */
+  async content({ id, chapterUrl } = {}) {
+    const hook = this.rule?.正文 || this.rule?.content;
+    if (!hook) throw this.unsupported('content');
+    const target = String(chapterUrl || id || '');
+    if (!target) throw new AppError(ErrorCode.BAD_REQUEST, '缺少章节 id', 400);
+
+    const ctx = this.sandbox.buildCtx({ rule: this.rule, page: 1 });
+    const result = await this.#exclusive(() => this.sandbox.runHook(hook, target, { rule: this.rule }));
+    const raw = result ?? ctx.__result;
+    if (Array.isArray(raw)) {
+      return makeContent({ type: 'image', images: raw, id: target });
+    }
+    if (raw && typeof raw === 'object') {
+      const images = Array.isArray(raw.images) ? raw.images : [];
+      return makeContent({
+        ...raw,
+        id: target,
+        type: raw.type || (images.length ? 'image' : 'text'),
+        images,
+        text: raw.text ?? raw.content ?? ''
+      });
+    }
+    return makeContent({ type: 'text', text: String(raw ?? ''), id: target });
   }
 
   async play({ id, flag, flags, vipFlags } = {}) {

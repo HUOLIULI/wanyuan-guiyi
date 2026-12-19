@@ -11,6 +11,7 @@
 import fs from 'node:fs/promises';
 import { constants as FS } from 'node:fs';
 import { categoryLabel, groupOf } from '../core/taxonomy.js';
+import { endpointKey } from '../core/registry.js';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { Supervisor, trackSupervisor } from './supervisor.js';
@@ -564,9 +565,18 @@ export class ServiceModule extends BaseModule {
     // 子服务配置里的 api 是它自己的随机端口，换成总服务 7788 的模块前缀，重启后地址不变。
     const base = `http://127.0.0.1:${this.ctx?.config?.port || 7788}/m/${this.id}`;
     const rewrite = (s) => ({ ...s, api: String(s.api || '').replace(/^https?:\/\/[^/]+/, base) });
+    // 上游 /config 每条都带 enabled:true；直接透传会把用户在源池里手动停用的
+    // 模块源重新点亮（hghubx 115 条曾被重启复活）。按接入点继承上一次的启停。
+    const prevEnabled = new Map();
+    for (const e of this.registry.list()) {
+      if (e.module !== this.id) continue;
+      const k = endpointKey(e);
+      if (k) prevEnabled.set(k, e.enabled !== false);
+    }
     const keep = new Set();
     for (const channel of ['pure', 'adult']) {
-      const part = sites.filter((s) => (s.channel === 'adult' ? 'adult' : 'pure') === channel).map(rewrite);
+      const part = sites.filter((s) => (s.channel === 'adult' ? 'adult' : 'pure') === channel).map(rewrite)
+        .map((s) => ({ ...s, enabled: prevEnabled.has(endpointKey(s)) ? prevEnabled.get(endpointKey(s)) : true }));
       if (!part.length) continue;
       const wasQuiet = this.registry.quiet;
       this.registry.quiet = true;
@@ -577,7 +587,7 @@ export class ServiceModule extends BaseModule {
           {
             origin: `module:${this.id}`,
             dedupe: true,
-            extra: { module: this.id, channel, pack: this.id, enabled: true }
+            extra: { module: this.id, channel, pack: this.id }
           }
         );
       } finally {

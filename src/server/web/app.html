@@ -52,7 +52,7 @@
             <button data-mode="board" class="on" role="tab">榜单</button>
             <button data-mode="search" role="tab">搜索</button>
           </div>
-          <span class="hint" id="musicTip">LX 同步服务 · 在线曲库</span>
+          <span class="hint" id="musicTip">同步曲库 · 在线曲库</span>
         </div>
         <div class="music-search hidden" id="musicSearch">
           <span class="search-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.2"></circle><path d="M15.2 15.2 20 20"></path></svg></span>
@@ -102,6 +102,10 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"></path></svg>
               <input id="nowVol" type="range" min="0" max="100" value="80" step="1" aria-label="音量">
             </div>
+            <button class="now-btn now-src-btn" id="nowSource" type="button" aria-label="切换音源" aria-expanded="false">
+              <span>自动</span>
+            </button>
+            <button class="now-btn now-lyric-btn" id="nowLyric" type="button" aria-label="歌词" aria-expanded="false">词</button>
             <button class="now-btn now-fav" id="nowFav" type="button" aria-label="收藏" disabled>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.2-4.5-9.1-8.7C1.4 7.6 3.6 5 6.7 5c2 0 3.4 1.1 4.3 2.3C12 6.1 13.4 5 15.4 5c3.1 0 5.3 2.6 3.8 6.3C19.2 15.5 12 20 12 20z"></path></svg>
               <span>收藏</span>
@@ -109,6 +113,20 @@
             <button class="now-btn now-expand" id="nowExpand" type="button" aria-label="展开播放页">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"></path></svg>
             </button>
+          </div>
+          <div class="now-src-pop" id="nowSrcPop" hidden>
+            <span>音源</span>
+            <button type="button" data-src="auto" class="on">自动</button>
+            <button type="button" data-src="kuwo">酷我</button>
+            <button type="button" data-src="qq">QQ</button>
+            <button type="button" data-src="migu">咪咕</button>
+            <button type="button" data-src="kugou">酷狗</button>
+            <button type="button" data-src="netease">网易</button>
+            <button type="button" data-src="lx">曲库</button>
+          </div>
+          <div class="now-lyric" id="nowLrc" hidden>
+            <div class="now-lyric-head"><span>歌词</span><button id="nowLrcClose" type="button">收起</button></div>
+            <div class="now-lyric-body" id="nowLrcBody"><div class="now-lyric-empty">暂无歌词</div></div>
           </div>
           <div class="now-queue" id="nowQueue" aria-label="接下来播放"></div>
           <audio id="nowAudio" preload="metadata" hidden></audio>

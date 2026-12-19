@@ -9,7 +9,7 @@
  * key 用 `reg:` / `live:` / `cat:` 前缀。注册表和直播源的 id 都可能带中文，
  * 不能只靠 id 判断归属。
  */
-import { readJsonBody } from './http.js';
+import { readJsonBody, baseUrlOf, withToken } from './http.js';
 import { AppError, ErrorCode } from '../core/errors.js';
 import { boardOf } from '../core/registry.js';
 import { CATEGORIES, categoryFromMedia, categoryLabel, categoryShort } from '../core/taxonomy.js';
@@ -376,9 +376,34 @@ export async function buildPool(ctx) {
   };
 }
 
+/**
+ * Web 源描述：同一个源不只能走 T4，还能直接作为 DSPlayer 的 Web 源打开。
+ * 复用 /app/ 的阅读前端，不复制一套页面；前端按 ?source= 选源。
+ * 纯函数，便于单测；base/token 由调用方按当前请求算。
+ */
+export function webSourceOf(entry, base, token = '') {
+  return {
+    ok: true,
+    type: 3,
+    name: entry.name,
+    mediaType: entry.mediaType,
+    engine: entry.engine,
+    api: withToken(`${base}/app/?source=${encodeURIComponent(entry.id)}`, token),
+    // 给管理台/壳子看的说明：Web 源只是同一源的另一入口，不复制源数据。
+    hint: 'DSPlayer 新建 Web 源时填 api；阅读/漫画/听书可直接用，影视仍建议走 T4'
+  };
+}
+
 export function registerPool(router, ctx) {
   const { registry } = ctx;
   router.get('/api/v1/pool', async () => buildPool(ctx));
+
+  router.get('/api/v1/sources/:id/web', async (req, url, params) => {
+    const entry = registry.get(params.id);
+    if (!entry) throw new AppError(ErrorCode.NOT_FOUND, '源不存在：' + params.id, 404);
+    const base = baseUrlOf(req, ctx.config || {});
+    return webSourceOf(entry, base, ctx.config?.token || '');
+  });
 
   /**
    * 批量启停 / 改分类。keys 带前缀，避免注册表和直播源 id 撞车。
