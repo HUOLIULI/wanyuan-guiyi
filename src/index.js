@@ -18,6 +18,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execSync } from 'node:child_process';
 import { createLogger } from './core/logger.js';
 import { SourceRegistry, expandXmlConfig } from './core/registry.js';
+import { AuditLog } from './core/audit.js';
+import { MetricsHistory } from './core/metrics-history.js';
+import { AlertService } from './core/alerts.js';
 import { Gateway } from './core/gateway.js';
 import { startServer } from './server/app.js';
 import { RepoManager } from './repo/manager.js';
@@ -179,7 +182,10 @@ export async function boot({ configDir = process.env.WANYUAN_CONFIG || path.join
   if (jx) await jx.load();
   mark('JX 解析');
 
-  const ctx = { config, registry, gateway, repo, ai, iptv, catvod, endpoints, subs, channels, classScan, jx, patrol: null, modules: null, configDir, logger: log, version: VERSION };
+  const audit = new AuditLog({ file: path.join(configDir, 'audit.jsonl'), logger: log });
+  const metricsHistory = new MetricsHistory({ file: path.join(configDir, 'metrics-history.jsonl'), logger: log, max: fileConfig.metrics?.keep || 2000 });
+  const alerts = new AlertService({ config: fileConfig.alerts || {}, logger: log });
+  const ctx = { config, registry, gateway, repo, ai, iptv, catvod, endpoints, subs, channels, classScan, jx, audit, metricsHistory, alerts, patrol: null, modules: null, configDir, logger: log, version: VERSION };
 
   // 巡检：定时体检 + 连败停用。默认只报告不动源（autoDisable/autoRemove 关闭），
   // 想让它自动清理再在 config/sources.json 的 patrol 里显式打开。

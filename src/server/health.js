@@ -14,7 +14,7 @@ import path from 'node:path';
 import { t4KeyOf } from './t4.js';
 import { pMap, probeEntry } from '../repo/probe.js';
 import { boardOf } from '../core/registry.js';
-import { isTrustedQuality, qualityOf, summarizeDispositions, summarizeFailures } from '../core/quality.js';
+import { isTrustedQuality, playbackTrusted, qualityOf, summarizeDispositions, summarizeFailures } from '../core/quality.js';
 import { readJsonBody } from './http.js';
 import { probePlayback, playHost } from '../core/play-probe.js';
 
@@ -665,7 +665,12 @@ export async function runPlayProbe(ctx, { ids = null, board = '', limit = 40, co
     list = list.filter((e) => (board === 'read' ? boardOf(e.engine) === 'legado' : boardOf(e.engine) !== 'legado'));
   }
   const skipped = list.filter((e) => healthRows[e.id]?.ok !== true);
-  list = list.filter((e) => healthRows[e.id]?.ok === true).slice(0, Math.max(1, Math.min(100, Number(limit) || 40)));
+  const eligible = list
+    .filter((e) => healthRows[e.id]?.ok === true)
+    // 先验从没验过的，再验最久没验的；limit=0 表示这一轮全跑
+    .sort((a, b) => (Number(healthRows[a.id]?.playAt) || 0) - (Number(healthRows[b.id]?.playAt) || 0));
+  const cap = Number(limit) === 0 ? 500 : Math.max(1, Math.min(500, Number(limit) || 40));
+  list = eligible.slice(0, cap);
   const started = Date.now();
   const rows = await pMap(list, (entry) => probeOnePlay(ctx, entry), Math.max(1, Math.min(6, Number(concurrency) || 3)));
   const at = Date.now();
@@ -687,14 +692,24 @@ export async function runPlayProbe(ctx, { ids = null, board = '', limit = 40, co
   }
   await saveHealth(ctx, { ...health, at: Math.max(Number(health.at) || 0, at), sources });
   const ok = rows.filter((r) => r.ok).length;
-  return {
+  const result = {
     total: rows.length,
     ok,
     fail: rows.length - ok,
     skipped: skipped.length,
+    remaining: Math.max(0, eligible.length - rows.length),
     ms: Date.now() - started,
     rows: rows.map((r) => ({ ...r, name: ctx.registry.get(r.id)?.name || r.id }))
   };
+  const ratio = Number(ctx.alerts?.status?.().playFailRatio) || 0.3;
+  if (ctx.alerts && result.total >= 10 && result.fail / result.total >= ratio) {
+    void ctx.alerts.notify('play.fail', '播放深检失败率偏高', `${result.fail}/${result.total} 条播放失败`, {
+      fail: result.fail,
+      total: result.total,
+      sample: result.rows.filter((r) => !r.ok).slice(0, 5).map((r) => ({ name: r.name, error: r.error }))
+    });
+  }
+  return result;
 }
 
 function playSummary(sources = {}) {
@@ -925,10 +940,11 @@ export function registerHealth(router, ctx) {
   // 播放深检是只读动作，绝不改源；前端单独一个按钮，避免普通体检把全站拖慢。
   router.post('/api/v1/health/play-probe', async (req) => {
     const body = await readJsonBody(req).catch(() => ({}));
+    const rawLimit = body.limit === undefined || body.limit === null ? 40 : Number(body.limit);
     return runPlayProbe(ctx, {
       ids: Array.isArray(body.ids) ? body.ids : null,
       board: body.board || '',
-      limit: Number(body.limit) || 40,
+      limit: Number.isFinite(rawLimit) ? rawLimit : 40,
       concurrency: Number(body.concurrency) || 3
     });
   });
@@ -984,12 +1000,17 @@ export async function failingSourceIds(ctx) {
  * 没有体检记录时同样全部排除：没有证据就不出源，避免“新装即全量”把未知源
  * 直接推给壳子。首次使用要么先跑体检，要么显式加 ?quality=all 做排障。
  */
-export async function untrustedSourceIds(ctx) {
+export async function untrustedSourceIds(ctx, { requirePlay = false, allowParse = true } = {}) {
   const data = await loadHealth(ctx);
   const rows = data.sources || {};
   const out = new Set();
   for (const entry of ctx.registry.list()) {
-    if (!isTrustedQuality(qualityOf(entry, rows[entry.id]))) out.add(entry.id);
+    const row = rows[entry.id];
+    if (!isTrustedQuality(qualityOf(entry, row))) {
+      out.add(entry.id);
+      continue;
+    }
+    if (requirePlay && !playbackTrusted(entry, row, { allowParse })) out.add(entry.id);
   }
   return out;
 }

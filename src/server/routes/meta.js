@@ -1,8 +1,11 @@
 /** 服务元信息接口：健康、缓存、T4 配置、能力矩阵、引擎清单。 */
-import { parseQuery, baseUrlOf } from '../http.js';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { parseQuery, baseUrlOf, readJsonBody } from '../http.js';
 import { ENGINE } from '../../core/registry.js';
 import { handleT4, buildT4Config } from '../t4.js';
 import { loadHealth } from '../health.js';
+import { AppError, ErrorCode } from '../../core/errors.js';
 
 export function registerMetaRoutes(router, ctx) {
   const { registry, gateway, config } = ctx;
@@ -49,6 +52,34 @@ export function registerMetaRoutes(router, ctx) {
 
   router.get('/api/v1/engines', async () => Object.values(ENGINE));
 
+  // 影视播放闸门：默认关闭，先铺播放证据；开启后 /t4.json 只出有播放证据的影音源
+  router.get('/api/v1/quality/policy', async () => ({
+    requirePlayForVideo: Boolean(ctx.config?.quality?.requirePlayForVideo),
+    allowNeedsParse: ctx.config?.quality?.allowNeedsParse !== false
+  }));
+
+  router.put('/api/v1/quality/policy', async (req) => {
+    const body = (await readJsonBody(req)) || {};
+    const next = {
+      requirePlayForVideo: body.requirePlayForVideo === true,
+      allowNeedsParse: body.allowNeedsParse !== false
+    };
+    const file = path.join(ctx.configDir || 'config', 'sources.json');
+    let full = {};
+    try {
+      full = JSON.parse(await fs.readFile(file, 'utf8'));
+    } catch (err) {
+      if (err.code !== 'ENOENT') throw new AppError(ErrorCode.BAD_REQUEST, `读取配置失败：${err.message}`, 500);
+    }
+    full.quality = next;
+    const tmp = `${file}.tmp-${process.pid}`;
+    await fs.writeFile(tmp, `${JSON.stringify(full, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+    await fs.rename(tmp, file);
+    ctx.config.quality = next;
+    await ctx.audit?.record('quality.policy', { target: file, detail: JSON.stringify(next) });
+    return { saved: true, ...next };
+  });
+
   // 给运维/自研前端的一眼总览：不返回任何 Key、Token 或源规则
   router.get('/api/v1/metrics', async () => {
     const list = registry.list();
@@ -64,7 +95,7 @@ export function registerMetaRoutes(router, ctx) {
       else play.fail++;
     }
     const configured = ctx.modules?.list?.() || [];
-    return {
+    const snapshot = {
       version: ctx.version || '',
       time: new Date().toISOString(),
       uptime: Math.round(process.uptime()),
@@ -85,5 +116,26 @@ export function registerMetaRoutes(router, ctx) {
       sync: ctx.repo?.syncStatus?.() || null,
       modules: configured.map((m) => ({ id: m.id, status: m.status || '', enabled: m.enabled !== false }))
     };
+    void ctx.metricsHistory?.record(snapshot);
+    return snapshot;
+  });
+
+  router.get('/api/v1/metrics/history', async (req, url) => {
+    const q = parseQuery(url);
+    if (!ctx.metricsHistory) return { total: 0, rows: [] };
+    return ctx.metricsHistory.read({ hours: Number(q.hours) || 24, limit: Number(q.limit) || 500 });
+  });
+
+  router.get('/api/v1/alerts', async () => ctx.alerts?.status?.() || { enabled: false });
+
+  router.post('/api/v1/alerts/test', async () => {
+    if (!ctx.alerts) return { sent: false, reason: 'alerts disabled' };
+    return ctx.alerts.notify('test', '万源归一测试告警', '收到这条说明 webhook 已通', { source: 'admin' });
+  });
+
+  router.get('/api/v1/audit', async (req, url) => {
+    const q = parseQuery(url);
+    if (!ctx.audit) return { total: 0, rows: [] };
+    return ctx.audit.list({ limit: Number(q.limit) || 100, action: q.action || '' });
   });
 }

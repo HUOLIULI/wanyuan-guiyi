@@ -59,12 +59,14 @@
         if (cc) cc.textContent = '显示 ' + cands.length + ' 条' + (st ? '（已筛选）' : '（最近同步的）');
         if (!cands.length) candBody.append(el('tr', {}, [el('td', { colspan: '5', class: 'muted', text: st ? '这个状态下没有候选' : '候选池是空的，同步上游后会出现' })]));
         cands.forEach(function(c){
-          var imp = el('button', { class: 'btn mini', text: c.imported ? '已入库' : '入库' });
+          var imp = el('button', { class: 'btn mini', text: c.staged ? '入这条' : (c.imported ? '已入库' : '入库') });
           imp.disabled = !!c.imported;
           imp.addEventListener('click', function(){
             busy(imp, true);
-            api('/api/v1/repo/candidates/' + encodeURIComponent(c.fp) + '/import', { method: 'POST' })
-              .then(function(r){ log('入库：' + c.name, r); toast('已入库'); loadRepo(); loadSources(); })
+            var req = c.staged
+              ? api('/api/v1/repo/staging/apply', { method: 'POST', body: { fps: [c.fp] } })
+              : api('/api/v1/repo/candidates/' + encodeURIComponent(c.fp) + '/import', { method: 'POST' });
+            req.then(function(r){ log('入库：' + c.name, r); toast(c.staged ? '已从暂存入库' : '已入库'); loadRepo(); loadSources(); })
               .catch(fail).finally(function(){ busy(imp, false); });
           });
           var rep = el('button', { class: 'btn mini', text: '修复', onclick: function(){
@@ -77,12 +79,17 @@
             api('/api/v1/repo/candidates/' + encodeURIComponent(c.fp) + '/ignore', { method: 'POST' })
               .then(function(){ loadRepo(); toast('已忽略'); }).catch(fail);
           }});
+          var nameCell = [];
+          if (c.staged) nameCell.push(el('input', { type: 'checkbox', class: 'stagePick', 'data-fp': c.fp, title: '勾选后点「入库勾选」' }));
+          nameCell.push(el('div', { text: c.name || '(未命名)' }));
+          nameCell.push(el('code', { class: 'muted', text: c.fp }));
+          var acts = c.staged ? [imp] : [imp, rep, ign];
           candBody.append(el('tr', {}, [
-            el('td', { class: 'l-name' }, [el('div', { text: c.name || '(未命名)' }), el('code', { class: 'muted', text: c.fp })]),
-            el('td', { class: 'l-status' }, [el('span', { class: 'tag', text: REPO_STATUS[c.status] || c.status || '-' })]),
-            el('td', { class: 'muted l-extra', text: repoNote(c) }),
+            el('td', { class: 'l-name' }, nameCell),
+            el('td', { class: 'l-status' }, [el('span', { class: 'tag', text: c.staged ? '待入库' : (REPO_STATUS[c.status] || c.status || '-') })]),
+            el('td', { class: 'muted l-extra', text: c.staged ? (c.wouldImport ? '探活通过，等待勾选入库' : repoNote(c)) : repoNote(c) }),
             el('td', { class: 'muted l-type', text: c.upstreamId || '-' }),
-            el('td', { class: 'l-act' }, [el('div', { class: 'row' }, [imp, rep, ign])])
+            el('td', { class: 'l-act' }, [el('div', { class: 'row' }, acts)])
           ]));
         });
       });
@@ -111,28 +118,41 @@
   $('#btnStatus').addEventListener('click', function(){ pollSync(); toast('已刷新'); });
   var diffBtn = $('#btnSyncDiff');
   if (diffBtn) diffBtn.addEventListener('click', function(){
-    if (!confirm('同步预览会重新拉取上游并探活，但不入库。源多时可能要几十秒，继续？')) return;
-    var btn = this; busy(btn, true); toast('正在生成同步差异…');
-    api('/api/v1/repo/sync/diff', { method: 'POST', body: {} })
+    if (!confirm('同步预览会重新拉取上游并探活，结果落暂存、不直接入库；之后可逐条勾选入库。源多时可能要几十秒，继续？')) return;
+    var btn = this; busy(btn, true); toast('正在生成同步暂存…');
+    api('/api/v1/repo/sync', { method: 'POST', body: { staging: true, repair: false } })
       .then(function(r){
-        log('同步预览', r);
+        log('同步暂存', r);
         var d = r.diff || {};
-        toast('预览：新增 ' + (d.new || 0) + ' / 状态变化 ' + (d.changed || 0) + ' / 可入库 ' + (d.wouldImport || 0));
-        $('#syncState').textContent = '预览：新增 ' + (d.new || 0) + '，可入库 ' + (d.wouldImport || 0) + '，未写库';
+        toast('已暂存：新增 ' + (d.new || 0) + ' / 状态变化 ' + (d.changed || 0) + ' / 可入库 ' + (d.wouldImport || 0));
+        $('#syncState').textContent = '暂存：新增 ' + (d.new || 0) + '，可入库 ' + (d.wouldImport || 0) + '，未写库';
+        loadRepo();
       })
       .catch(fail).finally(function(){ busy(btn, false); });
   });
   var rbBtn = $('#btnSyncRollback');
   if (rbBtn) rbBtn.addEventListener('click', function(){
-    if (!confirm('回滚最近一次同步？会恢复同步前的候选与上游统计，并删除这次新增的源。')) return;
-    var btn = this; busy(btn, true);
-    api('/api/v1/repo/sync/rollback', { method: 'POST' })
-      .then(function(r){
-        log('回滚同步', r);
-        toast('已回滚：摘掉 ' + (r.removedSources || 0) + ' 个源' + (r.restored ? '，候选已恢复' : '，快照缺失'));
-        loadRepo(); loadSources();
-      })
-      .catch(fail).finally(function(){ busy(btn, false); });
+    var btn = this;
+    api('/api/v1/repo/journal').then(function(j){
+      var hist = (j.history || []).filter(function(x){ return x && !x.rolledBackAt; }).slice(0, 6);
+      var at = '';
+      if (hist.length > 1) {
+        var lines = hist.map(function(x, i){ return (i + 1) + '. ' + fmtTime(x.at) + ' 入库 ' + (x.imported || 0) + ' 新增源 ' + ((x.addedSourceIds || []).length); });
+        var pick = prompt('输入要回滚到的版本序号，留空=最近一次：\n' + lines.join('\n'));
+        if (pick === null) return;
+        if (pick && hist[Number(pick) - 1]) at = hist[Number(pick) - 1].at;
+      } else if (!confirm('回滚最近一次同步？会恢复同步前的候选与上游统计，并删除这次新增的源。')) {
+        return;
+      }
+      busy(btn, true);
+      api('/api/v1/repo/sync/rollback', { method: 'POST', body: at ? { at: at } : {} })
+        .then(function(r){
+          log('回滚同步', r);
+          toast('已回滚：摘掉 ' + (r.removedSources || 0) + ' 个源' + (r.restored ? '，候选已恢复' : '，快照缺失'));
+          loadRepo(); loadSources();
+        })
+        .catch(fail).finally(function(){ busy(btn, false); });
+    }).catch(fail);
   });
   $('#btnProbe').addEventListener('click', function(){
     var btn = this; busy(btn, true); toast('探活中，源多时要等一会');
@@ -165,6 +185,25 @@
           toast('入库 ' + r.imported + ' / ' + r.total + (r.failed && r.failed.length ? '，失败 ' + r.failed.length : ''));
           loadRepo(); loadSources();
         }).catch(fail).finally(function(){ busy(btn, false); });
+    });
+    var sa = $('#btnStageApply');
+    if (sa) sa.addEventListener('click', function(){
+      var picks = Array.prototype.slice.call(document.querySelectorAll('.stagePick:checked')).map(function(x){ return x.getAttribute('data-fp'); });
+      var btn = this; busy(btn, true);
+      api('/api/v1/repo/staging/apply', { method: 'POST', body: picks.length ? { fps: picks } : {} })
+        .then(function(r){
+          log('暂存入库', r);
+          toast('入库 ' + (r.applied || 0) + ' 条' + (r.failed ? '，失败 ' + r.failed : '') + (r.skipped ? '，剩余 ' + r.skipped : ''));
+          loadRepo(); loadSources();
+        }).catch(fail).finally(function(){ busy(btn, false); });
+    });
+    var sd = $('#btnStageDiscard');
+    if (sd) sd.addEventListener('click', function(){
+      if (!confirm('丢弃整批暂存？候选和已入库的源都不受影响。')) return;
+      var btn = this; busy(btn, true);
+      api('/api/v1/repo/staging/discard', { method: 'POST' })
+        .then(function(r){ log('丢弃暂存', r); toast('已丢弃 ' + (r.discarded || 0) + ' 条'); loadRepo(); })
+        .catch(fail).finally(function(){ busy(btn, false); });
     });
     var pr = $('#btnCandPrune');
     if (pr) pr.addEventListener('click', function(){

@@ -166,9 +166,13 @@ export async function exportOptions(ctx, q, { baseUrl = '', forcedChannel = '' }
   if (!['trusted', 'all'].includes(quality)) {
     throw new AppError(ErrorCode.BAD_REQUEST, `未知质量口径：${quality}（可用 trusted/all）`, 400);
   }
+  // 影视播放闸门：?play=1 强制要求，?play=0 强制关闭；默认读 config.quality.requirePlayForVideo
+  const play = String(q.get('play') || '').toLowerCase();
+  const requirePlay = play === '1' ? true : play === '0' ? false : Boolean(ctx.config?.quality?.requirePlayForVideo);
+  const allowParse = ctx.config?.quality?.allowNeedsParse !== false;
   // 只有 only=ok 才需要读体检明细；trusted 直接要 untrusted 集合。
   const health = only === 'ok' ? (await loadHealth(ctx).catch(() => null))?.sources || null : null;
-  const exclude = quality === 'all' ? null : await untrustedSourceIds(ctx);
+  const exclude = quality === 'all' && !requirePlay ? null : await untrustedSourceIds(ctx, { requirePlay, allowParse });
   return {
     board: String(q.get('board') || ''),
     group: String(q.get('group') || ''),
@@ -178,6 +182,8 @@ export async function exportOptions(ctx, q, { baseUrl = '', forcedChannel = '' }
     channel: rawChannel,
     health,
     exclude,
+    requirePlay,
+    allowParse,
     baseUrl,
     token: ctx.config?.token || '',
     liveUrl: String(q.get('live') || '')

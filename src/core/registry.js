@@ -397,6 +397,8 @@ export class SourceRegistry {
   list({ mediaType, engine, group, enabled, board, channel } = {}) {
     const wantChannel = channel ? String(channel).toLowerCase() : '';
     return [...this.entries.values()].filter((e) => {
+      // 已合并的别名源不在源池/出口出现，但旧 id 仍可通过 get() 解析到主源
+      if (e.aliasOf) return false;
       if (board && boardOf(e.engine) !== board) return false;
       if (mediaType && e.mediaType !== mediaType) return false;
       if (engine && e.engine !== engine) return false;
@@ -407,8 +409,49 @@ export class SourceRegistry {
     });
   }
 
-  get(id) {
+  /** 不跟随别名，拿原始条目（合并/删除/改字段时用）。 */
+  getRaw(id) {
     return this.entries.get(slug(id));
+  }
+
+  /** 跟随 aliasOf 解析到主源；最多 8 层，防环。 */
+  get(id) {
+    let entry = this.entries.get(slug(id));
+    let depth = 0;
+    while (entry?.aliasOf && depth++ < 8) entry = this.entries.get(slug(entry.aliasOf));
+    return entry || null;
+  }
+
+  /**
+   * 合并同名/同作品源：保留 keepId，其余标成 aliasOf 并停用。
+   * 不物理删除，旧 id 仍能解析到主源；随时可以 unmerge 恢复。
+   */
+  async mergeSources(keepId, ids = []) {
+    const keep = this.entries.get(slug(keepId));
+    if (!keep || keep.aliasOf) throw badSource(`主源不存在或已是别名：${keepId}`);
+    const merged = [];
+    for (const id of ids) {
+      const old = this.entries.get(slug(id));
+      if (!old || old.id === keep.id || old.aliasOf) continue;
+      old.aliasWasEnabled = old.enabled !== false;
+      old.aliasOf = keep.id;
+      old.enabled = false;
+      merged.push(old.id);
+    }
+    if (merged.length) await this.save();
+    return { keep: keep.id, merged };
+  }
+
+  /** 撤销一条别名，恢复合并前的启停状态。 */
+  async unmergeSource(id) {
+    const entry = this.entries.get(slug(id));
+    if (!entry?.aliasOf) throw badSource(`不是别名源：${id}`);
+    const keep = entry.aliasOf;
+    entry.enabled = entry.aliasWasEnabled !== false;
+    delete entry.aliasOf;
+    delete entry.aliasWasEnabled;
+    await this.save();
+    return { id: entry.id, keep, enabled: entry.enabled };
   }
 
   /** 启用/停用（运行时源会落盘；手写 sources.json 里的源重启后恢复配置值）。 */
@@ -487,6 +530,8 @@ export class SourceRegistry {
         // 修复记录必须落盘：早期漏了这一行，服务一重启「回滚」就找不到备份，
         // 修坏的规则只能靠人去翻仓库原始 JSON
         repaired: e.repaired && typeof e.repaired === 'object' ? e.repaired : undefined,
+        aliasOf: e.aliasOf || undefined,
+        aliasWasEnabled: e.aliasOf ? (e.aliasWasEnabled !== false) : undefined,
         origin: e.origin
       }));
     await writeJsonAtomic(this.runtimeFile, { sources }, { backup: true });

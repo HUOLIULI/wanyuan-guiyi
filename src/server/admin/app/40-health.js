@@ -229,6 +229,31 @@
       }).catch(fail).finally(function(){ busy(btn, false); });
   });
 
+  function showQueue(detail){
+    var elState = $('#aiQueueState');
+    api('/api/v1/ai/queue?limit=30').then(function(r){
+      var st = r.summary || r;
+      if (elState) elState.textContent = '队列 ' + (st.total || 0) + '：排队 ' + (st.queued || 0) + ' / 已修 ' + (st.repaired || 0) + ' / 复验通过 ' + (st.verified || 0) + ' / 失败 ' + (st.failed || 0);
+      if (detail) log('修源队列', r);
+    }).catch(fail);
+  }
+  var qBtn = $('#btnAiQueue');
+  if (qBtn) qBtn.addEventListener('click', function(){ showQueue(true); });
+  var qRun = $('#btnAiQueueRun');
+  if (qRun) qRun.addEventListener('click', function(){
+    var btn = this;
+    var n = Number(prompt('这次消费几条队列里的坏源？', '5')) || 0;
+    if (!n) return;
+    busy(btn, true); toast('消费修源队列…');
+    api('/api/v1/ai/queue/process', { method: 'POST', body: { limit: n } })
+      .then(function(r){
+        log('消费修源队列', r);
+        toast('队列：修好 ' + r.repaired + '，复验通过 ' + r.verified + '，失败 ' + r.failed);
+        showQueue(false); loadSources();
+      }).catch(fail).finally(function(){ busy(btn, false); });
+  });
+  setTimeout(function(){ showQueue(false); }, 1200);
+
   function fixPaging(){
     var btn = $('#btnFixPaging');
     if (!confirm('对翻页失效的源逐个试常见写法（每个源最多试十几次请求，跑起来要五到十分钟），开始？\n\n试过没通的源七天内自动跳过，不会每次重跑。')) return;

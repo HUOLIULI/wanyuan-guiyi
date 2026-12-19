@@ -27,7 +27,10 @@ export class RepoManager {
     this.file = path.join(configDir, 'repo.json');
     this.journalFile = path.join(configDir, 'repo-journal.json');
     this.journalSnapshot = path.join(configDir, 'repo-journal.snapshot.json');
+    this.snapshotDir = path.join(configDir, 'repo-snapshots');
     this.journal = { version: 1, last: null, history: [] };
+    this.stagingFile = path.join(configDir, 'repo-staging.json');
+    this.staging = { version: 1, id: '', at: '', records: {}, report: null };
     this.state = { version: 1, upstreams: [], candidates: {}, updatedAt: '' };
     this.timer = null;
     this.syncing = false;
@@ -59,6 +62,18 @@ export class RepoManager {
     } catch {
       /* 没有同步留痕 */
     }
+    try {
+      const st = JSON.parse(await fs.readFile(this.stagingFile, 'utf8'));
+      this.staging = {
+        version: st.version || 1,
+        id: st.id || '',
+        at: st.at || '',
+        records: st.records && typeof st.records === 'object' ? st.records : {},
+        report: st.report || null
+      };
+    } catch {
+      /* 没有暂存批次 */
+    }
     return this.state;
   }
 
@@ -74,6 +89,85 @@ export class RepoManager {
     await writeJsonAtomic(this.journalFile, this.journal, { backup: true });
   }
 
+  async saveStaging() {
+    await fs.mkdir(this.configDir, { recursive: true });
+    await writeJsonAtomic(this.stagingFile, this.staging, { backup: true });
+  }
+
+  /** 暂存批次概览：给管理台显示“新增/变更/可入库”，不含完整规则。 */
+  stagingSummary() {
+    const rows = Object.values(this.staging.records || {}).map((r) => ({
+      fp: r.fp,
+      name: r.name,
+      engine: r.engine,
+      mediaType: r.mediaType,
+      status: r.status,
+      wouldImport: Boolean(r.wouldImport),
+      imported: Boolean(r.imported),
+      already: r.beforeStatus && r.beforeStatus !== 'new' ? r.beforeStatus : '',
+      ms: r.probe?.ms || 0
+    }));
+    return {
+      id: this.staging.id || '',
+      at: this.staging.at || '',
+      total: rows.length,
+      wouldImport: rows.filter((r) => r.wouldImport).length,
+      rows
+    };
+  }
+
+  async discardStaging() {
+    const n = Object.keys(this.staging.records || {}).length;
+    this.staging = { version: 1, id: '', at: '', records: {}, report: null };
+    await this.saveStaging();
+    return { discarded: n };
+  }
+
+  /**
+   * 把暂存里选中的条目入库。默认全入；只接受 wouldImport 的条目。
+   * 入库前仍然落快照，所以这一步本身也能被 /repo/sync/rollback 回退。
+   */
+  async applyStaging({ fps = null } = {}) {
+    const all = this.staging.records || {};
+    const want = Array.isArray(fps) && fps.length ? new Set(fps.map(String)) : null;
+    const list = Object.values(all).filter((r) => (!want || want.has(r.fp)) && r.wouldImport && !r.imported);
+    if (!list.length) return { applied: 0, failed: 0, skipped: Object.keys(all).length, rows: [] };
+
+    const report = {
+      upstreams: [{ name: '暂存入库' }],
+      pulled: 0,
+      imported: 0,
+      repaired: 0,
+      beforeCandidates: Object.keys(this.state.candidates).length,
+      ms: 0,
+      items: []
+    };
+    const beforeIds = await this.#openJournal(report);
+    const rows = [];
+    for (const rec of list) {
+      try {
+        const sourceId = await this.#importRecord(rec);
+        rec.imported = Boolean(sourceId);
+        rec.sourceId = sourceId || '';
+        rec.staged = false;
+        this.state.candidates[rec.fp] = { ...rec };
+        if (sourceId) {
+          report.imported += 1;
+          rows.push({ fp: rec.fp, name: rec.name, ok: true, sourceId });
+        }
+        delete all[rec.fp];
+      } catch (err) {
+        rows.push({ fp: rec.fp, name: rec.name, ok: false, error: err.message });
+      }
+    }
+    report.ms = 0;
+    await this.save();
+    if (report.imported) await this.registry.save?.();
+    await this.#closeJournal(beforeIds, report);
+    await this.saveStaging();
+    return { applied: report.imported, failed: rows.filter((r) => !r.ok).length, skipped: Object.keys(all).length, rows };
+  }
+
   /**
    * 同步前留一份 repo.json 快照，并把当时的源 id 记下来。
    * 回滚时恢复候选/上游，再摘掉这次新增的源；比逐条改候选更可靠。
@@ -82,12 +176,22 @@ export class RepoManager {
     const beforeIds = new Set(this.registry.list().map((e) => e.id));
     // 先落盘一次，保证快照包含内存里的最新候选，而不是上一轮遗留的 repo.json
     await this.save();
+    await fs.mkdir(this.snapshotDir, { recursive: true }).catch(() => {});
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const snapshotPath = path.join(this.snapshotDir, `${stamp}.json`);
     try {
-      await fs.copyFile(this.file, this.journalSnapshot);
+      await fs.copyFile(this.file, snapshotPath);
     } catch {
-      await fs.writeFile(this.journalSnapshot, JSON.stringify(this.state, null, 2)).catch(() => {});
+      await fs.writeFile(snapshotPath, JSON.stringify(this.state, null, 2)).catch(() => {});
     }
-    report.journal = { openedAt: new Date().toISOString(), beforeIds: beforeIds.size, snapshot: Boolean(this.journalSnapshot) };
+    // 兼容旧路径：最近一次仍写一份，老版本回滚逻辑也能用
+    await fs.copyFile(snapshotPath, this.journalSnapshot).catch(() => {});
+    report.journal = {
+      openedAt: new Date().toISOString(),
+      beforeIds: beforeIds.size,
+      snapshot: true,
+      snapshotPath
+    };
     return beforeIds;
   }
 
@@ -102,21 +206,50 @@ export class RepoManager {
       addedSourceIds,
       beforeCandidates: report.beforeCandidates,
       afterCandidates: Object.keys(this.state.candidates).length,
-      ms: report.ms
+      ms: report.ms,
+      snapshot: report.journal?.snapshotPath || this.journalSnapshot
     };
     this.journal.last = last;
     this.journal.history = [last, ...(this.journal.history || [])].slice(0, 10);
     await this.saveJournal();
+    await this.#pruneSnapshots();
     report.journal.addedSourceIds = addedSourceIds.length;
+  }
+
+  async #pruneSnapshots(keep = 8) {
+    try {
+      const names = (await fs.readdir(this.snapshotDir)).filter((n) => n.endsWith('.json')).sort();
+      for (const name of names.slice(0, Math.max(0, names.length - keep))) {
+        await fs.unlink(path.join(this.snapshotDir, name)).catch(() => {});
+      }
+    } catch {
+      /* 快照目录不存在时忽略 */
+    }
   }
 
   /** 回滚最近一次同步：恢复同步前快照并删除本次新增的源。 */
   async rollbackLastSync() {
     const last = this.journal.last;
     if (!last) throw new Error('没有可回滚的同步记录');
+    return this.rollbackSync(last.at);
+  }
+
+  /**
+   * 回滚到某次同步之前。比“只回滚最后一次”多一步：
+   * 目标之后的同步如果也新增过源，一并摘掉，避免旧快照恢复后留下孤儿源。
+   */
+  async rollbackSync(at) {
     if (this.syncing) throw new Error('同步进行中，不能回滚');
+    const history = this.journal.history || [];
+    let target = history.find((x) => x.at === at);
+    // 兼容旧测试/旧版本：只写了 journal.last，没有 history
+    if (!target && this.journal.last && this.journal.last.at === at) target = this.journal.last;
+    if (!target) throw new Error(`找不到同步记录：${at || '（空）'}`);
+    const later = history.length ? history.filter((x) => String(x.at) >= String(target.at)) : [target];
+    const removeIds = new Set();
+    for (const entry of later) for (const id of entry.addedSourceIds || []) removeIds.add(id);
     let removed = 0;
-    for (const id of last.addedSourceIds || []) {
+    for (const id of removeIds) {
       if (this.registry.get(id)) {
         this.registry.remove(id);
         this.gateway?.invalidate?.(id);
@@ -124,21 +257,21 @@ export class RepoManager {
       }
     }
     await this.registry.save?.();
+    const snapshot = target.snapshot || this.journalSnapshot;
     let restored = false;
     try {
-      await fs.copyFile(this.journalSnapshot, this.file);
+      await fs.copyFile(snapshot, this.file);
       await this.load();
       restored = true;
     } catch {
       /* 快照丢失：只摘源，不回候选 */
     }
-    this.journal.history = [
-      { ...last, rolledBackAt: new Date().toISOString(), removedSources: removed, restored },
-      ...(this.journal.history || []).filter((x) => x.at !== last.at)
-    ].slice(0, 10);
-    this.journal.last = null;
+    const rolled = { ...target, rolledBackAt: new Date().toISOString(), removedSources: removed, restored };
+    const keep = history.filter((x) => String(x.at) < String(target.at));
+    this.journal.history = [rolled, ...keep].slice(0, 10);
+    this.journal.last = this.journal.history.find((x) => x && !x.rolledBackAt) || null;
     await this.saveJournal();
-    return { ok: true, removedSources: removed, restored, at: last.at };
+    return { ok: true, removedSources: removed, restored, at: target.at, rolledBack: later.length };
   }
 
   // ---------------- 上游管理 ----------------
@@ -222,9 +355,11 @@ export class RepoManager {
    * @param {boolean} [opts.force] 已入库的也重新探活
    * @param {boolean} [opts.deep] 深探（详情+正文/播放）
    * @param {boolean} [opts.dryRun] 只探活不导入
+   * @param {boolean} [opts.staging] 探活结果先落暂存，不直接入库；由 applyStaging 勾选入库
    */
-  async sync({ id, force = false, deep = false, dryRun = false, keyword = '测试', concurrency, repair } = {}) {
+  async sync({ id, force = false, deep = false, dryRun = false, staging = false, keyword = '测试', concurrency, repair } = {}) {
     const autoRepair = repair === undefined ? this.autoRepair : Boolean(repair);
+    const stagedMode = Boolean(staging) && !dryRun;
     if (this.syncing) throw new Error('已有同步任务在执行');
     this.syncing = true;
     const started = Date.now();
@@ -238,13 +373,17 @@ export class RepoManager {
       duplicated: 0,
       dead: 0,
       imported: 0,
+      staged: 0,
       repaired: 0,
       siteDown: 0,
       failed: 0,
       items: [],
       beforeCandidates
     };
-    const beforeIds = dryRun ? null : await this.#openJournal(report);
+    if (stagedMode) {
+      this.staging = { version: 1, id: `stg-${started}`, at: new Date(started).toISOString(), records: {}, report: null };
+    }
+    const beforeIds = dryRun || stagedMode ? null : await this.#openJournal(report);
 
     try {
       const targets = this.state.upstreams.filter(
@@ -338,6 +477,28 @@ export class RepoManager {
             };
 
             if (IMPORTABLE.has(probe.status) && !dryRun) {
+              if (stagedMode) {
+                record.staged = true;
+                record.wouldImport = true;
+                record.beforeStatus = beforeStatus.get(record.fp) || 'new';
+                this.staging.records[record.fp] = record;
+                report.staged += 1;
+                report.items.push({
+                  fp: record.fp,
+                  name: record.name,
+                  engine: record.engine,
+                  mediaType: record.mediaType,
+                  status: record.status,
+                  beforeStatus: record.beforeStatus,
+                  imported: false,
+                  staged: true,
+                  sourceId: '',
+                  ms: probe.ms,
+                  count: probe.count,
+                  error: probe.error
+                });
+                continue;
+              }
               try {
                 const sourceId = await this.#importRecord(record);
                 record.imported = Boolean(sourceId);
@@ -354,8 +515,8 @@ export class RepoManager {
             } else if (!IMPORTABLE.has(probe.status)) {
               stat.dead += 1;
               report.dead += 1;
-              // 站点是好的、只是规则取不到 → 直接启动修复程序；站点坏就只留证据
-              if (autoRepair && !dryRun && probe.status === 'empty') {
+              // 暂存模式不自动修：先让人看到这批里哪些失效，再决定是否修
+              if (autoRepair && !dryRun && !stagedMode && probe.status === 'empty') {
                 try {
                   const fixed = await this.#repairRecord(record, { keyword });
                   record.cause = fixed.cause || 'source';
@@ -380,7 +541,15 @@ export class RepoManager {
               }
             }
 
-            this.state.candidates[identity.fp] = record;
+            if (stagedMode) {
+              record.staged = true;
+              record.wouldImport = false;
+              record.beforeStatus = beforeStatus.get(identity.fp) || 'new';
+              this.staging.records[identity.fp] = record;
+              report.staged += 1;
+            } else {
+              this.state.candidates[identity.fp] = record;
+            }
             report.items.push({
               fp: record.fp,
               name: record.name,
@@ -389,6 +558,7 @@ export class RepoManager {
               status: record.status,
               beforeStatus: beforeStatus.get(record.fp) || 'new',
               imported: record.imported,
+              staged: Boolean(record.staged),
               sourceId: record.sourceId,
               cause: record.cause || '',
               repaired: Boolean(record.repairedAt),
@@ -421,8 +591,19 @@ export class RepoManager {
       const trimmed = this.#trimCandidates();
       if (trimmed) this.logger?.info('候选池已裁剪', { removed: trimmed });
       await this.save();
+      if (stagedMode) {
+        this.staging.report = {
+          at: report.startedAt,
+          pulled: report.pulled,
+          duplicated: report.duplicated,
+          dead: report.dead,
+          staged: report.staged,
+          upstreams: report.upstreams.map((u) => u.name)
+        };
+        await this.saveStaging();
+      }
       if (report.imported > 0) await this.registry.save?.();
-      if (!dryRun && beforeIds) await this.#closeJournal(beforeIds, report);
+      if (!dryRun && !stagedMode && beforeIds) await this.#closeJournal(beforeIds, report);
       this.lastReport = report;
       return report;
     } finally {
@@ -501,7 +682,7 @@ export class RepoManager {
   }
 
   listCandidates({ status, imported, upstreamId, cause, limit = 200 } = {}) {
-    return Object.values(this.state.candidates)
+    const staged = Object.values(this.staging.records || {})
       .filter((c) => {
         if (status && c.status !== status) return false;
         if (imported !== undefined && Boolean(c.imported) !== Boolean(imported)) return false;
@@ -509,6 +690,18 @@ export class RepoManager {
         if (cause && c.cause !== cause) return false;
         return true;
       })
+      .map((c) => ({ ...c, staged: true, wouldImport: Boolean(c.wouldImport) }));
+    const stagedFps = new Set(staged.map((c) => c.fp));
+    const regular = Object.values(this.state.candidates)
+      .filter((c) => !stagedFps.has(c.fp))
+      .filter((c) => {
+        if (status && c.status !== status) return false;
+        if (imported !== undefined && Boolean(c.imported) !== Boolean(imported)) return false;
+        if (upstreamId && c.upstreamId !== upstreamId) return false;
+        if (cause && c.cause !== cause) return false;
+        return true;
+      });
+    return [...staged, ...regular]
       .sort((a, b) => String(b.lastSeen).localeCompare(String(a.lastSeen)))
       .slice(0, limit)
       .map(({ entry, ...rest }) => rest);

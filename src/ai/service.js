@@ -11,6 +11,7 @@ import { classifySources } from './classify.js';
 import { SkillBook } from './skills.js';
 import { aiSettings } from './provider.js';
 import { pMap, probeEntry } from '../repo/probe.js';
+import { RepairQueue } from './queue.js';
 
 export class AiService {
   constructor({ configDir = 'config', registry, gateway = null, config = {}, logger = null } = {}) {
@@ -20,10 +21,12 @@ export class AiService {
     this.config = config;
     this.logger = logger;
     this.skills = new SkillBook({ file: path.join(configDir, 'ai-skills.json'), logger });
+    this.queue = new RepairQueue({ file: path.join(configDir, 'ai-queue.json'), logger });
   }
 
   async load() {
     await this.skills.load();
+    await this.queue.load();
     this.settings = aiSettings(this.config);
     return this;
   }
@@ -161,6 +164,7 @@ export class AiService {
     const bad = scans.filter((x) => !['alive', 'slow'].includes(x.probe.status));
     out.skipped = scans.length - bad.length;
     out.broken = bad.length;
+    if (bad.length && !dryRun) await this.queue.add(bad.map((x) => x.entry), { reason: '批量体检发现异常' });
     for (const x of scans) {
       if (['alive', 'slow'].includes(x.probe.status)) {
         out.rows.push({
@@ -177,7 +181,9 @@ export class AiService {
     await pMap(
       todo,
       async ({ entry, probe }) => {
+        if (!dryRun) await this.queue.patch(entry.id, { status: 'diagnosed', attempts: (this.queue.state.items[entry.id]?.attempts || 0) + 1 });
         const before = await diagnoseSource(entry, { config: this.config, keyword, deep: true, logger: this.logger });
+        if (!dryRun) await this.queue.patch(entry.id, { status: 'repairing', cause: before.failing?.join(',') || '' });
         let result;
         try {
           result = await fixSource({
@@ -192,8 +198,16 @@ export class AiService {
           });
         } catch (err) {
           out.failed += 1;
+          if (!dryRun) await this.queue.patch(entry.id, { status: 'failed', note: err.message });
           out.rows.push({ id: entry.id, name: entry.name, result: 'error', note: err.message });
           return null;
+        }
+        if (!dryRun) {
+          await this.queue.patch(entry.id, {
+            status: result.ok ? 'repaired' : (result.cause === 'site' ? 'site' : 'failed'),
+            cause: result.cause || '',
+            note: result.reason || ''
+          });
         }
         if (result.ok && result.changed) {
           out.fixed += 1;
@@ -215,6 +229,81 @@ export class AiService {
       2
     );
     if (out.fixed && !dryRun) await this.registry.save();
+    out.queue = this.queue.stats();
+    return out;
+  }
+
+  /**
+   * 消费持久队列：只处理 queued/failed/site，修完再跑一次深探，过了才标 verified。
+   * 和 fixBatch 的区别是它不重新扫全量，重启后接着修上次没修完的。
+   */
+  async processQueue({ limit = 10, keyword = '测试', dryRun = false } = {}) {
+    const todo = this.queue.take({ status: ['queued', 'failed', 'site'], limit });
+    const out = { total: todo.length, repaired: 0, verified: 0, siteDown: 0, failed: 0, skipped: 0, rows: [], queue: this.queue.stats() };
+    for (const row of todo) {
+      const entry = this.registry.get(row.id);
+      if (!entry) {
+        out.failed += 1;
+        if (!dryRun) await this.queue.patch(row.id, { status: 'failed', note: '源已不存在' });
+        out.rows.push({ id: row.id, name: row.name, result: 'missing' });
+        continue;
+      }
+      if (!String(entry.engine || '').startsWith('legado')) {
+        out.skipped += 1;
+        if (!dryRun) await this.queue.patch(row.id, { status: 'skipped', note: '当前只自动修 Legado 源' });
+        out.rows.push({ id: entry.id, name: entry.name, result: 'skipped' });
+        continue;
+      }
+      if (!dryRun) await this.queue.patch(row.id, { status: 'repairing', attempts: Number(row.attempts || 0) + 1 });
+      try {
+        const result = await fixSource({
+          entry,
+          registry: this.registry,
+          gateway: this.gateway,
+          skills: this.skills,
+          config: this.config,
+          keyword,
+          dryRun,
+          logger: this.logger
+        });
+        if (!result.ok) {
+          if (result.cause === 'site') {
+            out.siteDown += 1;
+            if (!dryRun) await this.queue.patch(row.id, { status: 'site', cause: 'site', note: result.reason || '站点侧故障' });
+          } else {
+            out.failed += 1;
+            if (!dryRun) await this.queue.patch(row.id, { status: 'failed', cause: result.cause || '', note: result.reason || '重建未通过' });
+          }
+          out.rows.push({ id: entry.id, name: entry.name, result: result.cause === 'site' ? 'site' : 'failed', note: result.reason || '' });
+          continue;
+        }
+        out.repaired += 1;
+        let verified = false;
+        try {
+          const probe = await probeEntry(this.registry.get(entry.id) || entry, {
+            config: this.config, keyword, logger: this.logger, deep: true
+          });
+          verified = ['alive', 'slow'].includes(probe.status);
+          if (!dryRun) {
+            await this.queue.patch(row.id, {
+              status: verified ? 'verified' : 'repaired',
+              cause: probe.status,
+              note: verified ? '修复后深探通过' : `修复后仍 ${probe.status}：${probe.error || ''}`
+            });
+          }
+        } catch (err) {
+          if (!dryRun) await this.queue.patch(row.id, { status: 'repaired', note: `修复后复验异常：${err.message}` });
+        }
+        if (verified) out.verified += 1;
+        out.rows.push({ id: entry.id, name: entry.name, result: verified ? 'verified' : 'repaired', note: result.reason || '' });
+      } catch (err) {
+        out.failed += 1;
+        if (!dryRun) await this.queue.patch(row.id, { status: 'failed', note: err.message });
+        out.rows.push({ id: entry.id, name: entry.name, result: 'error', note: err.message });
+      }
+    }
+    if (!dryRun && out.repaired) await this.registry.save();
+    out.queue = this.queue.stats();
     return out;
   }
 

@@ -162,6 +162,7 @@
           <div class="qg-causes qg-remedies" id="poolGateRemedies" hidden></div>
         </div>
         <div class="qg-actions">
+          <label class="qg-play" title="开启后，T4 默认出口只放行有播放证据的影视/听书源；HTML 播放页是否算证据见配置"><input type="checkbox" id="poolGatePlay"/> 播放闸门</label>
           <button class="btn mini ghost" id="poolGateTest" type="button" hidden>补测未测</button>
           <button class="btn mini" id="poolGateAction" type="button">处理异常</button>
         </div>
@@ -361,7 +362,7 @@
       <button class="btn primary" id="btnSync">同步全部上游</button>
       <button class="btn" id="btnStatus">刷新同步状态</button>
       <button class="btn" id="btnProbe">全量探活</button>
-      <button class="btn" id="btnSyncDiff" title="只拉取、探活并对比，不入库；先看清会新增多少源">同步预览</button>
+      <button class="btn" id="btnSyncDiff" title="只拉取、探活并落暂存，不直接入库；之后逐条勾选入库">同步暂存</button>
       <button class="btn" id="btnSyncRollback" title="恢复同步前快照，并摘掉上次同步新增的源">回滚上次</button>
       <span id="syncState" class="muted"></span>
     </div>
@@ -408,6 +409,8 @@
         </select>
         <span class="spacer"></span>
         <button class="btn" id="btnCandReprobe" title="按当前状态把候选重探一遍，只刷结论、不重拉上游">重测这批</button>
+        <button class="btn" id="btnStageApply" title="把暂存批次里勾选的条目入库；没勾选就全部可入库条目入库">入库勾选</button>
+        <button class="btn ghost" id="btnStageDiscard" title="丢弃整批暂存，不写候选也不入库">丢弃暂存</button>
         <button class="btn" id="btnCandImportAlive" title="把当前筛选里 可用/慢/已修 且没入库的一次收完">入库可用</button>
         <button class="btn danger" id="btnCandPrune" title="清掉死的候选，已入库的不动">清理死源</button>
       </div>
@@ -488,6 +491,11 @@
         <button class="btn" id="btnTaxonomy" title="按站点分类表 + 站名重新判题材标签；手改过的不会被覆盖">快速分类</button>
         <button class="btn" id="btnContentTax" title="真拉每个源的分类与条目，按「里面到底有什么」判题材，慢但准">内容判定</button>
         <button class="btn danger" id="btnPrune" title="真探一遍全部源：域名/路径已废的直接删（先归档），超时和空内容的只停用">清理失效源</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn ghost" id="btnAiQueue" title="看修源队列：排队/已修/复验通过/站点坏各多少">修源队列</button>
+        <button class="btn" id="btnAiQueueRun" title="消费排队中的坏源，修完再深探；重启后接着上次的队列">消费队列</button>
+        <span id="aiQueueState" class="hint"></span>
       </div>
       <div id="prunePanel" class="prune-panel" hidden style="margin-top:10px"></div>
       <p class="hint">这些动作用来整理源质量，不再散落在阅读页的工具条里；结果仍回写到同一份源池。</p>

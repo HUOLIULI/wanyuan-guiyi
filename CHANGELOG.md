@@ -1,3 +1,15 @@
+## v3.7.0
+
+- 播放证据闭环：`playbackTrusted()` 把「播放深检通过」接到 T4 默认出口；`/t4.json?play=1` 强制播放闸门、`?play=0` 关闭；管理台质量闸门新增「播放闸门」开关，策略写 `config/sources.json` 的 `quality`。修复 `limit=0` 被 `|| 40` 吃掉、无法一次跑全量的问题。
+- 同步暂存：`POST /repo/sync {staging:true}` 先落 `config/repo-staging.json`，不直接入库；新增 `GET /repo/staging`、`POST /repo/staging/apply {fps}`、`POST /repo/staging/discard`。管理台候选表逐条显示「待入库」，支持勾选「入库勾选」或单条入库。
+- 多版本回滚：同步快照落到 `config/repo-snapshots/`，保留最近 8 份；`POST /repo/sync/rollback {at}` 可回滚到指定版本，并摘掉目标之后新增的源；管理台回滚按钮可列版本选择。
+- 聚合搜索升级：按标题相关度 + 源健康度排序；同一作品跨源合并为一条，保留 `sources[]` 供前端换源；新增 18 秒全局时限，超时返回 `partial:true`，不再被慢源拖死。
+- AI 修源持久队列：`config/ai-queue.json` 记录 `queued/diagnosed/repairing/repaired/verified/failed/site`；`GET /ai/queue`、`POST /ai/queue/process`；修完再深探，通过才标 `verified`；新增 `airepair` 定时作业（默认关）。
+- 源合并/别名：`POST /pool/merge {keep,ids}` 保留主源、其余停用并记 `aliasOf`，旧 id 仍解析到主源；`POST /pool/unmerge {id}` 可撤销；管理台查重结果可按组选主源合并。
+- 运维面：新增 `GET /metrics/history` 时序指标（保留最近 2000 行）、`GET /audit` 审计日志（合并/策略/回滚等动作）、`GET /alerts` 与 `POST /alerts/test`；播放失败率超过阈值时向配置的 webhook 告警。
+- 契约回归：新增 `test/t4-contract.test.js` 钉住 T4 顶层字段、site 字段、`/t4/token/key` 路径、播放闸门与成人 403；新增搜索合并、修源队列测试。
+- 回归：`npm test` 232/232；`npm run lint` 219 文件；`npm run arch` 309 条 import / 9 模块；`npm run ui` 301 id / 268 引用 / 95 接口对 162 路由。
+
 ## v3.6.17
 
 - 新增语义查重预览：`GET /api/v1/pool/duplicates` 剥掉「高清 / 完结 / TXT精校版」等噪声后按源名分组，保留季号避免误合并；管理台源池新增「查重」按钮，只提示不自动删源。

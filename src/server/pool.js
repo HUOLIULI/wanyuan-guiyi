@@ -416,6 +416,27 @@ export function registerPool(router, ctx) {
     });
   });
 
+  // 合并同名/同作品源：保留一条主源，其余标别名并停用；旧 id 仍解析到主源。
+  router.post('/api/v1/pool/merge', async (req) => {
+    const body = await readJsonBody(req).catch(() => ({}));
+    const keep = String(body.keep || '').trim();
+    const ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
+    if (!keep || !ids.length) throw new AppError(ErrorCode.BAD_REQUEST, '缺少 keep 或 ids', 400);
+    const r = await registry.mergeSources(keep, ids);
+    for (const id of r.merged) ctx.gateway?.invalidate?.(id);
+    await ctx.audit?.record('pool.merge', { target: r.keep, detail: `merged=${r.merged.length}` });
+    return r;
+  });
+
+  router.post('/api/v1/pool/unmerge', async (req) => {
+    const body = await readJsonBody(req).catch(() => ({}));
+    const id = String(body.id || '').trim();
+    if (!id) throw new AppError(ErrorCode.BAD_REQUEST, '缺少 id', 400);
+    const r = await registry.unmergeSource(id);
+    await ctx.audit?.record('pool.unmerge', { target: id, detail: `keep=${r.keep}` });
+    return r;
+  });
+
   router.get('/api/v1/sources/:id/web', async (req, url, params) => {
     const entry = registry.get(params.id);
     if (!entry) throw new AppError(ErrorCode.NOT_FOUND, '源不存在：' + params.id, 404);

@@ -69,6 +69,7 @@ export function registerRepo(router, ctx) {
       force: Boolean(body.force),
       deep: Boolean(body.deep),
       dryRun: Boolean(body.dryRun),
+      staging: Boolean(body.staging || body.stage),
       keyword: body.keyword || '测试',
       concurrency: body.concurrency,
       repair: body.repair === undefined ? undefined : Boolean(body.repair)
@@ -93,8 +94,23 @@ export function registerRepo(router, ctx) {
     });
   });
 
-  router.post('/api/v1/repo/sync/rollback', async () => needRepo().rollbackLastSync());
+  router.post('/api/v1/repo/sync/rollback', async (req) => {
+    const body = await readJsonBody(req).catch(() => ({}));
+    if (body.at) return needRepo().rollbackSync(String(body.at));
+    return needRepo().rollbackLastSync();
+  });
   router.get('/api/v1/repo/journal', async () => needRepo().journal);
+
+  // ---------- 暂存批次（预览后勾选入库） ----------
+  router.get('/api/v1/repo/staging', async () => needRepo().stagingSummary());
+
+  router.post('/api/v1/repo/staging/apply', async (req) => {
+    const body = await readJsonBody(req).catch(() => ({}));
+    const fps = Array.isArray(body.fps) ? body.fps.filter(Boolean) : null;
+    return needRepo().applyStaging({ fps });
+  });
+
+  router.post('/api/v1/repo/staging/discard', async () => needRepo().discardStaging());
 
   // ---------- 候选与探活 ----------
   router.get('/api/v1/repo/candidates', async (req, url) => {
@@ -282,6 +298,20 @@ export function registerRepo(router, ctx) {
       force: body.force === true,
       dryRun: body.dryRun === true,
       minConfidence: Number(body.minConfidence) || 0.65
+    });
+  });
+
+  router.get('/api/v1/ai/queue', async (req, url) => {
+    const q = parseQuery(url);
+    return { ...needAi().queue.list({ status: q.status || '', limit: Number(q.limit) || 200 }), summary: needAi().queue.stats() };
+  });
+
+  router.post('/api/v1/ai/queue/process', async (req) => {
+    const body = await readJsonBody(req).catch(() => ({}));
+    return needAi().processQueue({
+      limit: Number(body.limit) || 10,
+      keyword: body.keyword || '测试',
+      dryRun: Boolean(body.dryRun)
     });
   });
 

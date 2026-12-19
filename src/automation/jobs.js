@@ -10,7 +10,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { writeJsonAtomic } from '../core/atomic.js';
 import { normalizeGroupFields } from '../core/registry.js';
-import { loadHealth } from '../server/health.js';
+import { loadHealth, runPlayProbe } from '../server/health.js';
 
 const HOUR = 3600_000;
 
@@ -126,6 +126,33 @@ export async function runSync(ctx) {
   return { added: r?.added ?? r?.total ?? 0, upstreams: ctx.repo.listUpstreams().length };
 }
 
+/** 播放复检：每次只补最久没验的 40 条，避免一天把站点全打一遍。 */
+export async function runPlayRecheck(ctx, { limit = 40, concurrency = 3 } = {}) {
+  const r = await runPlayProbe(ctx, { limit, concurrency });
+  return {
+    tested: r.total,
+    ok: r.ok,
+    fail: r.fail,
+    skipped: r.skipped,
+    remaining: r.remaining,
+    sample: r.rows.slice(0, 5).map((x) => ({ name: x.name, status: x.status }))
+  };
+}
+
+/** 消费 AI 修源队列：只修上次排队的，不重新扫全量；修完深探，过了才算出证据。 */
+export async function runAiQueue(ctx, { limit = 5 } = {}) {
+  if (!ctx.ai?.processQueue) throw new Error('AI 助手未启用');
+  const r = await ctx.ai.processQueue({ limit });
+  return {
+    total: r.total,
+    repaired: r.repaired,
+    verified: r.verified,
+    failed: r.failed,
+    siteDown: r.siteDown,
+    queue: r.queue
+  };
+}
+
 /** 作业清单：默认值写在这里，界面只负责展示和开关。 */
 export const JOBS = [
   {
@@ -151,6 +178,22 @@ export const JOBS = [
     everyHours: 24,
     enabled: false,
     run: runQuarantine
+  },
+  {
+    id: 'playrecheck',
+    title: '播放复检',
+    desc: '每次补验最久没验的 40 条音视频源，优先没播放证据的；只写播放字段，不改源。开启后每 24 小时跑一次',
+    everyHours: 24,
+    enabled: false,
+    run: runPlayRecheck
+  },
+  {
+    id: 'airepair',
+    title: 'AI 修源队列',
+    desc: '每次消费 5 条排队中的坏源，修完深探；过了标 verified，站点坏标 site。默认关',
+    everyHours: 24,
+    enabled: false,
+    run: runAiQueue
   },
   {
     id: 'sync',

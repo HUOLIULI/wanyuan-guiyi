@@ -4085,6 +4085,9 @@ code,kbd,pre,.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .quality-gate .qg-copy b{font-size:13px;letter-spacing:-.01em}
 .quality-gate .qg-copy span{font-size:11px;color:var(--muted,#9aa3b2);line-height:1.45}
 .quality-gate .qg-actions{display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap}
+.stagePick{width:14px;height:14px;margin:0 6px 0 0;accent-color:#5de0c0;vertical-align:-2px}
+.qg-play{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--muted,#9aa3b2);cursor:pointer;white-space:nowrap}
+.qg-play input{accent-color:#5de0c0;width:14px;height:14px;margin:0}
 .quality-gate .qg-actions .btn{margin-left:0;flex:none}
 #poolChannels.hidden{display:none}
 .pool-chip.channel{

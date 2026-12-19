@@ -12,6 +12,7 @@ import { createAdapter } from '../adapters/index.js';
 import { filterImages } from './text.js';
 import { pMap } from './pmap.js';
 import { proxyUrl, sanitizeProxyHeaders } from './proxy-policy.js';
+import { dedupeKey } from './dedupe.js';
 
 const TTL = {
   home: 300_000,
@@ -641,9 +642,14 @@ export class Gateway {
     const max = Math.max(1, Number(concurrency) || Number(this.config.searchConcurrency) || 6);
     const results = [];
     let cursor = 0;
+    const deadline = Date.now() + Math.max(3_000, Number(this.config.searchDeadlineMs) || 18_000);
 
     const worker = async () => {
       while (cursor < candidates.length) {
+        if (Date.now() >= deadline) {
+          results.push({ id: '__deadline__', name: '搜索时限', ok: false, skipped: true, error: '搜索达到时限，已返回部分结果', ms: 0, items: [] });
+          break;
+        }
         const entry = candidates[cursor++];
         const started = Date.now();
         try {
@@ -652,7 +658,14 @@ export class Gateway {
             results.push({ id: entry.id, name: entry.name, ok: false, skipped: true, error: '不支持搜索', ms: 0, items: [] });
             continue;
           }
-          const data = await rt.call('search', { keyword: wd, page, sourceId: entry.id });
+          const remain = Math.max(1_000, deadline - Date.now());
+          const data = await Promise.race([
+            rt.call('search', { keyword: wd, page, sourceId: entry.id }),
+            new Promise((_, reject) => {
+              const t = setTimeout(() => reject(new Error(`搜索超时（${remain}ms）`)), remain);
+              t.unref?.();
+            })
+          ]);
           const raw = data.items || [];
           // 一批上游根本不认 wd：传什么词都回整页热门（搜「庆余年」给你英超赛程）。
           // 这种结果混进聚合列表里比返回空还糟，按标题相关性筛一遍，筛空就当它没搜到。
@@ -674,24 +687,60 @@ export class Gateway {
     };
 
     await Promise.all(Array.from({ length: Math.min(max, Math.max(1, candidates.length)) }, worker));
-    results.sort((a, b) => Number(b.ok) - Number(a.ok) || b.items.length - a.items.length);
+    const partial = results.some((r) => r.id === '__deadline__');
+    for (let i = results.length - 1; i >= 0; i--) if (results[i].id === '__deadline__') results.splice(i, 1);
+    results.sort((a, b) => Number(b.ok) - Number(a.ok) || b.items.length - a.items.length || a.ms - b.ms);
 
-    const items = [];
-    const seen = new Set();
+    const kw = wd.toLowerCase();
+    const rankTitle = (title, author) => {
+      const t = String(title || '').toLowerCase();
+      if (!t) return 0;
+      let score = t === kw ? 100 : t.startsWith(kw) ? 80 : t.includes(kw) ? 60 : 40;
+      const a = String(author || '').toLowerCase();
+      if (a && kw && a.includes(kw)) score += 15;
+      return score;
+    };
+
+    // 同一部作品在多个源出现时合成一条，保留最佳源作为播放/详情入口，其余进 sources。
+    const merged = new Map();
+    let collapsed = 0;
     for (const r of results) {
       for (const item of r.items) {
-        const key = `${item.title}|${item.author}`;
-        if (item.title && seen.has(key)) continue;
-        seen.add(key);
-        items.push({ ...item, sourceName: r.name });
+        const type = item.type || item.kind || mediaType || '';
+        const key = `${dedupeKey(item.title || item.name)}|${type}`;
+        if (key.length > 2 && merged.has(key)) {
+          const old = merged.get(key);
+          old.sourceCount += 1;
+          old.sources.push({ id: r.id, name: r.name });
+          old.rank += 8;
+          collapsed += 1;
+          continue;
+        }
+        const rank = rankTitle(item.title || item.name, item.author) + (r.ok ? 10 : 0) + Math.min(6, r.items.length);
+        const row = {
+          ...item,
+          sourceId: r.id,
+          sourceName: r.name,
+          sourceCount: 1,
+          sources: [{ id: r.id, name: r.name }],
+          rank
+        };
+        if (key.length > 2) merged.set(key, row);
+        else merged.set(`${r.id}|${merged.size}`, row);
       }
     }
+    const items = [...merged.values()].sort(
+      (a, b) => b.rank - a.rank || b.sourceCount - a.sourceCount || String(a.title || '').localeCompare(String(b.title || ''), 'zh')
+    );
+    for (const item of items) delete item.rank;
     return {
       keyword: wd,
       page: Number(page) || 1,
       total: items.length,
+      collapsed,
+      partial,
       items,
-      sources: results.map(({ items: _items, ...rest }) => ({ ...rest, count: _items.length }))
+      sources: results.map(({ items: _items, ...rest }, i) => ({ ...rest, rank: i + 1, count: _items.length }))
     };
   }
 

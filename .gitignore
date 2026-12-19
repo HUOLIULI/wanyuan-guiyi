@@ -52,5 +52,12 @@ __pycache__/
 *.pyc
 config/.credentials.key
 config/automation.json
+config/metrics-history.jsonl
+config/audit.jsonl*
+config/ai-queue.json*
+config/repo-staging.json*
+config/repo-snapshots/
+config/repo-journal.json*
+config/repo-journal.snapshot.json*
 config/catvod*.json
 config/*.bak

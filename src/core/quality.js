@@ -82,6 +82,18 @@ export function isTrustedQuality(id) {
   return TRUSTED_QUALITIES.has(id);
 }
 
+/**
+ * 影视/听书的播放证据。
+ * `allowParse` 把「拿到 HTML 播放页，交给壳子/JX 解析」也算一条证据；
+ * 只要直链真的出过字节，playOk 一定优先。
+ */
+export function playbackTrusted(entry, row, { allowParse = true } = {}) {
+  if (!entry || !['video', 'audio'].includes(String(entry.mediaType || ''))) return true;
+  if (!row) return false;
+  if (Number(row.playOk) > 0 || row.play === true) return true;
+  return Boolean(allowParse && row.playStatus === 'needs-parse');
+}
+
 export { hasContent };
 
 /**
