@@ -1154,6 +1154,14 @@
       var tab = document.querySelector('#legadoSub button[data-sub="repo"]');
       if (tab) tab.click();
     });
+    var dedupe = $('#poolDedupe');
+    if (dedupe) dedupe.addEventListener('click', function(){
+      busy(dedupe, true);
+      api('/api/v1/pool/duplicates?min=2').then(function(r){
+        log('语义查重', r);
+        toast(r.totalGroups ? '发现 ' + r.totalGroups + ' 组疑似同名，共 ' + r.totalSources + ' 条' : '没有发现疑似同名源');
+      }).catch(fail).finally(function(){ busy(dedupe, false); });
+    });
     var ai = $('#poolAi');
     if (ai) ai.addEventListener('click', function(){
       var picked = poolSelectedItems();

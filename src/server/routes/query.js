@@ -1,7 +1,9 @@
 /** 内容查询接口：首页、分类、搜索、详情、目录、正文、播放。 */
-import { parseQuery } from '../http.js';
+import { parseQuery, readJsonBody } from '../http.js';
 import { requireSource } from './shared.js';
 import { AppError, ErrorCode } from '../../core/errors.js';
+import { findFallback } from '../../core/play-fallback.js';
+import { probePlayback } from '../../core/play-probe.js';
 
 export function registerQueryRoutes(router, ctx) {
   const { gateway } = ctx;
@@ -70,6 +72,21 @@ export function registerQueryRoutes(router, ctx) {
   router.get('/api/v1/play', async (req, url) => {
     const q = parseQuery(url);
     return gateway.play(requireSource(q), { id: q.id || q.url || '', flag: q.flag || '' });
+  });
+
+  // 当前源播放失败时，按标题到其他纯净源再取一次直链；verify=1 会真的探字节
+  router.post('/api/v1/play/fallback', async (req) => {
+    const body = await readJsonBody(req);
+    const result = await findFallback(gateway, {
+      source: body.source || '',
+      id: body.id || '',
+      title: body.title || '',
+      mediaType: body.mediaType || 'video',
+      limit: Number(body.limit) || 6,
+      verify: body.verify ? (content) => probePlayback(content, { timeout: 8000 }) : null
+    });
+    if (!result.ok) throw new AppError(ErrorCode.NOT_FOUND, result.error || '没有可用的备用播放源', 404);
+    return result;
   });
 }
 

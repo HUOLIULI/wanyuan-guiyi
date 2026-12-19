@@ -9,7 +9,7 @@
  * key 用 `reg:` / `live:` / `cat:` 前缀。注册表和直播源的 id 都可能带中文，
  * 不能只靠 id 判断归属。
  */
-import { readJsonBody, baseUrlOf, withToken } from './http.js';
+import { readJsonBody, baseUrlOf, withToken, parseQuery } from './http.js';
 import { AppError, ErrorCode } from '../core/errors.js';
 import { boardOf } from '../core/registry.js';
 import { CATEGORIES, categoryFromMedia, categoryLabel, categoryShort } from '../core/taxonomy.js';
@@ -17,6 +17,7 @@ import { bulkPatch, normalizeBulkPatch } from './bulk.js';
 import { loadHealth } from './health.js';
 import { CredentialStore, canUseHeaderCredentials } from '../core/credentials.js';
 import { supportsPasswordLogin } from '../adapters/legado/login.js';
+import { duplicateGroups } from '../core/dedupe.js';
 import {
   authRemedy,
   classifyFailure,
@@ -404,6 +405,16 @@ export function webSourceOf(entry, base, token = '') {
 export function registerPool(router, ctx) {
   const { registry } = ctx;
   router.get('/api/v1/pool', async () => buildPool(ctx));
+
+  // 语义查重只给预览，不自动删：同名可能是镜像、不同线路，也可能只是撞名
+  router.get('/api/v1/pool/duplicates', async (req, url) => {
+    const q = parseQuery(url);
+    const pool = await buildPool(ctx);
+    return duplicateGroups(pool.items, {
+      min: Number(q.min) || 2,
+      includeOff: q.off === '1'
+    });
+  });
 
   router.get('/api/v1/sources/:id/web', async (req, url, params) => {
     const entry = registry.get(params.id);

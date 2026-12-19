@@ -2,6 +2,7 @@
 import { parseQuery, baseUrlOf } from '../http.js';
 import { ENGINE } from '../../core/registry.js';
 import { handleT4, buildT4Config } from '../t4.js';
+import { loadHealth } from '../health.js';
 
 export function registerMetaRoutes(router, ctx) {
   const { registry, gateway, config } = ctx;
@@ -47,4 +48,42 @@ export function registerMetaRoutes(router, ctx) {
   });
 
   router.get('/api/v1/engines', async () => Object.values(ENGINE));
+
+  // 给运维/自研前端的一眼总览：不返回任何 Key、Token 或源规则
+  router.get('/api/v1/metrics', async () => {
+    const list = registry.list();
+    const health = await loadHealth(ctx).catch(() => ({ sources: {} }));
+    // health.json 会保留已删源的旧行，指标只算当前注册表里的 id
+    const ids = new Set(list.map((e) => e.id));
+    const rows = Object.entries(health.sources || {}).filter(([id]) => ids.has(id)).map(([, row]) => row);
+    const play = { tested: 0, ok: 0, fail: 0 };
+    for (const row of rows) {
+      if (row?.play === undefined) continue;
+      play.tested++;
+      if (row.playOk > 0 || row.play === 1) play.ok++;
+      else play.fail++;
+    }
+    const configured = ctx.modules?.list?.() || [];
+    return {
+      version: ctx.version || '',
+      time: new Date().toISOString(),
+      uptime: Math.round(process.uptime()),
+      memoryMB: Math.round(process.memoryUsage().rss / 1024 / 1024),
+      sources: {
+        total: list.length,
+        enabled: list.filter((e) => e.enabled !== false).length,
+        pure: list.filter((e) => e.channel !== 'adult').length,
+        adult: list.filter((e) => e.channel === 'adult').length
+      },
+      health: {
+        checked: rows.length,
+        ok: rows.filter((r) => r.ok).length,
+        bad: rows.filter((r) => r.ok === false).length
+      },
+      play,
+      repo: ctx.repo?.stats?.() || null,
+      sync: ctx.repo?.syncStatus?.() || null,
+      modules: configured.map((m) => ({ id: m.id, status: m.status || '', enabled: m.enabled !== false }))
+    };
+  });
 }

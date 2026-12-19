@@ -173,6 +173,8 @@ curl -X POST 'http://127.0.0.1:7788/api/v1/sources/legado-po文学-ec59c6/test' 
 | `GET /toc` | `source`、`id` | — | 只取目录 |
 | `GET /content` | `source`、`id` | `index`、`title` | 正文 / 图集 / 音视频 |
 | `GET /play` | `source`、`id` | `flag` | 播放地址 |
+| `POST /play/fallback` | JSON：`source`、`id`、`title` | `mediaType`、`limit`、`verify` | 当前源失败时按标题跨纯净源找直链；`verify=1` 会真的探字节，返回 `fallback/sourceId/tried` |
+| `GET /pool/duplicates` | — | `min`（默认 2）、`off=1` | 语义查重预览：按去除清晰度/版本噪声后的源名分组，只读不删 |
 
 阅读链路：
 
@@ -210,6 +212,7 @@ curl "$S/play?source=demo-dr3&id=http%3A%2F%2Fcdn%2F1.m3u8&flag=DR3线路"
 | 接口 | 说明 |
 |---|---|
 | `GET /api/v1/health` | `{ok, sources:[...], uptime, memory}`，含每源 `calls/errors/errorRate/avgMs/cooldownSeconds` |
+| `GET /api/v1/metrics` | 只读运维总览：版本、运行时长、内存、源数、体检/播放统计、同步状态、模块状态；不含 Key/Token/规则 |
 | `POST /api/v1/health/play-probe` | 播放级深检：`{ids,board:"video"\|"read",limit,concurrency}`；只测基础体检通过的音视频源，返回 `{total,ok,fail,skipped,rows}`，结果写回 health 行，不覆盖基础 `ok` |
 | `GET /api/v1/matrix` | 源 × 能力矩阵 |
 | `GET /api/v1/engines` | 引擎清单 |
