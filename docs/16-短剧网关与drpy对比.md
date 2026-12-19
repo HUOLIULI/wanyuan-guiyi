@@ -57,7 +57,7 @@ drpy-node 的强项集中在“单源 JS 运行时 + 源级代理 + 现成工具
 
 ## 四、当前验证结果
 
-- `npm test`：211/211。
+- `npm test`：213/213。
 - `npm run lint`：203 个文件通过。
 - `npm run arch`：300 条跨层 import，9 个模块清单正常。
 - `npm run ui`：291 个 id / 258 处引用 / 85 条接口调用 / 142 条路由。

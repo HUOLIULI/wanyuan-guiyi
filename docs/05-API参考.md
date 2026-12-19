@@ -415,7 +415,7 @@ curl -X POST 'http://127.0.0.1:7788/api/v1/repo/sync' \
 | PUT | `/ai/config` | 保存模型配置：`{baseUrl,model,apiKey}`；`apiKey` 省略或空表示保留原值，保存后立即生效 |
 | POST | `/ai/test` | 测试连接：同样字段；只发一条最小 JSON 请求，不落盘 |
 
-`/ai/test` 返回 `{ok,ms,error,message}`，失败时 `error` 会带 HTTP 状态或底层错误码（如 `ECONNREFUSED`）。`baseUrl` 必须带主机名；误填到 `/chat/completions` 会返回 400 并提示只填到 `/v1`。`apiKey` 可带 `Bearer ` 前缀，服务端会去掉。保存时配置文件按 `0600` 落盘；`apiKey` 省略或空字符串表示保留原值。
+`GET /ai` 的 `llm.keySource` 为 `config` / `env` / `none`，用于区分 Key 来自本机配置还是环境变量。`/ai/test` 返回 `{ok,ms,error,message}`，失败时 `error` 会带 HTTP 状态或底层错误码（如 `ECONNREFUSED`）。`baseUrl` 必须带主机名；误填到 `/chat/completions` 会返回 400 并提示只填到 `/v1`。`apiKey` 可带 `Bearer ` 前缀，服务端会去掉。保存时配置文件按 `0600` 落盘；`apiKey` 省略或空字符串表示保留原值。
 | POST | `/ai/make` | 造源：`{url,searchUrl,name,mediaType,keyword,register,dryRun}` |
 | POST | `/ai/fix` | 修源：`{id,keyword,dryRun}`；返回 `cause`（`site` 表示站点侧故障、未重建）+ `triage.evidence` |
 | POST | `/ai/diagnose` | 只诊断不修：`{id,keyword}`；返回 `failing` + `cause` + `triage` |

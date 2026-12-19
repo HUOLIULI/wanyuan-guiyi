@@ -9,14 +9,19 @@
     api('/api/v1/ai').then(function(s){
       var sk = (s.skills && s.skills.total) || 0;
       var mode = s.classify && s.classify.mode === 'llm' ? ('大模型 ' + (s.classify.label || '已接入')) : '本地规则';
-      if ($('#aiSkills')) $('#aiSkills').textContent = '技能库 ' + sk + ' 条 · 分类 ' + mode + ' · ' + (s.llm && s.llm.enabled ? '造源/修源走大模型' : '造源/修源需配 Key');
+      var llmState = s.llm && s.llm.enabled ? '造源/修源走大模型' : (s.llm && s.llm.hasKey ? '造源/修源已停用' : '造源/修源需配 Key');
+      if ($('#aiSkills')) $('#aiSkills').textContent = '技能库 ' + sk + ' 条 · 分类 ' + mode + ' · ' + llmState;
       if (s.llm && (force || !aiLoaded)) {
         if ($('#aiBase') && s.llm.baseUrl) $('#aiBase').value = s.llm.baseUrl;
         if ($('#aiModel') && s.llm.model) $('#aiModel').value = s.llm.model;
       }
       if (s.llm && $('#aiKey')) {
         $('#aiKey').placeholder = s.llm.hasKey ? '粘贴新 Key，留空不改' : '粘贴 API Key';
-        if ($('#aiKeyHint')) $('#aiKeyHint').textContent = s.llm.hasKey ? ('已保存 ' + s.llm.keyHint + '；留空沿用') : '还没有保存 Key';
+        if ($('#aiKeyHint')) {
+          if (!s.llm.hasKey) $('#aiKeyHint').textContent = '还没有保存 Key';
+          else if (s.llm.keySource === 'env') $('#aiKeyHint').textContent = '环境变量 WANYUAN_AI_KEY 已提供 ' + s.llm.keyHint + '；保存会写入本机配置';
+          else $('#aiKeyHint').textContent = '已保存 ' + s.llm.keyHint + '；留空沿用';
+        }
       }
       aiLoaded = true;
     }).catch(function(){
@@ -65,7 +70,10 @@
     aiState('测试中…');
     api('/api/v1/ai/test', { method: 'POST', body: body })
       .then(function(r){
-        aiState(r.ok ? ('连接成功 · ' + r.ms + 'ms') : '连接失败', r.ok ? 'ok' : 'bad');
+        var detail = r.ok ? '' : String(r.error || r.message || '检查地址、Key、模型').slice(0, 80);
+        var node = $('#aiConfigState');
+        if (node) node.title = r.ok ? '' : (r.error || '');
+        aiState(r.ok ? ('连接成功 · ' + r.ms + 'ms') : ('连接失败 · ' + detail), r.ok ? 'ok' : 'bad');
         toast(r.message, !r.ok);
       })
       .catch(function(err){

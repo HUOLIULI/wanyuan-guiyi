@@ -33,13 +33,17 @@ export class AiService {
     const key = String(this.settings?.apiKey || '');
     // 短 Key 不截末四位，避免把整个 Key 当成“提示”回显。
     const keyHint = key.length >= 8 ? `****${key.slice(-4)}` : (key ? '****' : '');
+    const configKey = String(this.config?.ai?.apiKey || '');
+    const envKey = String(process.env.WANYUAN_AI_KEY || '');
+    const keySource = configKey ? 'config' : (envKey ? 'env' : 'none');
     return {
       llm: {
         enabled,
         model: this.settings?.model || '',
         baseUrl: this.settings?.baseUrl || '',
         hasKey: Boolean(key),
-        keyHint
+        keyHint,
+        keySource
       },
       classify: { ready: true, mode: enabled ? 'llm' : 'local', label: enabled ? (this.settings?.model || '大模型') : '本地规则' },
       skills: this.skills.stats()
