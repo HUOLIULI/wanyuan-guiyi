@@ -30,6 +30,9 @@ export class CatVodAdapter extends BaseAdapter {
     }
     this.sites = null;
     this.ready = true;
+    // 猫源的 home/category 有时只给 `msearch:<内部id>`，详情接口却不认这个前缀。
+    // 记住 id→标题，详情失败时用标题回搜一次，避免整条源被判 404。
+    this._titles = new Map();
   }
 
   capabilities() {
@@ -86,9 +89,46 @@ export class CatVodAdapter extends BaseAdapter {
   async detail({ id } = {}) {
     if (!id) throw new AppError(ErrorCode.BAD_REQUEST, '缺少影片 id', 400);
     const client = await this.#client();
-    const data = await client.detail({ id });
-    const raw = (data.list || [])[0];
-    if (!raw) throw new AppError(ErrorCode.NOT_FOUND, `未找到影片：${id}`, 404);
+    const original = String(id);
+    const title = this._titles.get(original) || '';
+    const fetchDetail = async (vodId) => client.detail({ id: vodId });
+    let data = null;
+    let lastErr = null;
+
+    try {
+      data = await fetchDetail(original);
+    } catch (err) {
+      lastErr = err;
+    }
+
+    // 1) 去掉 `msearch:` 之类的前缀再试
+    const alt = original.includes(':') ? original.split(':').pop() : '';
+    if (!(data?.list || [])[0] && alt && alt !== original) {
+      try {
+        data = await fetchDetail(alt);
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+
+    // 2) 仍没有详情就用标题回搜一次（猫源内部 id 不是站点 vod_id 时只能这样找）
+    if (!(data?.list || [])[0] && title) {
+      try {
+        const found = await client.search({ keyword: title, page: 1 });
+        const list = found.list || [];
+        const exact = list.find((x) => String(x.vod_name ?? x.name ?? '').includes(title)) || list[0];
+        const foundId = exact ? String(exact.vod_id ?? exact.id ?? '') : '';
+        if (foundId && foundId !== original && foundId !== alt) data = await fetchDetail(foundId);
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+
+    let raw = (data?.list || [])[0];
+    if (!raw) {
+      if (lastErr instanceof AppError) throw lastErr;
+      throw new AppError(ErrorCode.NOT_FOUND, `未找到影片：${id}`, 404);
+    }
     const media = this.#toMedia(raw);
     const lines = media.extra?.lines || [];
     return makeDetail({
@@ -125,13 +165,19 @@ export class CatVodAdapter extends BaseAdapter {
 
   #toMedia(v = {}) {
     const id = String(v.vod_id ?? v.id ?? '');
+    const title = String(v.vod_name ?? v.name ?? id);
+    if (id && title) {
+      if (!this._titles) this._titles = new Map();
+      if (this._titles.size > 500) this._titles.clear();
+      this._titles.set(id, title);
+    }
     const from = String(v.vod_play_from ?? '');
     const playUrl = String(v.vod_play_url ?? '');
     const lines = from || playUrl ? parsePlayStrings(from, playUrl) : [];
     return makeMedia({
       id,
       sourceId: this.id,
-      title: v.vod_name ?? v.name ?? id,
+      title,
       cover: resolveUrl('', v.vod_pic ?? v.pic ?? ''),
       intro: stripHtml(v.vod_content ?? v.des ?? v.intro ?? ''),
       kind: v.type_name ?? v.type ?? '',

@@ -6,7 +6,7 @@
  *          并负责多源聚合搜索。
  */
 import { TtlCache } from './cache.js';
-import { AppError, ErrorCode, toErrorPayload } from './errors.js';
+import { AppError, ErrorCode, toErrorPayload, wrapError } from './errors.js';
 import { HttpClient } from './http.js';
 import { createAdapter } from '../adapters/index.js';
 import { filterImages } from './text.js';
@@ -108,18 +108,33 @@ export class SourceRuntime {
       return result;
     } catch (err) {
       const ms = Date.now() - started;
+      // 适配器里抛出的 ReferenceError（典型是规则里的 play_url 未定义）以前会原样冒到
+      // 路由层变成 500，前端只看到「服务器错误」。这里统一包成可归因的 502：
+      // 规则类错误给 RULE_ERROR，其他引擎/网络异常给 ENGINE_ERROR，已有的 AppError 原样保留。
+      const message = String(err?.message || err || '');
+      const ruleLike =
+        err instanceof ReferenceError ||
+        err instanceof SyntaxError ||
+        /is not defined|Cannot read|Cannot set|Unexpected token|Unexpected identifier|不是函数|未定义/i.test(message);
+      const appErr = err instanceof AppError
+        ? err
+        : wrapError(
+            err,
+            ruleLike ? ErrorCode.RULE_ERROR : ErrorCode.ENGINE_ERROR,
+            `源 ${this.id} ${action} 失败`
+          );
       this.stats.errors++;
       this.stats.totalMs += ms;
       this.stats.lastAt = Date.now();
-      this.stats.lastError = err.message;
+      this.stats.lastError = appErr.message;
       this.failures++;
       if (this.failures >= this.breaker.threshold) {
         this.cooldownUntil = Date.now() + this.breaker.cooldown;
         this.failures = 0;
-        this.logger?.warn('源进入熔断', { source: this.id, cooldown: this.breaker.cooldown, err: err.message });
+        this.logger?.warn('源进入熔断', { source: this.id, cooldown: this.breaker.cooldown, err: appErr.message });
       }
-      this.logger?.warn('源调用失败', { source: this.id, action, ms, err: err.message });
-      throw err;
+      this.logger?.warn('源调用失败', { source: this.id, action, ms, err: appErr.message });
+      throw appErr;
     } finally {
       release();
     }
@@ -628,7 +643,7 @@ export class Gateway {
    * 聚合搜索：并发受限、单源失败不影响整体。
    * @returns {{keyword:string,page:number,items:object[],sources:object[]}}
    */
-  async search({ keyword = '', page = 1, mediaType, engine, channel = '', sources, limit = 20, concurrency } = {}) {
+  async search({ keyword = '', page = 1, mediaType, engine, channel = '', sources, limit = 20, concurrency, deadlineMs } = {}) {
     const wd = String(keyword || '').trim();
     if (!wd) throw new AppError(ErrorCode.BAD_REQUEST, '缺少搜索关键词 wd', 400);
 
@@ -645,7 +660,11 @@ export class Gateway {
     const results = [];
     let cursor = 0;
     let timedOut = false;
-    const deadline = Date.now() + Math.max(3_000, Number(this.config.searchDeadlineMs) || 18_000);
+    // 聚合搜索默认等全部源，但老 TVBox/前端扛不住 18 秒：调用方可以传 deadlineMs 做快首包，
+    // 结果里的 partial 会如实标出来，不会把「只搜了一部分」伪装成完整结果。
+    const requested = Number(deadlineMs);
+    const budget = Number.isFinite(requested) && requested > 0 ? requested : Number(this.config.searchDeadlineMs) || 18_000;
+    const deadline = Date.now() + Math.max(2_000, Math.min(60_000, budget));
 
     const worker = async () => {
       while (cursor < candidates.length) {

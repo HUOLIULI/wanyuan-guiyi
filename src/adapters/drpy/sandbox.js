@@ -329,6 +329,10 @@ export function createSandbox({ code, kind, adapter }) {
     clearTimeout,
     setInterval,
     clearInterval,
+    // drpy 壳子里有全局 stringify；Node 沙箱没有，酷酷等源在二级/分类里直接用会 ReferenceError。
+    // 只补这个纯函数，不把宿主对象漏进沙箱。
+    stringify,
+    jsonify: (v) => JSON.parse(JSON.stringify(v)),
     process: { env: {}, platform: process.platform },
     require: (name) => {
       if (name === 'crypto') return crypto;

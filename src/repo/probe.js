@@ -65,6 +65,7 @@ export async function probeEntry(entry, { logger = null, config = {}, timeout, d
 
     if (caps.search) {
       report.stage = 'search';
+      report.keyword = keyword;
       const res = await withTimeout(adapter.search({ keyword, page: 1 }), limit, `搜索超时（${limit}ms）`);
       collected.push(...(res.items || []));
     }

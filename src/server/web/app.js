@@ -656,7 +656,7 @@
     var srcName = st.source ? ((readSourceMeta(st.source) || {}).name || st.source) : '全部源';
     var html = '<div class="search-read"><div class="search-read-head"><div>' +
       '<span class="eyebrow">SEARCH / ' + esc(srcName) + '</span>' +
-      '<h2>“' + esc(st.q) + '”</h2><p>第 ' + st.page + ' 页 · 已显示 ' + st.items.length + ' 本</p></div>' +
+      '<h2>“' + esc(st.q) + '”</h2><p>第 ' + st.page + ' 页 · 已显示 ' + st.items.length + ' 本' + (st.partial ? ' · 部分源未在时限内返回' : '') + '</p></div>' +
       '<button class="btn sm" id="readSearchAgain" type="button">重新搜</button></div>' +
       readItemsHtml(st.items, st.source) +
       '<div class="pager"><span class="pager-n">第 ' + st.page + ' 页</span>' +
@@ -675,14 +675,14 @@
     page = Math.max(1, Number(page) || 1);
     if (page === 1 || force) showReadSearching(q);
     var source = S.read.source || '';
-    api('/api/v1/search', { wd: q, source: source || undefined, limit: 24, page: page }, 15000)
+    api('/api/v1/search', { wd: q, source: source || undefined, limit: 24, page: page, fast: source ? undefined : 1 }, 9000)
       .then(function (d) {
         var items = (d.items || []).map(function (it) {
           return Object.assign({}, it, { sourceId: it.sourceId || source || undefined });
         });
         S.read.mode = 'search';
         if (page === 1) {
-          S.read.search = { q: q, page: 1, source: source, items: items, hasMore: d.hasMore === undefined ? items.length >= 24 : Boolean(d.hasMore) };
+          S.read.search = { q: q, page: 1, source: source, items: items, partial: Boolean(d.partial), hasMore: d.hasMore === undefined ? items.length >= 24 : Boolean(d.hasMore) };
         } else {
           var seen = {};
           S.read.search.items.forEach(function (x) { seen[(x.title || '') + '|' + (x.author || '')] = 1; });

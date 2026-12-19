@@ -303,6 +303,15 @@ export class Supervisor {
       this.#clearPid();
       return;
     }
+    // 同一个项目目录可以起第二个实例（换端口做兼容测试）。两个实例的 pid 文件
+    // 曾经共用一个路径，第二个实例启动时会把第一个实例的模块当成「上次残留」杀掉。
+    // 父进程还活着且不是自己 → 这个子进程属于另一个主实例，不能收尸。
+    const parent = this.#parentPid(pid);
+    if (parent > 1 && parent !== process.pid && this.#alive(parent)) {
+      this.#append(`[supervisor] pid ${pid} 属于另一个实例（父进程 ${parent}），保留不动`);
+      this.#clearPid();
+      return;
+    }
     this.#append(`[supervisor] 发现上次残留进程 ${pid}，先清理`);
     try {
       process.kill(pid, 'SIGKILL');
@@ -320,6 +329,30 @@ export class Supervisor {
       const cmd = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').replace(/\0/g, ' ');
       if (cmd.includes(this.cwd)) return true;
       return Boolean(this.entry && cmd.includes(this.entry));
+    } catch {
+      return false;
+    }
+  }
+
+  /** Linux 下读 /proc/<pid>/stat 的 ppid；其它平台返回 0，宁可不清也不误杀。 */
+  #parentPid(pid) {
+    if (process.platform !== 'linux') return 0;
+    try {
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+      const end = stat.lastIndexOf(')');
+      if (end < 0) return 0;
+      // ) 之后依次是 state、ppid；用空白切，避免进程名里有空格
+      const parts = stat.slice(end + 1).trim().split(/\s+/);
+      return Number(parts[1]) || 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  #alive(pid) {
+    try {
+      process.kill(pid, 0);
+      return true;
     } catch {
       return false;
     }

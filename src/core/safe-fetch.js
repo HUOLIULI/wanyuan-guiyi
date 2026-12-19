@@ -164,11 +164,18 @@ export async function fetchText(input, {
  * 只读响应前缀：媒体探活只需要确认「地址真能出字节」，不能把整部电影拉下来。
  * 与 fetchText 共用同一套出站校验/手动重定向；超过 maxBytes 立即 cancel。
  */
+/** 只给「本机自托管模块」用：127.0.0.1/localhost/::1 的播放地址不经过公网校验。 */
+function isLoopbackHost(hostname = '') {
+  const h = String(hostname).replace(/^\[|\]$/g, '').toLowerCase();
+  return h === '127.0.0.1' || h === 'localhost' || h === '::1';
+}
+
 export async function fetchPrefix(input, {
   headers = {},
   timeout = 15_000,
   maxBytes = 64 * 1024,
-  maxRedirects = 4
+  maxRedirects = 4,
+  trustedPrivate = false
 } = {}) {
   let current = String(input || '').trim();
   let requestHeaders = sanitizeHeaders({ 'User-Agent': 'Mozilla/5.0 wanyuan/1.0', ...(headers || {}) });
@@ -176,7 +183,18 @@ export async function fetchPrefix(input, {
   const limit = Math.max(1, Number(maxBytes) || 64 * 1024);
 
   while (true) {
-    const target = await assertPublicUrl(current);
+    // 模块源（聚多多/红果）的播放地址指向本服务 127.0.0.1:7788。
+    // 体检必须能取到它，否则这些「内网自托管源」永远被判 SSRF 失败。
+    // 只对本机回环地址放行，公网 URL 仍走 assertPublicUrl 的完整校验。
+    let parsed = null;
+    try {
+      parsed = new URL(current);
+    } catch {
+      /* 交给 assertPublicUrl 报统一错误 */
+    }
+    const target = trustedPrivate && parsed && /^https?:$/.test(parsed.protocol) && isLoopbackHost(parsed.hostname)
+      ? parsed
+      : await assertPublicUrl(current);
     let res;
     try {
       res = await fetch(target, {

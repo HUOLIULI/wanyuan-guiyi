@@ -16,6 +16,25 @@ export async function handleCms(ctx, url) {
   const source = q.source || '';
   const { gateway, registry } = ctx;
 
+  // TVBox 的标准搜索是 `ac=videolist&wd=关键词`，不是裸 `?wd=`。
+  // 旧实现先判断 ac=list/videolist，搜索请求会直接掉进目录分支，永远返回首页。
+  if (q.wd) {
+    const data = await gateway.search({
+      keyword: q.wd,
+      page,
+      sources: source ? [source] : undefined,
+      // CMS 是影视壳子的出口，搜索先只取 video；否则小说源会排在最前面，
+      // 老壳子拿到一堆书却点不出影片。
+      mediaType: source ? undefined : 'video',
+      limit: 30,
+      // TVBox 老壳子的搜索超时通常 10 秒；18 秒的全量预算会让它先断开。
+      deadlineMs: Number(ctx.config?.cmsSearchDeadlineMs) || 6_000
+    });
+    const out = pageResponse({ items: data.items, page, pageCount: page, total: data.total });
+    if (!source) out.list = out.list.map((v, i) => ({ ...v, vod_id: `${data.items[i]?.sourceId || ''}::${v.vod_id}` }));
+    return out;
+  }
+
   if (ac === 'list' || ac === 'videolist') {
     if (source) {
       const home = await gateway.home(source);
@@ -30,9 +49,12 @@ export async function handleCms(ctx, url) {
       .sort((a, b) => (rank[a.mediaType] ?? 9) - (rank[b.mediaType] ?? 9));
     const classes = [];
     const lists = [];
-    // 串行拉 8 个首页会轻易超过壳子的 10s 超时，这里并发 4，结果仍按源顺序拼
+    // 以前固定 8 个源 × 10 条，老壳子首页看起来「只有 80 部」。
+    // 改成可配置的 24 × 20；仍然限并发、限总量，避免把老 TVBox 的 10 秒超时拖爆。
+    const sourceLimit = Math.max(1, Math.min(80, Number(ctx.config?.cmsSourceLimit) || 20));
+    const perSource = Math.max(1, Math.min(50, Number(ctx.config?.cmsItemsPerSource) || 20));
     const rows = await pMap(
-      entries.slice(0, 8),
+      entries.slice(0, sourceLimit),
       async (entry) => {
         try {
           const home = await gateway.home(entry.id);
@@ -41,7 +63,7 @@ export async function handleCms(ctx, url) {
               type_id: `${entry.id}::${c.id}`,
               type_name: `${entry.name}·${c.name}`
             })),
-            items: (home.items || []).slice(0, 10).map((item) => ({
+            items: (home.items || []).slice(0, perSource).map((item) => ({
               // 聚合模式下 vod_id 必须带源前缀，客户端回传 ids 时才能定位到源
               ...vodOf(item),
               vod_id: `${entry.id}::${item.id}`
@@ -51,7 +73,7 @@ export async function handleCms(ctx, url) {
           return { classes: [], items: [] };
         }
       },
-      4
+      Math.max(2, Math.min(8, Number(ctx.config?.cmsConcurrency) || 8))
     );
     for (const row of rows) {
       classes.push(...row.classes);
@@ -74,18 +96,6 @@ export async function handleCms(ctx, url) {
       }
     }
     return { list, page: 1, pagecount: 1, limit: list.length, total: list.length };
-  }
-
-  if (q.wd) {
-    const data = await gateway.search({
-      keyword: q.wd,
-      page,
-      sources: source ? [source] : undefined,
-      limit: 30
-    });
-    const out = pageResponse({ items: data.items, page, pageCount: page, total: data.total });
-    if (!source) out.list = out.list.map((v, i) => ({ ...v, vod_id: `${data.items[i]?.sourceId || ''}::${v.vod_id}` }));
-    return out;
   }
 
   // 分类

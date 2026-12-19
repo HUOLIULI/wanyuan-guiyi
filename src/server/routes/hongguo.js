@@ -179,6 +179,9 @@ export async function handleHgCms(ctx, url, req) {
               route: l.id,
               ep: String(ep.index ?? i)
             });
+            // /hg/play 也走全局 token 鉴权；播放地址必须自带 token，
+            // 否则壳子直接 401（播放体检同样过不了）。
+            if (ctx.config?.token) qs.set('token', ctx.config.token);
             return `${safeName(ep.title) || `第${i + 1}集`}$${base}/hg/play?${qs.toString()}`;
           })
           .join('#')
@@ -278,7 +281,11 @@ export async function handleHgPlay(ctx, url, req, res) {
   const stream = String(data?.streamUrl || '');
   if (!stream) throw new AppError(ErrorCode.UPSTREAM_HTTP, '上游没有给出可播地址', 502);
   const base = absBase(req, ctx);
-  const location = hgMedia(stream, base);
+  let location = hgMedia(stream, base);
+  if (ctx.config?.token) {
+    // hgMedia 可能是 /m/... 或代理地址；跟随重定向的壳子不会补 token。
+    location += `${location.includes('?') ? '&' : '?'}token=${encodeURIComponent(ctx.config.token)}`;
+  }
   res.writeHead(302, { location, 'cache-control': 'no-store' });
   res.end();
 }

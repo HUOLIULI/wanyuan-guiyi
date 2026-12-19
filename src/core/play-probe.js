@@ -61,7 +61,8 @@ export async function probePlayback(content, {
   fetch = fetchPrefix,
   headers = {},
   timeout = 8000,
-  maxBytes = 16 * 1024
+  maxBytes = 16 * 1024,
+  trustedPrivate = false
 } = {}) {
   const started = Date.now();
   const url = String(content?.url || '').trim();
@@ -73,17 +74,17 @@ export async function probePlayback(content, {
   const rangeHeaders = { ...h, Range: `bytes=0-${Math.max(1023, maxBytes - 1)}` };
 
   const readHls = async (playlistUrl) => {
-    const r = await fetch(playlistUrl, { headers: h, timeout, maxBytes: 256 * 1024 });
+    const r = await fetch(playlistUrl, { headers: h, timeout, maxBytes: 256 * 1024, trustedPrivate });
     const parsed = parseHlsPlaylist(r.text, r.url);
     if (!parsed) return { ok: false, status: 'not-playlist', error: '播放地址不是 m3u8 清单', bytes: r.bytes };
     let target = parsed.segments[0] || '';
     if (!target && parsed.variants[0]) {
-      const v = await fetch(parsed.variants[0], { headers: h, timeout, maxBytes: 256 * 1024 });
+      const v = await fetch(parsed.variants[0], { headers: h, timeout, maxBytes: 256 * 1024, trustedPrivate });
       const sub = parseHlsPlaylist(v.text, v.url);
       target = sub?.segments?.[0] || '';
     }
     if (!target) return { ok: false, status: 'empty-playlist', error: 'm3u8 里没有可探测的片段', bytes: r.bytes };
-    const seg = await fetch(target, { headers: rangeHeaders, timeout, maxBytes });
+    const seg = await fetch(target, { headers: rangeHeaders, timeout, maxBytes, trustedPrivate });
     if (!seg.bytes) return { ok: false, status: 'empty-segment', error: 'm3u8 片段没有返回字节', bytes: 0 };
     return { ok: true, status: 'playable', error: '', bytes: seg.bytes };
   };
@@ -95,7 +96,7 @@ export async function probePlayback(content, {
       return { ...r, kind: 'hls', ms: Date.now() - started, host: playHost(url) };
     }
 
-    const r = await fetch(url, { headers: rangeHeaders, timeout, maxBytes });
+    const r = await fetch(url, { headers: rangeHeaders, timeout, maxBytes, trustedPrivate });
     if (!r.bytes) return fail('empty', '播放地址没有返回字节');
     if (HLS_TYPE.test(r.contentType) || /^\s*#EXTM3U/i.test(r.text)) {
       const hls = await readHls(r.url || url);

@@ -235,7 +235,10 @@ async function checkOne(ctx, entry, deep = false) {
  * 慢一些，但「3ms 通过」那种假绿不会再出现。
  */
 async function checkScript(ctx, entry, deep = false) {
-  const report = await probeEntry(entry, { config: ctx.config, logger: ctx.logger, deep });
+  // probeEntry 默认用「测试」当关键词，很多影视源对这个词本来就没有结果。
+  // 影视用「庆余年」、阅读/听书用「斗罗」，命中率更高；列表仍由 probeEntry 自己决定是否回退首页。
+  const keyword = entry.mediaType === 'video' ? '庆余年' : '斗罗';
+  const report = await probeEntry(entry, { keyword, config: ctx.config, logger: ctx.logger, deep });
   const verdict = probeVerdict(report.status);
   return {
     id: entry.id,
@@ -247,6 +250,8 @@ async function checkScript(ctx, entry, deep = false) {
     ms: report.ms,
     classes: report.caps?.category ? 1 : 0,
     items: report.count,
+    keyword: report.keyword || keyword,
+    searchKw: report.count ? report.keyword || keyword : undefined,
     stage: report.stage,
     status: report.status,
     error: report.error || '',
@@ -571,11 +576,29 @@ export async function probeSearchBatch(ctx, entries = [], { limit = 40, concurre
   };
 }
 
+/** 体检文件里可能留着已删除/合并源的旧记录；它们会拖大文件、污染统计，也容易让排障看错源。 */
+function pruneHealthRows(ctx, data) {
+  const entries = ctx?.registry?.list?.() || [];
+  if (!entries.length || !data?.sources) return 0;
+  const alive = new Set(entries.map((e) => String(e.id)));
+  let removed = 0;
+  for (const id of Object.keys(data.sources)) {
+    if (!alive.has(id)) {
+      delete data.sources[id];
+      removed += 1;
+    }
+  }
+  return removed;
+}
+
 export async function loadHealth(ctx) {
   for (const file of [healthFile(ctx), legacyHealthFile()]) {
     try {
       const data = JSON.parse(await fs.readFile(file, 'utf8'));
-      if (data && typeof data.sources === 'object') return data;
+      if (data && typeof data.sources === 'object') {
+        pruneHealthRows(ctx, data);
+        return data;
+      }
     } catch {
       /* 换下一个位置 */
     }
@@ -584,6 +607,7 @@ export async function loadHealth(ctx) {
 }
 
 async function saveHealth(ctx, data) {
+  pruneHealthRows(ctx, data);
   const file = healthFile(ctx);
   await fs.mkdir(path.dirname(file), { recursive: true });
   await writeJsonAtomic(file, data);
@@ -604,50 +628,147 @@ function firstPlayTarget(detail = {}) {
   return ch && (ch.url || ch.id) ? { target: ch, flag: '' } : null;
 }
 
-async function probeOnePlay(ctx, entry) {
+/**
+ * 取播放样本：首页只是第一选择，不是唯一选择。
+ *
+ * 实测 tvbox-py 的 `光速资源(Py)` 首页是 0 条，但搜索「庆余年」能出 8 条、详情播放也正常；
+ * 旧逻辑看到首页空就记 `empty`，于是 13 条 Python 源被播放闸门误杀。这里按
+ * home → 首个分类 → 搜索 的顺序兜底，并把「确实取不到样本」和「源明确为空」分开。
+ */
+async function playSamples(ctx, entry, healthRow = {}) {
+  const fromHome = async () => {
+    const home = await withTimeout(() => ctx.gateway.home(entry.id, { skipCache: true }), 12_000);
+    return home || {};
+  };
+
+  let home = null;
+  try {
+    home = await fromHome();
+  } catch {
+    home = null;
+  }
+  if (home?.items?.length) return { items: home.items, from: 'home' };
+
+  // 首页偶发空页（反爬/冷启动）时重试一次，别把一次抖动写成源坏
+  if (!home?.items?.length) {
+    await new Promise((r) => setTimeout(r, 400));
+    try {
+      const retried = await fromHome();
+      if (retried?.items?.length) return { items: retried.items, from: 'home-retry' };
+      if (!home) home = retried;
+    } catch {
+      /* 保留第一次结果 */
+    }
+  }
+
+  // 首页有分类但列表为空：取前两个分类，很多 CMS 源的首页本来就是空壳
+  for (const cls of (home?.classes || []).slice(0, 2)) {
+    try {
+      const list = await withTimeout(
+        () => ctx.gateway.category(entry.id, { classId: cls.id || cls.type_id || '', page: 1 }),
+        12_000
+      );
+      if (list?.items?.length) return { items: list.items, from: 'category' };
+    } catch {
+      /* 换下一个分类 */
+    }
+  }
+
+  // 最后用搜索兜底。关键词优先用基础体检记下的命中词；没有就按媒体类型取通用高频词。
+  const words = [
+    healthRow.searchKw,
+    entry.mediaType === 'video' ? '庆余年' : '斗罗',
+    entry.mediaType === 'video' ? '斗罗' : '庆余年'
+  ]
+    .map((x) => String(x || '').trim())
+    .filter((x, i, arr) => x.length >= 2 && arr.indexOf(x) === i);
+  for (const keyword of words) {
+    try {
+      const found = await withTimeout(
+        () => ctx.gateway.search({ keyword, sources: [entry.id], limit: 4 }),
+        15_000
+      );
+      if (found?.items?.length) return { items: found.items, from: `search:${keyword}` };
+    } catch {
+      /* 换下一个词 */
+    }
+  }
+  return { items: [], from: 'none' };
+}
+
+async function probeOnePlay(ctx, entry, healthRow = {}) {
   const started = Date.now();
   try {
-    const home = await withTimeout(() => ctx.gateway.home(entry.id, { skipCache: true }), 12_000);
-    const first = (home.items || [])[0];
-    if (!first) return { id: entry.id, status: 'empty', error: '首屏没有可播放条目', ms: Date.now() - started };
-    const detail = await withTimeout(() => ctx.gateway.detail(entry.id, { id: first.id }), 12_000);
-    const found = firstPlayTarget(detail);
-    if (!found) return { id: entry.id, status: 'no-target', error: '详情里没有播放/章节目标', ms: Date.now() - started };
-    const target = found.target;
-
-    // 影视/听书走 gateway.play：CMS 源没有 content，但 play 会返回直链或播放页；
-    // 只有 play 不可用时才退回 content，避免把「适配器没实现 content」当成源坏。
-    let media = null;
-    try {
-      const play = await withTimeout(
-        () => ctx.gateway.play(entry.id, { id: target.url || target.id, flag: found.flag }),
-        15_000
-      );
-      if (play?.url) media = { type: entry.mediaType === 'audio' ? 'audio' : 'video', url: play.url, headers: play.headers || {} };
-    } catch {
-      /* 下面用 content 兜底 */
+    const sample = await playSamples(ctx, entry, healthRow);
+    if (!sample.items.length) {
+      // `unprobed` 不是失败，是「拿不到样本」：首页空、分类空、搜索也不支持/无结果。
+      // 如果直接记 empty，播放闸门和失败率都会把这类源当成坏源，正是之前的假阴性来源。
+      return {
+        id: entry.id,
+        status: 'unprobed',
+        ok: null,
+        ms: Date.now() - started,
+        error: '首页、分类、搜索都没有取到可播放样本'
+      };
     }
-    if (!media) {
-      const content = await withTimeout(
-        () => ctx.gateway.content(entry.id, { id: target.url || target.id, chapterUrl: target.url || target.id }),
-        15_000
-      );
-      if (content && ['audio', 'video'].includes(content.type)) media = content;
-    }
-    if (!media) return { id: entry.id, status: 'not-media', error: '适配器没有返回音视频地址', ms: Date.now() - started };
 
-    const p = await probePlayback(media, { headers: media.headers || entry.headers || {}, timeout: 8_000 });
-    return {
-      id: entry.id,
-      status: p.status,
-      ok: p.ok,
-      ms: Date.now() - started,
-      playMs: p.ms,
-      bytes: p.bytes,
-      host: p.host || playHost(media.url),
-      kind: p.kind,
-      error: p.error || ''
-    };
+    let last = null;
+    // 第一条样本可能正好是缺详情的条目；再试一条，仍失败才落结论。
+    for (const first of sample.items.slice(0, 2)) {
+      try {
+        const detail = await withTimeout(() => ctx.gateway.detail(entry.id, { id: first.id }), 12_000);
+        const found = firstPlayTarget(detail);
+        if (!found) {
+          last = { id: entry.id, status: 'no-target', ok: false, ms: Date.now() - started, error: '详情里没有播放/章节目标' };
+          continue;
+        }
+        const target = found.target;
+
+        // 影视/听书走 gateway.play：CMS 源没有 content，但 play 会返回直链或播放页；
+        // 只有 play 不可用时才退回 content，避免把「适配器没实现 content」当成源坏。
+        let media = null;
+        try {
+          const play = await withTimeout(
+            () => ctx.gateway.play(entry.id, { id: target.url || target.id, flag: found.flag }),
+            15_000
+          );
+          if (play?.url) media = { type: entry.mediaType === 'audio' ? 'audio' : 'video', url: play.url, headers: play.headers || {} };
+        } catch {
+          /* 下面用 content 兜底 */
+        }
+        if (!media) {
+          const content = await withTimeout(
+            () => ctx.gateway.content(entry.id, { id: target.url || target.id, chapterUrl: target.url || target.id }),
+            15_000
+          );
+          if (content && ['audio', 'video'].includes(content.type)) media = content;
+        }
+        if (!media) {
+          last = { id: entry.id, status: 'not-media', ok: false, ms: Date.now() - started, error: '适配器没有返回音视频地址' };
+          continue;
+        }
+
+        // 聚多多/红果这类模块源的播放地址是本服务 127.0.0.1:7788，
+        // 不能按公网 SSRF 规则拦掉；只对本机回环地址放行。
+        const trustedPrivate = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\//i.test(String(media.url || ''));
+        const p = await probePlayback(media, { headers: media.headers || entry.headers || {}, timeout: 8_000, trustedPrivate });
+        return {
+          id: entry.id,
+          status: p.status,
+          ok: p.ok,
+          ms: Date.now() - started,
+          playMs: p.ms,
+          bytes: p.bytes,
+          host: p.host || playHost(media.url),
+          kind: p.kind,
+          error: p.error || '',
+          sampleFrom: sample.from
+        };
+      } catch (err) {
+        last = { id: entry.id, status: 'error', ok: false, ms: Date.now() - started, error: err?.message || String(err) };
+      }
+    }
+    return last || { id: entry.id, status: 'unprobed', ok: null, ms: Date.now() - started, error: '没有可用样本' };
   } catch (err) {
     return { id: entry.id, status: 'error', ok: false, ms: Date.now() - started, error: err?.message || String(err) };
   }
@@ -672,11 +793,22 @@ export async function runPlayProbe(ctx, { ids = null, board = '', limit = 40, co
   const cap = Number(limit) === 0 ? 500 : Math.max(1, Math.min(500, Number(limit) || 40));
   list = eligible.slice(0, cap);
   const started = Date.now();
-  const rows = await pMap(list, (entry) => probeOnePlay(ctx, entry), Math.max(1, Math.min(6, Number(concurrency) || 3)));
+  const rows = await pMap(list, (entry) => probeOnePlay(ctx, entry, healthRows[entry.id]), Math.max(1, Math.min(6, Number(concurrency) || 3)));
   const at = Date.now();
   const sources = { ...healthRows };
   for (const row of rows) {
     const base = sources[row.id] || {};
+    if (row.status === 'unprobed') {
+      // 取不到样本时保留上一次的播放证据；首次见到就只记「未取证」。
+      // 不能写成 play=0，否则一个临时空首页就能把已验证的源从 T4 里踢掉。
+      sources[row.id] = {
+        ...base,
+        playStatus: 'unprobed',
+        playError: row.error || '',
+        playAt: at
+      };
+      continue;
+    }
     sources[row.id] = {
       ...base,
       play: row.ok ? 1 : 0,
@@ -692,21 +824,27 @@ export async function runPlayProbe(ctx, { ids = null, board = '', limit = 40, co
   }
   await saveHealth(ctx, { ...health, at: Math.max(Number(health.at) || 0, at), sources });
   const ok = rows.filter((r) => r.ok).length;
+  const unprobed = rows.filter((r) => r.status === 'unprobed').length;
+  const parse = rows.filter((r) => r.status === 'needs-parse').length;
+  const failed = rows.filter((r) => r.ok === false && r.status !== 'needs-parse').length;
   const result = {
     total: rows.length,
     ok,
-    fail: rows.length - ok,
+    parse,
+    fail: failed,
+    unprobed,
     skipped: skipped.length,
     remaining: Math.max(0, eligible.length - rows.length),
     ms: Date.now() - started,
     rows: rows.map((r) => ({ ...r, name: ctx.registry.get(r.id)?.name || r.id }))
   };
   const ratio = Number(ctx.alerts?.status?.().playFailRatio) || 0.3;
-  if (ctx.alerts && result.total >= 10 && result.fail / result.total >= ratio) {
-    void ctx.alerts.notify('play.fail', '播放深检失败率偏高', `${result.fail}/${result.total} 条播放失败`, {
-      fail: result.fail,
-      total: result.total,
-      sample: result.rows.filter((r) => !r.ok).slice(0, 5).map((r) => ({ name: r.name, error: r.error }))
+  const judged = ok + failed;
+  if (ctx.alerts && judged >= 10 && failed / judged >= ratio) {
+    void ctx.alerts.notify('play.fail', '播放深检失败率偏高', `${failed}/${judged} 条播放失败`, {
+      fail: failed,
+      total: judged,
+      sample: result.rows.filter((r) => r.ok === false).slice(0, 5).map((r) => ({ name: r.name, error: r.error }))
     });
   }
   return result;
@@ -715,12 +853,15 @@ export async function runPlayProbe(ctx, { ids = null, board = '', limit = 40, co
 function playSummary(sources = {}) {
   let tested = 0;
   let ok = 0;
+  let parse = 0;
   for (const row of Object.values(sources || {})) {
     if (!row || row.play === undefined) continue;
     tested++;
     if (row.playOk > 0 || row.play === 1) ok++;
+    else if (row.playStatus === 'needs-parse') parse++;
   }
-  return { tested, ok, fail: tested - ok };
+  // needs-parse 是「拿到了播放页，等壳子/JX 解析」，不能算失败；否则解析类源永远红着。
+  return { tested, ok, parse, fail: tested - ok - parse };
 }
 
 export async function runHealthCheck(ctx, { deep = false, offset = 0, limit = 0, ids = null, aiClassify = false } = {}) {

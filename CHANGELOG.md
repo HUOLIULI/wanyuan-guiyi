@@ -1,3 +1,16 @@
+## v3.7.2
+
+- 播放深检不再把「首页空」直接判死：首页 → 重试 → 前两个分类 → 搜索四级取样；取不到样本记 `unprobed` 并保留上一次证据，不再写成 `empty` 把已验证源踢出 T4。
+- 修复自托管模块源的播放链路：`/jdd/play`、`/hg/play` 的详情地址与 302 跳转都带 token；体检允许本机回环播放地址，聚多多 4 条 + 红果 1 条从「拒绝内网 / 401」变为真实 `playable`。
+- CMS 搜索修正：先判断 `wd` 再判断 `ac=list/videolist`，TVBox 标准 `ac=videolist&wd=` 不再返回目录；CMS 搜索只取 video，目录改为可配置 20 源 × 20 条、8 并发，实测 512 分类 / 220 条约 5 秒。
+- 聚合搜索支持 `fast=1` / `budget=<ms>` 快首包，前端 9 秒超时内返回并标 `partial`；默认第三方接口仍用全量预算。
+- drpy 沙箱补 `stringify/jsonify`，酷酷源不再 `stringify is not defined`，播放从 error 变为 `needs-parse`。
+- CatVOD 详情三级兜底与标题回搜；实测失效猫源所有详情/搜索均返回空，按「修复不了就删」删除 `cat-niuer-gengxin`，T4 从 238 降到 237。
+- 体检孤儿记录自动剪枝（490 → 253）；`needs-parse` 单独计数，不再算播放失败。
+- 成人频道覆盖优先于源内旧 channel，PO18 归入圣人出口；`normalize-sources.mjs` 修正 Node 20 的 `import.meta.dirname` 和 taxonomy 路径。
+- 双实例修复：同目录第二个实例不再把第一个实例的模块子进程当残留杀死。
+- 回归：`npm test` 234/234；`npm run lint` 220 文件；`npm run arch` 309 条 import / 9 模块；`npm run ui` 301 id / 268 引用 / 95 接口对 162 路由；Node 20.20.2 可启动并输出 T4。
+
 ## v3.7.1
 
 - 聚合搜索真正按请求量出结果：默认 20 条，`limit=0` 返回全部；新增 `total/count/hasMore`，不再一次把 200+ 条塞给前端；每个源先取至少 20 条再合并，保证 `total` 和“加载更多”准确。

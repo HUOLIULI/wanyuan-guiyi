@@ -175,10 +175,13 @@ export async function handleJddCms(ctx, url, req, forcedPlat = '') {
     }
     const d = data.data;
     const base = absBase(req, ctx);
+    // /jdd/play 和其他接口一样受 token 保护；壳子拿到播放地址后不会再补 token，
+    // 这里必须把 token 带上，否则真实播放和播放体检都会 401。
+    const auth = ctx.config?.token ? `&token=${encodeURIComponent(ctx.config.token)}` : '';
     const card = cachedCard(first) || {};
     const episodes = Array.isArray(d.episodes) ? d.episodes : [];
     const play = episodes
-      .map((ep, i) => `${ep.name || `第${i + 1}集`}$${base}/jdd/play?u=${encodeURIComponent(ep.url || '')}`)
+      .map((ep, i) => `${ep.name || `第${i + 1}集`}$${base}/jdd/play?u=${encodeURIComponent(ep.url || '')}${auth}`)
       .join('#');
     return {
       code: 1,
@@ -249,9 +252,11 @@ export async function handleJddPlay(ctx, url, req, res) {
   const playable = String(data.data.url || data.data.src || '');
   if (!playable) throw new AppError(ErrorCode.UPSTREAM_HTTP, '上游没有给出可播地址', 502);
   const base = absBase(req, ctx);
+  const token = ctx.config?.token ? `&token=${encodeURIComponent(ctx.config.token)}` : '';
+  // 302 目标也要带 token：播放器/体检跟随时不会再补，裸跳会 401。
   const location = playable.startsWith('/')
-    ? `${base}/m/jdd${playable}`
-    : `${base}/m/jdd/media?url=${encodeURIComponent(playable)}`;
+    ? `${base}/m/jdd${playable}${playable.includes('?') ? '&' : '?'}token=${encodeURIComponent(ctx.config?.token || '')}`
+    : `${base}/m/jdd/media?url=${encodeURIComponent(playable)}${token}`;
   res.writeHead(302, { location, 'cache-control': 'no-store' });
   res.end();
 }

@@ -402,14 +402,17 @@ wanyuan/
 └── docs/            指令书、架构、协议、转换矩阵、API、运维、部署与AI
 ```
 
-## 已验证（3.7.1 当前实例）
+## 已验证（3.7.2 当前实例）
 
 - **回归**：`npm test` 234 项全过；`npm run arch` 309 条跨层 import、9 个模块清单正常；`npm run lint` 220 个文件语法正常；`npm run ui` 301 个 id / 268 处引用、95 条接口调用对得上 162 条路由。
-- **模块**：9 个模块（1 套件 + 8 子模块）；`sources-core` / `suite` / `packs-cn` ready，`jdd` / `hongguo` / `danmu` / `music` / `musicbox` running，`adult` 按设计关闭；hghubx 模块与源均已移除。
-- **源池**：264 条（254 注册表 + 4 直播 + 6 猫源）；纯净 249（含直播/猫源）、圣人 15；`/t4.json` 出 239 个纯净注册源站点，`?play=1` 出 199 个有播放证据的站点；播放深检覆盖全部 66 条合格音视频源，24 可播、42 失败。
-- **出口**：`/t4.json`、`/json/all.json`、`/export/tvbox.json`、`/export/legado.json` 均 200；`/api/v1/pool`、`/api/v1/shells` 正常。
-- **AI 配置**：管理台「技能与大模型」可直接填 `baseUrl` / `model` / `apiKey`，保存立即生效，Key 只回显末四位（短 Key 只显示 `****`）；地址误填 `/chat/completions` 会给出明确提示；测试连接走最小 JSON 请求，不落盘。
-- **安装包**：green 119M、nosource 110M、arm64 90M；包内 `config/sources.json` 会清空开发机 Key，模块清单不含 hghubx。
+- **模块**：9 个模块（1 套件 + 8 子模块）；`sources-core` / `suite` / `packs-cn` ready，`jdd` / `hongguo` / `danmu` / `music` / `musicbox` running，`adult` 按设计关闭；hghubx 与失效猫源均已移除。
+- **源池**：253 条（纯净 237 + 圣人 16）；`/t4.json` 出 237 个纯净站点，`?play=1` 出 210 个有播放证据的站点。
+- **播放深检**：65 条音视频源完成实测，35 条可播、2 条待壳子/JX 解析、4 条取不到样本（保留旧证据，不再误判为空源）；聚多多/红果 5 条自托管源已能正常出流。
+- **CMS 兼容**：`ac=list` 512 个分类、220 条目录，约 5 秒；`ac=videolist&wd=庆余年` 返回 76 条、约 6.6 秒，搜索分支不再被目录分支截走。
+- **聚合搜索**：前端 `fast=1` 约 7.7 秒返回部分结果并明确标记 `partial`，不再拖到 18 秒；第三方不传 `fast/budget` 仍走全量预算。
+- **Node 20**：`normalize-sources.mjs` 修正 `import.meta.dirname` 与 taxonomy 路径；Node 20.20.2 可启动并正常输出 T4。
+- **双实例**：同目录第二实例不再误杀第一实例的模块子进程；两个实例的 T4 都能返回 200。
+- **安装包**：green、nosource、arm64 三包；包内 `config/sources.json` 会清空开发机 Key，模块清单不含 hghubx。
 
 ## 边界
 

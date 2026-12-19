@@ -37,6 +37,15 @@ export function registerQueryRoutes(router, ctx) {
     // 聚合搜索默认只搜纯净源。要看成人结果必须显式 channel=adult，且成人出口已开。
     const channel = String(q.channel || 'pure').toLowerCase();
     if (channel === 'adult') ctx.channels?.assertOpen('adult');
+    // fast=1 或 budget=<毫秒>：给前端/老壳子的快首包，允许只返回部分源；
+    // 不传时保持原来的全量预算，第三方集成不会突然少源。
+    const fast = String(q.fast || '') === '1';
+    const requestedBudget = Number(q.budget);
+    const deadlineMs = fast
+      ? Number(ctx.config?.searchFastDeadlineMs) || 6_500
+      : Number.isFinite(requestedBudget) && requestedBudget > 0
+        ? requestedBudget
+        : undefined;
     return gateway.search({
       keyword: q.wd || q.keyword || '',
       page,
@@ -46,7 +55,8 @@ export function registerQueryRoutes(router, ctx) {
       sources: q.source ? String(q.source).split(',') : undefined,
       // limit=0 返回全部；管理台/第三方默认 20 条，避免 200+ 条一次塞满页面
       limit: String(q.limit) === '0' ? 0 : Number(q.limit) || 20,
-      concurrency: Number(q.concurrency) || undefined
+      concurrency: Number(q.concurrency) || undefined,
+      deadlineMs
     });
   });
 

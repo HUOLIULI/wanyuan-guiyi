@@ -73,6 +73,13 @@ export async function boot({ configDir = process.env.WANYUAN_CONFIG || path.join
     timeout: 15_000,
     searchConcurrency: 6,
     sourceConcurrency: 2,
+    // 前端/老壳子的快首包预算；不传 fast/budget 的第三方接口仍按 searchDeadlineMs 全量跑
+    searchFastDeadlineMs: 6_500,
+    // CMS 首页目录与搜索预算：目录不再是固定 8×10，搜索也不再拖到 18 秒
+    cmsSourceLimit: 20,
+    cmsItemsPerSource: 20,
+    cmsConcurrency: 8,
+    cmsSearchDeadlineMs: 6_000,
     proxyMedia: true,
     // 漫画/图片正文怎么给壳子：
     // direct = 给图片站真实地址 + Referer 尾缀，壳子直连（少一跳，省网关带宽）

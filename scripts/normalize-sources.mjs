@@ -19,10 +19,11 @@
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { CATEGORIES, categoryFromMedia, packFromOrigin, categoryLabel } from '../src/kernel/taxonomy.js';
+import { fileURLToPath } from 'node:url';
+import { CATEGORIES, categoryFromMedia, packFromOrigin, categoryLabel } from '../src/core/taxonomy.js';
 import { writeJsonAtomic } from '../src/core/atomic.js';
 
-const ROOT = path.resolve(import.meta.dirname, '..');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FILE = path.join(ROOT, 'config/sources.runtime.json');
 const DRY = process.argv.includes('--dry-run');
 

@@ -37,7 +37,9 @@ export const ADULT_HOSTS = [
   'onlyfans', 'fansly', 'chaturbate', 'stripchat', 'cam4', 'camwhores', 'camsoda',
   'brazzers', 'blacked', 'realitykings', 'bangbros', 'naughtyamerica',
   'dlsite', 'fc2', 'fanza', 'mgstage', 'caribbeancom', '1pondo',
-  'tokyohot', 'hotav', 'avmoo', 'sehuatang', 't66y'
+  'tokyohot', 'hotav', 'avmoo', 'sehuatang', 't66y',
+  // PO18 一类站点：域名标签本身就是硬信号，不能只看书名判断
+  'po18', 'po18dd', 'po18xs', 'po18casa'
 ];
 
 /** 中文强信号：中文没有词边界，直接包含判断。 */
@@ -46,7 +48,7 @@ export const ADULT_CJK = [
   '黄片', '三级片', '麻豆', '蜜桃', '果冻传媒', '天美传媒', '星空传媒', 'av女优', '女优',
   '裸聊', '裸舞', '约炮', '楼凤', '吃瓜', '黑料', '反差婊', '涩涩', '无码', '無碼', '有码',
   '🔞', '18+', '成人动漫', '成人漫画', '成人小说',
-  'javbus', 'javdb', 'missav', '91porn', '禁漫', 'nhentai'
+  'javbus', 'javdb', 'missav', '91porn', '禁漫', 'nhentai', 'po18'
 ];
 
 /**
@@ -120,11 +122,12 @@ export function signalsOf(entry = {}) {
   return parts.filter(Boolean).map(String).join('\n');
 }
 
-/** 纯函数版分类：显式 channel > 覆盖表 > 域名 > 名称信号 > 模块频道 > 纯净。 */
+/** 纯函数版分类：覆盖表 > 显式 channel > 域名 > 名称信号 > 模块频道 > 纯净。 */
 export function classifyChannel(entry = {}, { overrides = {}, moduleChannel = '', force = false } = {}) {
-  if (entry.channel && !force) return normalizeChannel(entry.channel);
+  // 人工覆盖必须压过源里写死的 channel：否则管理台改判后，一同步/重导入又被旧值顶回去。
   const id = entry.id ? String(entry.id) : '';
   if (id && overrides[id]) return normalizeChannel(overrides[id]);
+  if (entry.channel && !force) return normalizeChannel(entry.channel);
   if (urlsOf(entry).some((u) => isAdultHost(hostnameOf(u)))) return CHANNEL.ADULT;
   if (looksAdult(signalsOf(entry))) return CHANNEL.ADULT;
   if (moduleChannel) return normalizeChannel(moduleChannel);

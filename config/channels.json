@@ -9,7 +9,9 @@
     "locked": false,
     "reason": "成人模块未启用或已卸载"
   },
-  "overrides": {},
+  "overrides": {
+    "legado-po18文学-8043cc": "adult"
+  },
   "extraHosts": [],
   "extraWords": []
 }
