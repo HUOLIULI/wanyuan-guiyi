@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parseQuery, readJsonBody } from './http.js';
 import { AppError, ErrorCode } from '../core/errors.js';
-import { aiSettings, chatJson } from '../ai/provider.js';
+import { aiSettings, chatJsonResult } from '../ai/provider.js';
 
 // 接口地址只接受带主机名的 http(s)，并提前拦住最常见的“填到 /chat/completions”错误。
 function aiBaseUrl(raw) {
@@ -186,8 +186,7 @@ export function registerRepo(router, ctx) {
     };
     if (!settings.apiKey) throw new AppError(ErrorCode.BAD_REQUEST, '还没填 API Key', 400);
     if (!settings.model) throw new AppError(ErrorCode.BAD_REQUEST, 'model 不能为空', 400);
-    const started = Date.now();
-    const out = await chatJson(
+    const probe = await chatJsonResult(
       [
         { role: 'system', content: '只输出 JSON，不要解释。' },
         { role: 'user', content: '返回 {"ok":true}' }
@@ -195,11 +194,12 @@ export function registerRepo(router, ctx) {
       { settings }
     );
     return {
-      ok: Boolean(out),
+      ok: Boolean(probe.data),
       model: settings.model,
       baseUrl: settings.baseUrl,
-      ms: Date.now() - started,
-      message: out ? '连接成功，模型能返回 JSON' : '未拿到 JSON：检查地址、Key、模型名，或该模型是否支持 response_format=json_object'
+      ms: probe.ms,
+      error: probe.error,
+      message: probe.data ? '连接成功，模型能返回 JSON' : `连接失败：${probe.error}`
     };
   });
 

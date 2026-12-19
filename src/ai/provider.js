@@ -22,13 +22,16 @@ export function aiSettings(config = {}) {
 }
 
 /**
- * 让模型返回一段 JSON。失败（未配置 / 网络 / 解析）一律返回 null，由调用方降级。
- * @returns {Promise<object|null>}
+ * 让模型返回 JSON，并保留失败原因，供“测试连接”显示具体是哪一步出错。
+ * 业务调用仍用 chatJson()，失败时拿 null 走本地规则兜底。
+ * @returns {Promise<{data: object|null, status: number, error: string, ms: number}>}
  */
-export async function chatJson(messages, { config = {}, settings } = {}) {
+export async function chatJsonResult(messages, { config = {}, settings } = {}) {
   const cfg = settings || aiSettings(config);
-  if (!cfg.enabled) return null;
+  if (!cfg.enabled) return { data: null, status: 0, error: '未配置 API Key', ms: 0 };
 
+  const started = Date.now();
+  const elapsed = () => Date.now() - started;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), cfg.timeout);
   try {
@@ -46,15 +49,36 @@ export async function chatJson(messages, { config = {}, settings } = {}) {
       }),
       signal: controller.signal
     });
-    if (!res.ok) return null;
-    const data = await res.json();
-    const text = data?.choices?.[0]?.message?.content || '';
-    return parseJsonLoose(text);
-  } catch {
-    return null;
+    if (!res.ok) {
+      let body = '';
+      try { body = String(await res.text()).replace(/\s+/g, ' ').slice(0, 180); } catch { /* 忽略读取失败 */ }
+      return { data: null, status: res.status, error: `HTTP ${res.status}${body ? ` · ${body}` : ''}`, ms: elapsed() };
+    }
+    let payload = null;
+    try { payload = await res.json(); } catch {
+      return { data: null, status: res.status, error: '接口返回的不是 JSON', ms: elapsed() };
+    }
+    const text = payload?.choices?.[0]?.message?.content || '';
+    if (!text) return { data: null, status: res.status, error: '模型没有返回内容', ms: elapsed() };
+    const data = parseJsonLoose(text);
+    if (!data) return { data: null, status: res.status, error: '模型返回的不是合法 JSON', ms: elapsed() };
+    return { data, status: res.status, error: '', ms: elapsed() };
+  } catch (err) {
+    const cause = err?.cause;
+    const detail = cause?.code || cause?.message || err?.message || '网络错误';
+    const reason = err?.name === 'AbortError' ? `请求超时（${cfg.timeout}ms）` : `请求失败：${detail}`;
+    return { data: null, status: 0, error: reason, ms: elapsed() };
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * 让模型返回一段 JSON。失败（未配置 / 网络 / 解析）一律返回 null，由调用方降级。
+ * @returns {Promise<object|null>}
+ */
+export async function chatJson(messages, { config = {}, settings } = {}) {
+  return (await chatJsonResult(messages, { config, settings })).data;
 }
 
 export function parseJsonLoose(text) {
