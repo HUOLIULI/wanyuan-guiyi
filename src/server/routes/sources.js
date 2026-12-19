@@ -607,6 +607,7 @@ export function registerSourceRoutes(router, ctx) {
 
   router.delete('/api/v1/sources/:id', async (req, url, params) => {
     await gateway.drop(params.id);
+    await ctx.audit?.record('source.delete', { target: params.id });
     return { removed: params.id };
   });
 

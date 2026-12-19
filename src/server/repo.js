@@ -75,7 +75,20 @@ export function registerRepo(router, ctx) {
       repair: body.repair === undefined ? undefined : Boolean(body.repair)
     };
     if (body.background === true) return needRepo().startSync(opts);
-    return needRepo().sync(opts);
+    const result = await needRepo().sync(opts);
+    await ctx.audit?.record('repo.sync', {
+      target: opts.id || 'all',
+      result: result.error ? 'fail' : 'ok',
+      detail: JSON.stringify({
+        dryRun: opts.dryRun,
+        staging: opts.staging,
+        pulled: result.pulled,
+        imported: result.imported,
+        dead: result.dead,
+        duplicated: result.duplicated
+      })
+    });
+    return result;
   });
 
   router.get('/api/v1/repo/sync/status', async () => needRepo().syncStatus());
@@ -96,8 +109,12 @@ export function registerRepo(router, ctx) {
 
   router.post('/api/v1/repo/sync/rollback', async (req) => {
     const body = await readJsonBody(req).catch(() => ({}));
-    if (body.at) return needRepo().rollbackSync(String(body.at));
-    return needRepo().rollbackLastSync();
+    const result = body.at ? await needRepo().rollbackSync(String(body.at)) : await needRepo().rollbackLastSync();
+    await ctx.audit?.record('repo.rollback', {
+      target: String(body.at || result?.at || 'last'),
+      detail: JSON.stringify({ removed: Number(result?.removedSources) || 0, restored: Boolean(result?.restored) })
+    });
+    return result;
   });
   router.get('/api/v1/repo/journal', async () => needRepo().journal);
 
@@ -107,10 +124,19 @@ export function registerRepo(router, ctx) {
   router.post('/api/v1/repo/staging/apply', async (req) => {
     const body = await readJsonBody(req).catch(() => ({}));
     const fps = Array.isArray(body.fps) ? body.fps.filter(Boolean) : null;
-    return needRepo().applyStaging({ fps });
+    const result = await needRepo().applyStaging({ fps });
+    await ctx.audit?.record('repo.staging.apply', {
+      target: fps ? `${fps.length} selected` : 'all',
+      detail: JSON.stringify({ applied: result.applied, failed: result.failed, skipped: result.skipped })
+    });
+    return result;
   });
 
-  router.post('/api/v1/repo/staging/discard', async () => needRepo().discardStaging());
+  router.post('/api/v1/repo/staging/discard', async () => {
+    const result = await needRepo().discardStaging();
+    await ctx.audit?.record('repo.staging.discard', { detail: JSON.stringify({ discarded: result.discarded }) });
+    return result;
+  });
 
   // ---------- 候选与探活 ----------
   router.get('/api/v1/repo/candidates', async (req, url) => {
@@ -203,6 +229,10 @@ export function registerRepo(router, ctx) {
     ctx.config.ai = { ...(ctx.config.ai || {}), ...next };
     if (service.config) service.config.ai = { ...(service.config.ai || {}), ...next };
     await service.load();
+    await ctx.audit?.record('ai.config', {
+      target: baseUrl,
+      detail: JSON.stringify({ model, keyChanged: Boolean(apiKey) })
+    });
     return { saved: true, ...service.status() };
   });
 

@@ -44,7 +44,8 @@ export function registerQueryRoutes(router, ctx) {
       engine: q.engine,
       channel,
       sources: q.source ? String(q.source).split(',') : undefined,
-      limit: Number(q.limit) || 20,
+      // limit=0 返回全部；管理台/第三方默认 20 条，避免 200+ 条一次塞满页面
+      limit: String(q.limit) === '0' ? 0 : Number(q.limit) || 20,
       concurrency: Number(q.concurrency) || undefined
     });
   });

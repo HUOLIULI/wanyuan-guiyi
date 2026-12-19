@@ -402,9 +402,9 @@ wanyuan/
 └── docs/            指令书、架构、协议、转换矩阵、API、运维、部署与AI
 ```
 
-## 已验证（3.7.0 当前实例）
+## 已验证（3.7.1 当前实例）
 
-- **回归**：`npm test` 232 项全过；`npm run arch` 309 条跨层 import、9 个模块清单正常；`npm run lint` 219 个文件语法正常；`npm run ui` 301 个 id / 268 处引用、95 条接口调用对得上 162 条路由。
+- **回归**：`npm test` 234 项全过；`npm run arch` 309 条跨层 import、9 个模块清单正常；`npm run lint` 220 个文件语法正常；`npm run ui` 301 个 id / 268 处引用、95 条接口调用对得上 162 条路由。
 - **模块**：9 个模块（1 套件 + 8 子模块）；`sources-core` / `suite` / `packs-cn` ready，`jdd` / `hongguo` / `danmu` / `music` / `musicbox` running，`adult` 按设计关闭；hghubx 模块与源均已移除。
 - **源池**：264 条（254 注册表 + 4 直播 + 6 猫源）；纯净 249（含直播/猫源）、圣人 15；`/t4.json` 出 239 个纯净注册源站点，`?play=1` 出 199 个有播放证据的站点；播放深检覆盖全部 66 条合格音视频源，24 可播、42 失败。
 - **出口**：`/t4.json`、`/json/all.json`、`/export/tvbox.json`、`/export/legado.json` 均 200；`/api/v1/pool`、`/api/v1/shells` 正常。

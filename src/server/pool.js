@@ -522,6 +522,10 @@ export function registerPool(router, ctx) {
       }
     }
 
+    await ctx.audit?.record('pool.bulk', {
+      target: `${result.updated}/${keys.length}`,
+      detail: JSON.stringify({ patch })
+    });
     return { ...result, patch };
   });
 }

@@ -33,5 +33,9 @@
     "model": "gpt-4o-mini",
     "timeout": 60000,
     "temperature": 0.2
+  },
+  "quality": {
+    "requirePlayForVideo": false,
+    "allowNeedsParse": true
   }
 }

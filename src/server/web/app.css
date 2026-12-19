@@ -20,7 +20,7 @@ body {
   font: 14px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", sans-serif;
   -webkit-font-smoothing: antialiased;
 }
-button, input { font: inherit; color: inherit; }
+button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 .hidden { display: none !important; }
 
@@ -67,6 +67,8 @@ input:focus { border-color: rgba(79, 140, 255, .6); box-shadow: 0 0 0 3px rgba(7
 .btn.primary { background: linear-gradient(135deg, var(--accent), #3563d6); border-color: transparent; color: #fff; }
 .btn.ghost { background: transparent; }
 .btn.sm { padding: 5px 11px; border-radius: 9px; font-size: 12px; }
+.src-pick { max-width: 132px; padding: 5px 8px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg2); color: var(--text); font-size: 12px; }
+.src-pick:focus { outline: none; border-color: rgba(79, 140, 255, .65); }
 
 .body { flex: 1; overflow: auto; padding: 18px; }
 .empty { color: var(--muted); text-align: center; padding: 60px 20px; }

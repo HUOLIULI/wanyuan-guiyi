@@ -682,7 +682,7 @@
         });
         S.read.mode = 'search';
         if (page === 1) {
-          S.read.search = { q: q, page: 1, source: source, items: items, hasMore: items.length >= 24 };
+          S.read.search = { q: q, page: 1, source: source, items: items, hasMore: d.hasMore === undefined ? items.length >= 24 : Boolean(d.hasMore) };
         } else {
           var seen = {};
           S.read.search.items.forEach(function (x) { seen[(x.title || '') + '|' + (x.author || '')] = 1; });
@@ -691,7 +691,7 @@
             if (!seen[k]) { seen[k] = 1; S.read.search.items.push(x); }
           });
           S.read.search.page = page;
-          S.read.search.hasMore = items.length >= 24;
+          S.read.search.hasMore = d.hasMore === undefined ? items.length >= 24 : Boolean(d.hasMore);
         }
         S.read.items = S.read.search.items;
         if (!S.read.items.length) return readEmpty(q);
@@ -748,6 +748,13 @@
         S.read.detail = d;
         S.read.chapter = -1;
         var chapters = d.chapters || [];
+        // 聚合搜索合并过同作品时，详情页直接给一个换源入口；每个源带自己的条目 ID
+        var alts = (item.sources || []).filter(function (x) { return x && x.id && x.itemId; });
+        var switchHtml = alts.length > 1 ? '<select class="src-pick" id="rdSwitch" aria-label="换源打开">' +
+          alts.map(function (x) {
+            return '<option value="' + esc(x.id) + '" data-item="' + esc(x.itemId) + '"' +
+              (x.id === (item.sourceId || S.read.source) ? ' selected' : '') + '>' + esc(x.name || x.id) + '</option>';
+          }).join('') + '</select>' : '';
         var srcName = (d.sourceName || (readSourceMeta(d.sourceId || S.read.source) || {}).name || '');
         var metaText = [d.author, d.kind, d.status].filter(Boolean).join(' · ');
         body.innerHTML =
@@ -760,7 +767,7 @@
           '<div class="sub">' + esc(metaText || '作者/状态未标注') + '</div>' +
           '<div class="detail-actions">' +
           '<button class="btn primary" id="rdStart" type="button">' + (chapters.length ? '开始阅读' : '直接打开') + '</button>' +
-          '<button class="btn sm" id="rdAddShelf" type="button">加入书架</button>' +
+          '<button class="btn sm" id="rdAddShelf" type="button">加入书架</button>' + switchHtml +
           '<button class="btn sm ds-only hidden" id="rdDsShelf" type="button">DSPlayer 书架</button>' +
           '</div></div></div>' +
           '<p class="intro">' + esc(d.intro || '暂无简介') + '</p>' +
@@ -770,6 +777,12 @@
             }).join('') + '</div>' : '') +
           '</div>';
         $('#rdStart').onclick = function () { openChapter(0); };
+        var sw = $('#rdSwitch');
+        if (sw) sw.onchange = function () {
+          var opt = sw.options[sw.selectedIndex];
+          if (!opt) return;
+          openReadDetail({ sourceId: opt.value, id: opt.dataset.item, title: item.title, sources: item.sources });
+        };
         var add = $('#rdAddShelf');
         if (add) add.onclick = function () {
           add.disabled = true;

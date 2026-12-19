@@ -640,8 +640,11 @@ export class Gateway {
       .filter((e) => !wanted.size || wanted.has(e.id.toLowerCase()));
 
     const max = Math.max(1, Number(concurrency) || Number(this.config.searchConcurrency) || 6);
+    // 每个源至少取 20 条再合并：输出 limit 只裁最终列表，否则算不出真实 total/hasMore
+    const fetchLimit = Number(limit) === 0 ? 200 : Math.max(20, Math.min(200, Number(limit) || 20));
     const results = [];
     let cursor = 0;
+    let timedOut = false;
     const deadline = Date.now() + Math.max(3_000, Number(this.config.searchDeadlineMs) || 18_000);
 
     const worker = async () => {
@@ -675,7 +678,7 @@ export class Gateway {
             name: entry.name,
             ok: true,
             ms: Date.now() - started,
-            items: hits.slice(0, limit),
+            items: hits.slice(0, fetchLimit),
             dropped: raw.length - hits.length,
             // 上游原件多大：0 条时靠它分清「空页」和「解析不出来」
             rawLen: Number(data.rawLen) || 0
@@ -687,7 +690,7 @@ export class Gateway {
     };
 
     await Promise.all(Array.from({ length: Math.min(max, Math.max(1, candidates.length)) }, worker));
-    const partial = results.some((r) => r.id === '__deadline__');
+    const partial = timedOut || results.some((r) => r.id === '__deadline__');
     for (let i = results.length - 1; i >= 0; i--) if (results[i].id === '__deadline__') results.splice(i, 1);
     results.sort((a, b) => Number(b.ok) - Number(a.ok) || b.items.length - a.items.length || a.ms - b.ms);
 
@@ -710,10 +713,13 @@ export class Gateway {
         const key = `${dedupeKey(item.title || item.name)}|${type}`;
         if (key.length > 2 && merged.has(key)) {
           const old = merged.get(key);
-          old.sourceCount += 1;
-          old.sources.push({ id: r.id, name: r.name });
-          old.rank += 8;
-          collapsed += 1;
+          // 同一个源内部重复标题只算一次，避免 sourceCount 虚高
+          if (!old.sources.some((s) => s.id === r.id)) {
+            old.sourceCount += 1;
+            old.sources.push({ id: r.id, name: r.name, itemId: item.id || item.url || '' });
+            old.rank += 8;
+            collapsed += 1;
+          }
           continue;
         }
         const rank = rankTitle(item.title || item.name, item.author) + (r.ok ? 10 : 0) + Math.min(6, r.items.length);
@@ -722,21 +728,26 @@ export class Gateway {
           sourceId: r.id,
           sourceName: r.name,
           sourceCount: 1,
-          sources: [{ id: r.id, name: r.name }],
+          sources: [{ id: r.id, name: r.name, itemId: item.id || item.url || '' }],
           rank
         };
         if (key.length > 2) merged.set(key, row);
         else merged.set(`${r.id}|${merged.size}`, row);
       }
     }
-    const items = [...merged.values()].sort(
+    const sorted = [...merged.values()].sort(
       (a, b) => b.rank - a.rank || b.sourceCount - a.sourceCount || String(a.title || '').localeCompare(String(b.title || ''), 'zh')
     );
-    for (const item of items) delete item.rank;
+    for (const item of sorted) delete item.rank;
+    // limit=0 表示不截断；默认按请求量返回，避免一次把 200 多条推给前端。
+    const cap = Number(limit) === 0 ? 0 : Math.max(1, Math.min(200, Number(limit) || 20));
+    const items = cap ? sorted.slice(0, cap) : sorted;
     return {
       keyword: wd,
       page: Number(page) || 1,
-      total: items.length,
+      total: sorted.length,
+      count: items.length,
+      hasMore: items.length < sorted.length,
       collapsed,
       partial,
       items,

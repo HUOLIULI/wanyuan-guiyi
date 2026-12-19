@@ -168,7 +168,7 @@ curl -X POST 'http://127.0.0.1:7788/api/v1/sources/legado-po文学-ec59c6/test' 
 |---|---|---|---|
 | `GET /home` | `source` | — | 分类 + 推荐 + 筛选 |
 | `GET /category` | `source`、`class` | `page`、`extend`(JSON) | 分类列表 |
-| `GET /search` | `wd` | `source`、`page`、`limit`、`mediaType`、`engine`、`concurrency` | 不带 `source` = 聚合 |
+| `GET /search` | `wd` | `source`、`page`、`limit`、`mediaType`、`engine`、`concurrency` | 不带 `source` = 聚合；默认返回 20 条，`limit=0` 返回全部；结果带 `total/count/hasMore/partial/collapsed`，同作品合并后可用 `sources[].id/itemId` 换源 |
 | `GET /detail` | `source`、`id` | — | 详情（chapters 或 lines） |
 | `GET /toc` | `source`、`id` | — | 只取目录 |
 | `GET /content` | `source`、`id` | `index`、`title` | 正文 / 图集 / 音视频 |
