@@ -238,7 +238,14 @@ async function checkScript(ctx, entry, deep = false) {
   // probeEntry 默认用「测试」当关键词，很多影视源对这个词本来就没有结果。
   // 影视用「庆余年」、阅读/听书用「斗罗」，命中率更高；列表仍由 probeEntry 自己决定是否回退首页。
   const keyword = entry.mediaType === 'video' ? '庆余年' : '斗罗';
-  const report = await probeEntry(entry, { keyword, config: ctx.config, logger: ctx.logger, deep });
+  let report = await probeEntry(entry, { keyword, config: ctx.config, logger: ctx.logger, deep });
+  // 单关键词探活会误杀：优酷用「庆余年」搜 0 条，用「斗罗」能出 18 条。
+  // 只有 empty 才换词重试；dead/timeout 重试没有意义，反而拖慢全量体检。
+  if (report.status === 'empty') {
+    const alt = entry.mediaType === 'video' ? '斗罗' : '庆余年';
+    const second = await probeEntry(entry, { keyword: alt, config: ctx.config, logger: ctx.logger, deep }).catch(() => null);
+    if (second?.count) report = second;
+  }
   const verdict = probeVerdict(report.status);
   return {
     id: entry.id,
@@ -256,6 +263,11 @@ async function checkScript(ctx, entry, deep = false) {
     status: report.status,
     error: report.error || '',
     checked: deep ? 'probe' : 'probe-lite',
+    // 脚本类源没有走 deepFill，但 probeEntry(deep) 已经跑了 init/home/category/search，
+    // 这里把严格结论一并落盘，避免深度报告只统计 legado 源、把脚本源当「未深检」。
+    deepOk: deep ? verdict.ok : undefined,
+    deepFail: deep && !verdict.ok ? [report.stage || 'probe'] : [],
+    hardFail: verdict.ok ? [] : [report.stage || 'probe'],
     at: Date.now()
   };
 }
@@ -347,7 +359,9 @@ async function deepFill(ctx, entry, home, row) {
 
   if (!first) return;
 
-  const d = await tryDo(() => ctx.gateway.detail(entry.id, { id: first.id }));
+  // 慢书源详情经常 20s+（正文页/目录页在源站本身就慢）；20s 截断会把
+  // “慢但可用”误记成 detailFail。给详情/正文单独放宽到 35s。
+  const d = await tryDo(() => ctx.gateway.detail(entry.id, { id: first.id }), 35_000);
   // 详情挂了不能留空：留空在前端既不算 0 也不算 >0，会被当成「已体检」，
   // 215 条里就有几条这样假绿。用 -1 明确表示「没测到」。
   if (!d) {
@@ -368,7 +382,7 @@ async function deepFill(ctx, entry, home, row) {
   const ch = d.chapters?.[0];
   if (!ch) return;
   const target = ch.url || ch.id;
-  const c = await tryDo(() => ctx.gateway.content(entry.id, { id: target, chapterUrl: target }));
+  const c = await tryDo(() => ctx.gateway.content(entry.id, { id: target, chapterUrl: target }), 35_000);
   if (!c) return;
   // 不能一律用「文字长度」衡量：听书返回的是音频直链（text 天然为空），
   // 漫画返回图片列表，影视返回播放地址。按类型各看各的产物，
@@ -404,8 +418,15 @@ export function settleRow(row) {
   // 有章节链接却解析不出来才算我们的问题；站上本来没目录（site）不背这个锅
   if (row.chapters === 0 && row.tocWhy === 'rule') fail.push('toc');
   if (row.body === 0 && row.unsupported !== 'webjs') fail.push('content');
-  row.ok = fail.length === 0;
+  // 翻页是站点侧能力（很多小说站/采集站本来就只给一页），不能因为“第二页空”
+  // 把整条源判死；否则一次深度体检就会把 T4 从 203 条打到 150 条。
+  // 保留 fail 供报告展示，但 ok 只由硬失败决定；deepOk/deepFail 单独记录严格结论。
+  const hardFail = fail.filter((f) => f !== 'paging');
+  row.ok = hardFail.length === 0;
   row.fail = fail;
+  row.hardFail = hardFail;
+  row.deepFail = fail;
+  row.deepOk = fail.length === 0;
   return row;
 }
 
@@ -911,6 +932,7 @@ export async function runHealthCheck(ctx, { deep = false, offset = 0, limit = 0,
     deep: Boolean(deep),
     total: involved.length,
     okCount: involved.filter((e) => sources[e.id].ok).length,
+    deepOkCount: involved.filter((e) => sources[e.id].deepOk === true).length,
     range: { offset: start, limit: entries.length },
     sources,
     ...(aiClass ? { aiClass } : {})

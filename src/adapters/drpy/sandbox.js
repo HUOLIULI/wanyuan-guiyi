@@ -233,6 +233,12 @@ export function createSandbox({ code, kind, adapter }) {
     base64Encode,
     base64Decode,
     base64: { encode: base64Encode, decode: base64Decode },
+    // TVBox/drpy 源常用 encodeUrl/decodeUrl 处理筛选串与会话。
+    // 以前没有注入，优酷这类源一进分类就 `encodeUrl is not defined`。
+    encodeUrl: encodeURIComponent,
+    decodeUrl: decodeURIComponent,
+    urlencode: encodeURIComponent,
+    urldecode: decodeURIComponent,
     CryptoJS: makeCryptoJs(),
     // TVBox 的 cat.js 导出名是 Crypto（不是 CryptoJS），脚本会
     // `import {Crypto} from 'assets://js/lib/cat.js'`，import 被去掉后
@@ -437,6 +443,10 @@ export function createSandbox({ code, kind, adapter }) {
       jsp: helpers.jsp,
       md5,
       base64: helpers.base64,
+      encodeUrl: helpers.encodeUrl,
+      decodeUrl: helpers.decodeUrl,
+      urlencode: helpers.urlencode,
+      urldecode: helpers.urldecode,
       CryptoJS: helpers.CryptoJS,
       dayjs: helpers.dayjs,
       fetchParams,

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { parseQuery, baseUrlOf, readJsonBody } from '../http.js';
 import { ENGINE } from '../../core/registry.js';
 import { handleT4, buildT4Config } from '../t4.js';
-import { loadHealth } from '../health.js';
+import { loadHealth, untrustedSourceIds } from '../health.js';
 import { AppError, ErrorCode } from '../../core/errors.js';
 
 export function registerMetaRoutes(router, ctx) {
@@ -94,6 +94,13 @@ export function registerMetaRoutes(router, ctx) {
       if (row.playOk > 0 || row.play === 1) play.ok++;
       else play.fail++;
     }
+    // 源池条数 != 壳子能用的条数：T4 还会排除未测/失败/播放不合格的源。
+    // 指标里单列 outlet，避免总览写「纯净 207」而实际 /t4.json 只有 189 条的口径打架。
+    const exclude = await untrustedSourceIds(ctx).catch(() => new Set());
+    const outlet = {
+      pure: buildT4Config({ registry, baseUrl: '', exclude, channel: 'pure' }).sites.length,
+      adult: buildT4Config({ registry, baseUrl: '', exclude, channel: 'adult' }).sites.length
+    };
     const configured = ctx.modules?.list?.() || [];
     const snapshot = {
       version: ctx.version || '',
@@ -104,7 +111,8 @@ export function registerMetaRoutes(router, ctx) {
         total: list.length,
         enabled: list.filter((e) => e.enabled !== false).length,
         pure: list.filter((e) => e.channel !== 'adult').length,
-        adult: list.filter((e) => e.channel === 'adult').length
+        adult: list.filter((e) => e.channel === 'adult').length,
+        outlet
       },
       health: {
         checked: rows.length,

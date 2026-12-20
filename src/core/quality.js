@@ -207,11 +207,15 @@ function failureText(row) {
   ].filter(Boolean).join(' ');
 }
 
-/** 纯函数：给一条明确失败的体检行归因。ok 不为 false 时返回空串。 */
+/** 纯函数：给一条体检行归因。无失败证据时返回空串；paging 软失败在 ok=true 时也会归因。 */
 export function classifyFailure(row) {
-  if (!row || row.ok !== false) return '';
+  if (!row) return '';
+  // 深度体检会把「站点只给一页」记成 paging 软失败：ok 仍为 true（不让 T4 掉源），
+  // 但报告要能看到它，所以这里也接受 deepFail/fail 里明确列出的失败步骤。
+  const rawFail = Array.isArray(row.deepFail) && row.deepFail.length ? row.deepFail : row.fail;
+  const fail = Array.isArray(rawFail) ? rawFail.filter(Boolean) : [];
+  if (row.ok !== false && !fail.length) return '';
   const text = failureText(row);
-  const fail = Array.isArray(row.fail) ? row.fail.filter(Boolean) : [];
 
   // 能力边界优先：这类源不是“坏了”，是 Node 侧永远跑不了。
   if (row.needsWebview || row.unsupported === 'webjs' || /webjs|webview/i.test(text)) return 'webview';
@@ -222,9 +226,11 @@ export function classifyFailure(row) {
   // 脚本/规则：Python 执行失败、drpy 脚本异常、变量未定义、JSON 解析失败。
   if (/Python 源执行失败|脚本无法执行|is not defined|SyntaxError|JSONDecodeError|TypeError|AttributeError|未找到html_match|规则/i.test(text)) return 'script';
   if (fail.includes('toc') || row.tocWhy === 'rule') return 'toc';
-  if (fail.includes('paging')) return row.paging === 'param' ? 'paging_param' : 'paging_site';
+  // 硬失败优先于「站点只给一页」：一条源同时翻页+详情失败时，
+  // 报告应该告诉用户详情坏了，而不是用 paging 把真正的问题盖掉。
   if (fail.includes('content') || row.body === 0) return 'content';
   if (fail.includes('detail') || row.detailFail) return 'detail';
+  if (fail.includes('paging')) return row.paging === 'param' ? 'paging_param' : 'paging_site';
   if (fail.includes('home') || (!row.items && !row.classes)) return 'empty';
   if (row.status === 'timeout') return 'network';
   if (row.status === 'empty') return 'empty';
@@ -236,8 +242,9 @@ export function classifyFailure(row) {
 export function summarizeFailures(rows) {
   const counts = {};
   for (const row of Object.values(rows || {})) {
-    if (!row || row.ok !== false) continue;
-    const id = classifyFailure(row) || 'unknown';
+    if (!row) continue;
+    const id = classifyFailure(row);
+    if (!id) continue;
     counts[id] = (counts[id] || 0) + 1;
   }
   return Object.entries(counts)
