@@ -10,7 +10,7 @@ import { hostLabel } from '../core/http.js';
 import { AppError, ErrorCode } from '../core/errors.js';
 import { probeEntry } from '../repo/probe.js';
 import { generateSource, verifySource } from './generator.js';
-import { chatJson, aiSettings, AI_SYSTEM_PROMPT } from './provider.js';
+import { chatJsonResult, aiSettings, AI_SYSTEM_PROMPT } from './provider.js';
 import { triageFailure, Cause } from './triage.js';
 
 const RULE_KEYS = ['ruleSearch', 'ruleBookInfo', 'ruleToc', 'ruleContent'];
@@ -115,6 +115,7 @@ export async function fixSource({
   // 让它改「真正没过的能力」，而不是重复同一版补丁。两轮都不过就不写回。
   let usedAI = false;
   let aiAttempts = 0;
+  let aiError = '';
   let lastVerify = verify;
   if (!verify.ok && aiSettings(config).enabled) {
     for (let attempt = 1; attempt <= 2; attempt += 1) {
@@ -130,9 +131,15 @@ export async function fixSource({
           error: lastVerify?.error || ''
         }
       });
-      if (!patched) break;
+      // 模型没给出可用补丁（未接、网关拒绝、返回非 JSON）时不能静默：
+      // 把真实原因带回队列，下一次才知道是额度/网络问题而不是规则又坏了。
+      if (!patched.patch) {
+        aiError = patched.error || '模型未返回可用补丁';
+        aiAttempts = attempt;
+        break;
+      }
       aiAttempts = attempt;
-      const candidate = mergeRules(merged, patched);
+      const candidate = mergeRules(merged, patched.patch);
       const second = await verifySource(candidate, { keyword });
       if (second.ok) {
         merged = candidate;
@@ -159,11 +166,14 @@ export async function fixSource({
       ok: false,
       changed: false,
       cause: Cause.SOURCE,
-      reason: `站点正常，但重建后仍未通过验证：${verify.reason || '验证失败'}`,
+      reason: `站点正常，但重建后仍未通过验证：${verify.reason || '验证失败'}${aiError ? `；AI 未生效：${aiError}` : ''}`,
       before,
       triage,
       verify,
-      patch: null
+      patch: null,
+      usedAI,
+      aiAttempts,
+      aiError
     };
   }
 
@@ -195,6 +205,7 @@ export async function fixSource({
     dryRun,
     usedAI,
     aiAttempts,
+    aiError,
     reason: usedAI ? `AI 补丁修复成功（第 ${aiAttempts} 轮）` : '规则重建修复成功',
     cause: Cause.SOURCE,
     triage,
@@ -260,7 +271,7 @@ function usableSearchUrl(url) {
 
 
 /** LLM 兜底：给它失败点 + 现规则 + 一版参考规则，只让它输出改写后的规则块。 */
-async function aiPatch(rules, { before, rebuilt, config, attempt = 1, feedback = {} }) {
+export async function aiPatch(rules, { before, rebuilt, config, attempt = 1, feedback = {} }) {
   const payload = {
     failing: before.failing,
     stage: before.stage,
@@ -271,7 +282,7 @@ async function aiPatch(rules, { before, rebuilt, config, attempt = 1, feedback =
     attempt,
     lastFailure: feedback
   };
-  const res = await chatJson(
+  const result = await chatJsonResult(
     [
       { role: 'system', content: AI_SYSTEM_PROMPT },
       {
@@ -281,11 +292,16 @@ async function aiPatch(rules, { before, rebuilt, config, attempt = 1, feedback =
     ],
     { config }
   );
-  if (!res || typeof res !== 'object') return null;
+  if (!result.data || typeof result.data !== 'object') {
+    return { patch: null, error: result.error || `模型未返回有效 JSON（HTTP ${result.status}）` };
+  }
+  const res = result.data;
   const picked = {};
   for (const key of RULE_KEYS) {
     if (res[key] && typeof res[key] === 'object') picked[key] = res[key];
   }
   if (typeof res.searchUrl === 'string' && res.searchUrl.trim()) picked.searchUrl = res.searchUrl.trim();
-  return Object.keys(picked).length ? picked : null;
+  return Object.keys(picked).length
+    ? { patch: picked, error: '' }
+    : { patch: null, error: '模型返回了 JSON，但没有可用规则块' };
 }

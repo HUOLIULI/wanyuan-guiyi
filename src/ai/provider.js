@@ -9,13 +9,15 @@ const DEFAULT_MODEL = 'gpt-4o-mini';
 
 export function aiSettings(config = {}) {
   const ai = config.ai || {};
-  const apiKey = ai.apiKey || process.env.WANYUAN_AI_KEY || '';
-  const baseUrl = String(ai.baseUrl || process.env.WANYUAN_AI_BASE || DEFAULT_BASE).replace(/\/+$/, '');
+  // 环境变量优先：临时 Key / 私有网关只放 .env（不入库、不进安装包），
+  // 管理台保存的配置仍可作为长期默认值。
+  const apiKey = process.env.WANYUAN_AI_KEY || ai.apiKey || '';
+  const baseUrl = String(process.env.WANYUAN_AI_BASE || ai.baseUrl || DEFAULT_BASE).replace(/\/+$/, '');
   return {
     enabled: Boolean(ai.enabled !== false && apiKey),
     apiKey,
     baseUrl,
-    model: ai.model || process.env.WANYUAN_AI_MODEL || DEFAULT_MODEL,
+    model: process.env.WANYUAN_AI_MODEL || ai.model || DEFAULT_MODEL,
     timeout: Number(ai.timeout) || 60_000,
     temperature: Number(ai.temperature ?? 0.2)
   };
@@ -39,6 +41,10 @@ export async function chatJsonResult(messages, { config = {}, settings } = {}) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        Accept: 'application/json',
+        // 一些 OpenAI 兼容网关挂在 Cloudflare 后面，会按 TLS/UA 指纹拦 Node 默认请求；
+        // 带上常规浏览器 UA 只影响网关准入，不改变请求体和鉴权。
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
         Authorization: `Bearer ${cfg.apiKey}`
       },
       body: JSON.stringify({

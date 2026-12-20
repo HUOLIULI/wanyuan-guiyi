@@ -55,6 +55,7 @@ config/automation.json
 config/metrics-history.jsonl
 config/audit.jsonl*
 config/ai-queue.json*
+config/ai-skills.json*
 config/repo-staging.json*
 config/repo-snapshots/
 config/repo-journal.json*

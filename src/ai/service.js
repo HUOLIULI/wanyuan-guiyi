@@ -50,7 +50,8 @@ export class AiService {
     const keyHint = key.length >= 8 ? `****${key.slice(-4)}` : (key ? '****' : '');
     const configKey = String(this.config?.ai?.apiKey || '');
     const envKey = String(process.env.WANYUAN_AI_KEY || '');
-    const keySource = configKey ? 'config' : (envKey ? 'env' : 'none');
+    // aiSettings 环境变量优先，这里必须同口径，否则界面会把 env 误标成 config。
+    const keySource = envKey ? 'env' : (configKey ? 'config' : 'none');
     return {
       llm: {
         enabled,

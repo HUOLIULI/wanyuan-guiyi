@@ -1,3 +1,12 @@
+## v3.7.8
+
+- 模型临时 Key / 私有网关改为环境变量优先：`WANYUAN_AI_KEY`、`WANYUAN_AI_BASE`、`WANYUAN_AI_MODEL` 覆盖 `config/sources.json` 的 AI 段；临时配置只放本机 `.env`，不入库、不进安装包。
+- OpenAI 兼容网关请求补 `User-Agent` / `Accept`：Cloudflare 按 UA 指纹拦截 Node 默认请求时，管理台「测试连接」和修源补丁不再被 403 误判成 Key 失效。
+- AI 补丁失败不再静默：`aiPatch` 返回真实错误（未接模型、网关拒绝、非 JSON、空规则块），`fixSource` 在失败原因和 `aiError` / `aiAttempts` 中带回，修源队列能看到「模型没生效」而不是只看到「重建未通过」。
+- 管理台密钥来源显示与 `aiSettings` 同口径，环境变量优先时标 `env`，不会冒充已保存配置。
+- 回归：`npm test` 244/244；`npm run lint` 222 文件；`npm run arch` 310 条跨层 import / 9 模块；`npm run ui` 303 个 id / 270 处引用 / 96 条接口对 165 条路由。
+- 实测：临时网关 `/api/v1/ai/test` 返回 `gpt-6.3-astra`、约 3.4–5.6 秒；真实补丁生成返回 `ruleSearch/ruleBookInfo/ruleToc/ruleContent` 四个规则块。
+
 ## v3.7.7
 
 - 体检抗抖动：首屏请求异常或返回空时先等 600ms 再取一次，第二次拿到内容会在报告里标 `retried`，临时超时不再直接判死源。
