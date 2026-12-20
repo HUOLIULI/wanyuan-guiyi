@@ -12,6 +12,18 @@ import { SkillBook } from './skills.js';
 import { aiSettings } from './provider.js';
 import { pMap, probeEntry } from '../repo/probe.js';
 import { RepairQueue } from './queue.js';
+import { classifyFailure } from '../core/quality.js';
+
+// 只有「站点正常、规则取不到」的失败值得让 AI 重建。
+// auth/network/webview/empty 烧模型也修不动，进队只会把队列变成噪音。
+const AUTO_REPAIR = new Set(['toc', 'content', 'detail', 'script']);
+const REPAIR_PRIORITY = { toc: 'high', content: 'high', detail: 'high', script: 'normal' };
+const MAX_ATTEMPTS = 5;
+
+function backoffMs(attempts = 1) {
+  const n = Math.max(1, Math.min(MAX_ATTEMPTS, Number(attempts) || 1));
+  return Math.min(6 * 3600_000, 5 * 60_000 * 3 ** (n - 1));
+}
 
 export class AiService {
   constructor({ configDir = 'config', registry, gateway = null, config = {}, logger = null } = {}) {
@@ -234,8 +246,75 @@ export class AiService {
   }
 
   /**
+   * 从一份体检报告生成修复队列：只收「规则可修」的 Legado 源。
+   *
+   * 这是体检和 AI 修源之间的桥：体检负责找证据，队列负责把有限的模型额度
+   * 用在 toc/content/detail/script 上；auth/network/webview/empty 只报告，
+   * 不自动入队，避免越修越乱。
+   */
+  async queueFromHealth({ rows = {}, ids = null, limit = 0 } = {}) {
+    const want = Array.isArray(ids) && ids.length ? new Set(ids.map(String)) : null;
+    const candidates = [];
+    const skipped = { notAutoFixable: 0, notLegado: 0, missing: 0, disabled: 0 };
+    const byKind = {};
+    for (const [id, row] of Object.entries(rows || {})) {
+      if (want && !want.has(id)) continue;
+      const kind = classifyFailure(row);
+      if (!kind || !AUTO_REPAIR.has(kind)) {
+        skipped.notAutoFixable += 1;
+        continue;
+      }
+      const entry = this.registry?.get?.(id);
+      if (!entry) {
+        skipped.missing += 1;
+        continue;
+      }
+      if (entry.enabled === false) {
+        skipped.disabled += 1;
+        continue;
+      }
+      if (!String(entry.engine || '').startsWith('legado')) {
+        skipped.notLegado += 1;
+        continue;
+      }
+      byKind[kind] = (byKind[kind] || 0) + 1;
+      // 把体检证据随源一起带进队列：下次修的时候不用再猜「上次到底哪一步挂的」。
+      const evidence = [
+        `体检失败：${(row.fail || [kind]).join('/')}`,
+        row.error || row.playError || '',
+        row.body === 0 ? '正文 0' : '',
+        row.chapters === 0 ? '章节 0' : '',
+        row.paging && row.paging !== 'ok' ? `翻页 ${row.paging}` : ''
+      ].filter(Boolean).join('；').slice(0, 300);
+      candidates.push({ id, entry: { ...entry, evidence }, kind, priority: REPAIR_PRIORITY[kind] || 'normal' });
+    }
+    const rank = { high: 0, normal: 1, low: 2 };
+    candidates.sort((a, b) => (rank[a.priority] ?? 1) - (rank[b.priority] ?? 1) || String(a.id).localeCompare(String(b.id)));
+    const picked = limit > 0 ? candidates.slice(0, Math.max(1, Number(limit) || 0)) : candidates;
+    let added = 0;
+    for (const priority of ['high', 'normal']) {
+      const batch = picked.filter((x) => x.priority === priority).map((x) => x.entry);
+      if (batch.length) {
+        added += await this.queue.add(batch, {
+          reason: '体检修复计划：' + Object.keys(byKind).join('/'),
+          priority
+        });
+      }
+    }
+    return {
+      total: Object.keys(rows || {}).length,
+      candidates: candidates.length,
+      added,
+      skipped,
+      byKind,
+      queue: this.queue.stats()
+    };
+  }
+
+  /**
    * 消费持久队列：只处理 queued/failed/site，修完再跑一次深探，过了才标 verified。
-   * 和 fixBatch 的区别是它不重新扫全量，重启后接着修上次没修完的。
+   * 失败的按 5m/15m/45m 指数退避，避免一条临时超时的源被连续重试打爆站点。
+   * 和 fixBatch 的区别是它不重新扫全量，重启后接着上次没修完的。
    */
   async processQueue({ limit = 10, keyword = '测试', dryRun = false } = {}) {
     const todo = this.queue.take({ status: ['queued', 'failed', 'site'], limit });
@@ -267,12 +346,29 @@ export class AiService {
           logger: this.logger
         });
         if (!result.ok) {
+          const attempts = Number(row.attempts || 0) + 1;
           if (result.cause === 'site') {
             out.siteDown += 1;
-            if (!dryRun) await this.queue.patch(row.id, { status: 'site', cause: 'site', note: result.reason || '站点侧故障' });
+            if (!dryRun) {
+              await this.queue.patch(row.id, {
+                status: 'site',
+                cause: 'site',
+                note: result.reason || '站点侧故障',
+                lastError: result.reason || '',
+                nextAt: new Date(Date.now() + 6 * 3600_000).toISOString()
+              });
+            }
           } else {
             out.failed += 1;
-            if (!dryRun) await this.queue.patch(row.id, { status: 'failed', cause: result.cause || '', note: result.reason || '重建未通过' });
+            if (!dryRun) {
+              await this.queue.patch(row.id, {
+                status: 'failed',
+                cause: result.cause || '',
+                note: result.reason || '重建未通过',
+                lastError: result.reason || '',
+                nextAt: new Date(Date.now() + backoffMs(attempts)).toISOString()
+              });
+            }
           }
           out.rows.push({ id: entry.id, name: entry.name, result: result.cause === 'site' ? 'site' : 'failed', note: result.reason || '' });
           continue;
@@ -288,7 +384,9 @@ export class AiService {
             await this.queue.patch(row.id, {
               status: verified ? 'verified' : 'repaired',
               cause: probe.status,
-              note: verified ? '修复后深探通过' : `修复后仍 ${probe.status}：${probe.error || ''}`
+              note: verified ? '修复后深探通过' : `修复后仍 ${probe.status}：${probe.error || ''}`,
+              lastError: verified ? '' : `修复后仍 ${probe.status}：${probe.error || ''}`,
+              nextAt: ''
             });
           }
         } catch (err) {
@@ -298,11 +396,23 @@ export class AiService {
         out.rows.push({ id: entry.id, name: entry.name, result: verified ? 'verified' : 'repaired', note: result.reason || '' });
       } catch (err) {
         out.failed += 1;
-        if (!dryRun) await this.queue.patch(row.id, { status: 'failed', note: err.message });
+        const attempts = Number(row.attempts || 0) + 1;
+        if (!dryRun) {
+          await this.queue.patch(row.id, {
+            status: 'failed',
+            note: err.message,
+            lastError: err.message,
+            nextAt: new Date(Date.now() + backoffMs(attempts)).toISOString()
+          });
+        }
         out.rows.push({ id: entry.id, name: entry.name, result: 'error', note: err.message });
       }
     }
     if (!dryRun && out.repaired) await this.registry.save();
+    out.retrying = todo.filter((x) => {
+      const now = this.queue.state.items[x.id];
+      return now && now.nextAt && Date.parse(now.nextAt) > Date.now();
+    }).length;
     out.queue = this.queue.stats();
     return out;
   }

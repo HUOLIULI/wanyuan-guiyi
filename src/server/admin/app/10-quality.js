@@ -39,6 +39,14 @@
     if (!q) return el('span', { class: 'muted', text: '未体检' });
     var out = [];
     if (!q.ok) { out.push(el('span', { class: 'bad', text: '连不上' })); return el('div', { class: 'q' }, out); }
+    // 健康分只是展示/排序，不参与 T4 闸门；放在最前面，扫列表时先看整体水平
+    if (typeof q.score === 'number') {
+      out.push(el('span', {
+        class: q.score >= 85 ? 'ok' : (q.score >= 60 ? 'warn' : 'bad'),
+        text: q.score + ' 分',
+        title: '体检健康分：首屏/搜索/翻页/详情/正文/播放按权重折算，仅用于排序和找短板'
+      }));
+    }
     var paging = q.paging;
     // 翻页分三种，处置完全不同：
     //   param：第二页请求的地址和第一页一模一样——页码根本没拼进去，这是我们能修的
@@ -84,7 +92,7 @@
     else if (q.chapters === -1) out.push(el('span', { class: 'warn', text: '详情失败', title: '列表有东西，但详情页取不到（超时/被挡/规则报错），不是没目录' }));
     else if (q.chapters === 0 && q.tocWhy === 'site') out.push(el('span', { class: 'muted', text: '站无目录', title: '详情页和目录页都没有章节链接，站点只给了简介或首章，换源比修源划算' }));
     else if (q.chapters === 0) out.push(el('span', { class: 'bad', text: '无章节', title: '详情页里有章节链接但目录解析为空，可进修复队列' }));
-    else if (q.chapters > 0) out.push(el('span', { class: 'muted', text: '正文未测' }));
+    else if (q.chapters > 0) out.push(el('span', { class: 'muted', text: e.mediaType === 'video' ? q.chapters + ' 集' : (e.mediaType === 'audio' ? '音频未验' : '正文未测') }));
     if (q.cover === 0) out.push(el('span', { class: 'muted', text: '无封面' }));
     // 首屏一条都没出：这是最直白的「打不开」，别再让它显示成已体检
     if (Array.isArray(q.fail) && q.fail.includes('home')) out.push(el('span', { class: 'bad', text: '首屏空', title: '首页既没分类也没条目，源等于打不开' }));

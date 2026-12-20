@@ -12,6 +12,12 @@
     return list;
   }
 
+  /** 体检后是否把可修源入队（只入队，不自动消费）。 */
+  function autoEnqueueOn(){
+    var box = $('#aiAutoEnqueue');
+    return Boolean(box && box.checked);
+  }
+
   function setAiClassState(text, isErr){
     var box = $('#aiClassState');
     if (!box) return;
@@ -34,16 +40,22 @@
     var done = 0;
     var aiSummary = null;
     var aiErrors = 0;
+    var enqueued = 0;
+    var planCounts = {};
     try {
       while (chunks.length) {
         var ids = chunks.shift();
-        var url = '/health-report?refresh=1&deep=1&ids=' + encodeURIComponent(ids.join(',')) + (opts.aiClassify ? '&aiClassify=1' : '');
+        var url = '/health-report?refresh=1&deep=1&ids=' + encodeURIComponent(ids.join(',')) + (opts.aiClassify ? '&aiClassify=1' : '') + (opts.enqueue ? '&enqueue=1' : '');
         var d = await api(url);
         var rows = (d && d.sources) || {};
         Object.keys(rows).forEach(function(id){ state.quality[id] = rows[id]; });
         if (d && d.aiClass) {
           aiSummary = d.aiClass;
           if (d.aiClass.enabled === false) aiErrors++;
+        }
+        if (d && d.repairs && d.repairs.added) enqueued += Number(d.repairs.added) || 0;
+        if (d && d.repairPlan && d.repairPlan.plan) {
+          d.repairPlan.plan.forEach(function(p){ planCounts[p.group] = (planCounts[p.group] || 0) + Number(p.count || 0); });
         }
         done += ids.length;
         renderSources();
@@ -55,9 +67,13 @@
       var aiText = aiSummary
         ? (aiSummary.enabled === false ? '；AI 分类未执行：' + (aiSummary.reason || '未接模型') : '；' + (aiSummary.reason || ('AI 分类采用 ' + aiSummary.applied + ' 条')))
         : '';
-      setAiClassState(label + '完成：' + mine.length + ' 条，异常 ' + bad.length + ' 条' + aiText, bad.length > 0);
-      toast(label + '完成：' + mine.length + ' 条，' + bad.length + ' 条异常' + (aiSummary && aiSummary.changed ? '，AI 改分类 ' + aiSummary.changed + ' 条' : ''), bad.length > 0);
-      log(label + '完成', { total: mine.length, bad: bad.length, ai: aiSummary });
+      var planText = Object.keys(planCounts).length
+        ? '；可修 ' + Object.keys(planCounts).map(function(k){ return k + ' ' + planCounts[k]; }).join(' / ')
+        : '';
+      var queueText = enqueued ? '；已入队 ' + enqueued + ' 条' : '';
+      setAiClassState(label + '完成：' + mine.length + ' 条，异常 ' + bad.length + ' 条' + aiText + planText + queueText, bad.length > 0);
+      toast(label + '完成：' + mine.length + ' 条，' + bad.length + ' 条异常' + (aiSummary && aiSummary.changed ? '，AI 改分类 ' + aiSummary.changed + ' 条' : '') + planText + queueText, bad.length > 0);
+      log(label + '完成', { total: mine.length, bad: bad.length, ai: aiSummary, repairPlan: planCounts, enqueued: enqueued });
       await loadSources();
       if (typeof loadPool === 'function') loadPool();
       return { total: mine.length, bad: bad.length, ai: aiSummary };
@@ -72,7 +88,7 @@
     var scope = ($('#aiHealthScope') && $('#aiHealthScope').value) || 'all';
     var list = healthCandidates(scope);
     var label = { all: '全量体检', read: '阅读体检', video: '影视体检', untested: '未体检源', bad: '异常源复检' }[scope] || '体检';
-    return runHealthEntries(list, { label: label, aiClassify: aiClassifyOn(), btn: $('#btnAiHealth') });
+    return runHealthEntries(list, { label: label, aiClassify: aiClassifyOn(), enqueue: autoEnqueueOn(), btn: $('#btnAiHealth') });
   }
 
   /** 播放深检：只读验证 m3u8/直链首段，不修源、不改出口。 */
@@ -233,12 +249,25 @@
     var elState = $('#aiQueueState');
     api('/api/v1/ai/queue?limit=30').then(function(r){
       var st = r.summary || r;
-      if (elState) elState.textContent = '队列 ' + (st.total || 0) + '：排队 ' + (st.queued || 0) + ' / 已修 ' + (st.repaired || 0) + ' / 复验通过 ' + (st.verified || 0) + ' / 失败 ' + (st.failed || 0);
+      if (elState) elState.textContent = '队列 ' + (st.total || 0) + '：到点 ' + (st.due || 0) + ' / 排队 ' + (st.queued || 0) + ' / 已修 ' + (st.repaired || 0) + ' / 复验通过 ' + (st.verified || 0) + ' / 退避中 ' + (st.retrying || 0) + ' / 失败 ' + (st.failed || 0);
       if (detail) log('修源队列', r);
     }).catch(fail);
   }
   var qBtn = $('#btnAiQueue');
   if (qBtn) qBtn.addEventListener('click', function(){ showQueue(true); });
+  var qHealth = $('#btnQueueHealth');
+  if (qHealth) qHealth.addEventListener('click', function(){
+    var btn = this;
+    busy(btn, true);
+    toast('按最近一次体检生成修复计划…');
+    api('/api/v1/health/enqueue-repairs', { method: 'POST', body: { limit: 100 } })
+      .then(function(r){
+        log('体检可修源入队', r);
+        toast(r.ok === false ? (r.error || 'AI 服务未启用') : ('可修 ' + (r.candidates || 0) + ' 条，新入队 ' + (r.added || 0) + ' 条'), r.ok === false);
+        showQueue(false);
+      }).catch(fail).finally(function(){ busy(btn, false); });
+  });
+
   var qRun = $('#btnAiQueueRun');
   if (qRun) qRun.addEventListener('click', function(){
     var btn = this;

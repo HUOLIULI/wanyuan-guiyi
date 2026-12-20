@@ -110,6 +110,14 @@
       toast(autoClass.checked ? '体检时会自动 AI 分类' : '已关闭自动分类（仍可手动跑）');
     });
   }
+  var autoEnqueue = $('#aiAutoEnqueue');
+  if (autoEnqueue) {
+    autoEnqueue.checked = localStorage.getItem('wy.aiEnqueue') === '1';
+    autoEnqueue.addEventListener('change', function(){
+      localStorage.setItem('wy.aiEnqueue', autoEnqueue.checked ? '1' : '0');
+      toast(autoEnqueue.checked ? '体检后会把规则可修的源加入队列（不自动消费）' : '已关闭体检后入队');
+    });
+  }
 
   /** 只跑分类：供智能页和源池共用。ids 为空时按 limit 取。 */
   function runAiClassify(ids, btn, limit){

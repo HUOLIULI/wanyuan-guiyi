@@ -72,6 +72,40 @@ export function qualityRank(id) {
   return qualityMeta(id).rank;
 }
 
+/**
+ * 体检健康分：把首屏、搜索、翻页、详情、正文/播放折成 0–100。
+ *
+ * 只做展示和排序，不参与出口闸门；缺项不计入分母，避免「源本来没搜索」
+ * 被当成扣分。分数低但 ok=true 的源，管理台能一眼看出是体验短板。
+ */
+export function healthScore(row) {
+  if (!row) return 0;
+  let score = 0;
+  let max = 0;
+  const add = (weight, rate) => {
+    max += weight;
+    score += weight * Math.max(0, Math.min(1, Number(rate) || 0));
+  };
+  add(15, row.items > 0 || row.classes > 0 ? 1 : 0);
+  if (row.search !== undefined && row.search !== -1) {
+    add(15, row.search > 0 ? 1 : row.search === 0 ? 0.25 : 0);
+  }
+  if (row.paging !== undefined) {
+    const rate = row.paging === 'ok' || row.paging === 'noclass' ? 1
+      : row.paging === 'single' ? 0.6
+        : row.paging === 'dup' || row.paging === 'param' ? 0.2 : 0;
+    add(10, rate);
+  }
+  add(20, row.chapters > 0 ? 1 : row.chapters === 0 && row.tocWhy === 'site' ? 0.4 : 0);
+  // 影视源的「正文」在播放地址里，深检只数集数、不抓播放；把 body 算进分母
+  // 会让所有正常影视源永远拿不到高分。按 mediaType 只算真正测过的项。
+  if (row.mediaType !== 'video') add(25, row.body > 0 ? 1 : row.unsupported === 'webjs' ? 0.4 : 0);
+  if (row.playStatus !== undefined || row.play !== undefined) {
+    add(15, row.playOk > 0 || row.play === true ? 1 : row.playStatus === 'needs-parse' ? 0.55 : 0);
+  }
+  return max ? Math.round((score / max) * 100) : 0;
+}
+
 /** 仅用于生成统计/说明：是否属于「明确失败」。 */
 export function isFailedQuality(id) {
   return id === 'failed';
@@ -300,5 +334,46 @@ export function summarizeRepairGroups(rows, { limit = 50 } = {}) {
     total: Object.values(counts).reduce((n, x) => n + x, 0),
     counts,
     groups
+  };
+}
+
+const REPAIR_META = {
+  toc: { label: '目录', action: '修目录规则', autoFixable: true, priority: 'high', mode: 'ai' },
+  content: { label: '正文', action: '修正文规则', autoFixable: true, priority: 'high', mode: 'ai' },
+  detail: { label: '详情', action: '修详情规则', autoFixable: true, priority: 'high', mode: 'ai' },
+  script: { label: '脚本', action: '修脚本/解析规则', autoFixable: true, priority: 'normal', mode: 'ai' },
+  paging: { label: '翻页', action: '修分页参数或换源', autoFixable: false, priority: 'low', mode: 'dedicated' },
+  auth: { label: '凭证', action: '补令牌/登录源站', autoFixable: false, priority: 'normal', mode: 'manual' },
+  network: { label: '站点/网络', action: '等待站点恢复或换源', autoFixable: false, priority: 'low', mode: 'manual' },
+  webview: { label: '需 WebView', action: '换支持 WebView 的壳子', autoFixable: false, priority: 'low', mode: 'manual' },
+  empty: { label: '首屏空', action: '确认站点是否改版/关站', autoFixable: false, priority: 'normal', mode: 'manual' },
+  other: { label: '未归类', action: '看证据再判断', autoFixable: false, priority: 'low', mode: 'manual' }
+};
+
+/**
+ * 给体检报告生成「修复计划」：每组带数量、源 id、是否适合 AI 修、优先级。
+ * 队列只消费 autoFixable=true 的组；auth/network/webview 不烧模型额度。
+ */
+export function summarizeRepairPlan(rows, { limit = 50 } = {}) {
+  const base = summarizeRepairGroups(rows, { limit });
+  const plan = Object.keys(base.groups)
+    .filter((group) => base.counts[group])
+    .map((group) => ({
+      group,
+      count: base.counts[group],
+      ids: base.groups[group],
+      ...(REPAIR_META[group] || REPAIR_META.other)
+    }))
+    .sort((a, b) => {
+      const rank = { high: 0, normal: 1, low: 2 };
+      return (rank[a.priority] ?? 2) - (rank[b.priority] ?? 2) || b.count - a.count;
+    });
+  const auto = plan.filter((x) => x.autoFixable);
+  return {
+    ...base,
+    plan,
+    autoFixable: auto,
+    autoFixableCount: auto.reduce((n, x) => n + x.count, 0),
+    autoFixableIds: [...new Set(auto.flatMap((x) => x.ids))]
   };
 }

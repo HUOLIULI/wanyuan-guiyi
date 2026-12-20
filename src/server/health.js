@@ -14,7 +14,7 @@ import path from 'node:path';
 import { t4KeyOf } from './t4.js';
 import { pMap, probeEntry } from '../repo/probe.js';
 import { boardOf } from '../core/registry.js';
-import { isTrustedQuality, playbackTrusted, qualityOf, summarizeDispositions, summarizeFailures, summarizeRepairGroups } from '../core/quality.js';
+import { healthScore, isTrustedQuality, playbackTrusted, qualityOf, summarizeDispositions, summarizeFailures, summarizeRepairGroups, summarizeRepairPlan } from '../core/quality.js';
 import { readJsonBody } from './http.js';
 import { probePlayback, playHost } from '../core/play-probe.js';
 
@@ -201,7 +201,25 @@ async function checkOne(ctx, entry, deep = false) {
   try {
     // skipCache：体检要的是「现在还行不行」。不跳过 TTL 缓存的话，刚打开过的源
     // 3ms 就「通过」，报告上看着一片绿，壳子里点进去还是空白
-    const home = await withTimeout(() => ctx.gateway.home(entry.id, { skipCache: true }), 15_000);
+    let home = null;
+    let firstErr = null;
+    let retried = false;
+    try {
+      home = await withTimeout(() => ctx.gateway.home(entry.id, { skipCache: true }), 15_000);
+    } catch (err) {
+      firstErr = err;
+    }
+    // 首屏偶发超时/空页是站点抖动，不是源坏：隔 600ms 再取一次，
+    // 只有连续两次都拿不到才落失败。报告里用 retried 标出这次是重试后才好的。
+    if (!home || !((home.classes?.length || 0) + (home.items?.length || 0))) {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      const again = await withTimeout(() => ctx.gateway.home(entry.id, { skipCache: true }), 15_000).catch(() => null);
+      if (again && ((again.classes?.length || 0) + (again.items?.length || 0)) > 0) {
+        home = again;
+        retried = true;
+      }
+    }
+    if (!home) throw firstErr || new Error('首屏连续两次为空');
     const classes = home.classes?.length || 0;
     const items = home.items?.length || 0;
     const row = {
@@ -212,6 +230,7 @@ async function checkOne(ctx, entry, deep = false) {
       classes,
       items,
       at: Date.now(),
+      retried: retried || undefined,
       // 首屏样本给 AI 分类用：只靠站名很难分清「听书站」和「小说站」
       samples: (home.items || []).slice(0, 8).map((x) => String(x?.title || '').trim()).filter(Boolean),
       sampleClasses: (home.classes || []).slice(0, 10).map((x) => String(x?.name || x?.title || '').trim()).filter(Boolean),
@@ -247,7 +266,7 @@ async function checkScript(ctx, entry, deep = false) {
     if (second?.count) report = second;
   }
   const verdict = probeVerdict(report.status);
-  return {
+  const row = {
     id: entry.id,
     ...pickEntry(entry),
     // 「能跑」不等于「能用」：empty（能跑但一条不出）不算通过；slow 可用但降级。
@@ -270,6 +289,8 @@ async function checkScript(ctx, entry, deep = false) {
     hardFail: verdict.ok ? [] : [report.stage || 'probe'],
     at: Date.now()
   };
+  row.score = healthScore(row);
+  return row;
 }
 
 /**
@@ -427,6 +448,7 @@ export function settleRow(row) {
   row.hardFail = hardFail;
   row.deepFail = fail;
   row.deepOk = fail.length === 0;
+  row.score = healthScore(row);
   return row;
 }
 
@@ -900,7 +922,7 @@ function playSummary(sources = {}) {
   return { tested, ok, parse, fail: tested - ok - parse };
 }
 
-export async function runHealthCheck(ctx, { deep = false, offset = 0, limit = 0, ids = null, aiClassify = false } = {}) {
+export async function runHealthCheck(ctx, { deep = false, offset = 0, limit = 0, ids = null, aiClassify = false, enqueueRepairs = false, concurrency = 0 } = {}) {
   const all = ctx.registry.list({ enabled: true });
   const start = Math.max(0, Number(offset) || 0);
   let entries = Number(limit) > 0 ? all.slice(start, start + Number(limit)) : all.slice(start);
@@ -909,7 +931,8 @@ export async function runHealthCheck(ctx, { deep = false, offset = 0, limit = 0,
     const want = new Set(ids.map(String));
     entries = all.filter((e) => want.has(e.id));
   }
-  const rows = await pMap(entries, (entry) => checkOne(ctx, entry, deep), deep ? 6 : 4);
+  const workers = Number(concurrency) > 0 ? Math.max(1, Math.min(12, Number(concurrency))) : (deep ? 6 : 4);
+  const rows = await pMap(entries, (entry) => checkOne(ctx, entry, deep), workers);
 
   // 体检顺手分类：用刚抓到的首屏标题/分类名做证据，不再为分类单独再打一遍站点。
   // 失败不影响体检结果，报告里单独带 aiClass，前端能把「没接模型」说清楚。
@@ -942,6 +965,8 @@ export async function runHealthCheck(ctx, { deep = false, offset = 0, limit = 0,
   // 分批体检时只覆盖这一批，别把上一批的结果冲掉
   for (const row of rows) sources[row.id] = row;
   const involved = all.filter((e) => sources[e.id]);
+  // 只对本次体检的批次生成计划，不把上一批的旧失败重复塞进队列。
+  const batchRows = Object.fromEntries(rows.map((row) => [row.id, row]));
   const data = {
     at: Date.now(),
     deep: Boolean(deep),
@@ -949,9 +974,19 @@ export async function runHealthCheck(ctx, { deep = false, offset = 0, limit = 0,
     okCount: involved.filter((e) => sources[e.id].ok).length,
     deepOkCount: involved.filter((e) => sources[e.id].deepOk === true).length,
     range: { offset: start, limit: entries.length },
+    concurrency: workers,
     sources,
+    repairQueue: summarizeRepairGroups(batchRows),
+    repairPlan: summarizeRepairPlan(batchRows),
     ...(aiClass ? { aiClass } : {})
   };
+  if (enqueueRepairs && typeof ctx.ai?.queueFromHealth === 'function') {
+    data.repairs = await ctx.ai.queueFromHealth({ rows: batchRows }).catch((err) => ({
+      error: err?.message || String(err),
+      candidates: 0,
+      added: 0
+    }));
+  }
   await saveHealth(ctx, data);
   return data;
 }
@@ -1127,6 +1162,22 @@ export function registerHealth(router, ctx) {
     });
   });
 
+  // 把最近一次体检里「规则可修」的源加入持久队列；不立即修，不烧模型额度。
+  // 只收 Legado 的 toc/content/detail/script，auth/network/webview 不进队。
+  router.post('/api/v1/health/enqueue-repairs', async (req) => {
+    const body = await readJsonBody(req).catch(() => ({}));
+    if (!ctx.ai || typeof ctx.ai.queueFromHealth !== 'function') {
+      return { ok: false, error: 'AI 服务未启用', candidates: 0, added: 0 };
+    }
+    const data = await loadHealth(ctx);
+    const result = await ctx.ai.queueFromHealth({
+      rows: data.sources || {},
+      ids: Array.isArray(body.ids) ? body.ids : null,
+      limit: Number(body.limit) || 0
+    });
+    return { ok: true, ...result };
+  });
+
   router.get('/health-report', async (req, url) => {
     const refresh = url.searchParams.get('refresh');
     if (refresh === '1' || refresh === 'true') {
@@ -1135,13 +1186,16 @@ export function registerHealth(router, ctx) {
         offset: Number(url.searchParams.get('offset')) || 0,
         limit: Number(url.searchParams.get('limit')) || 0,
         ids: (url.searchParams.get('ids') || '').split(',').map((x) => x.trim()).filter(Boolean),
-        aiClassify: /^(1|true|yes)$/.test(String(url.searchParams.get('aiClassify') || ''))
+        aiClassify: /^(1|true|yes)$/.test(String(url.searchParams.get('aiClassify') || '')),
+        enqueueRepairs: /^(1|true|yes)$/.test(String(url.searchParams.get('enqueue') || '')),
+        concurrency: Number(url.searchParams.get('concurrency')) || 0
       });
       return {
         ...data,
         failureSummary: summarizeFailures(data.sources),
         dispositionSummary: summarizeDispositions(data.sources),
         repairQueue: summarizeRepairGroups(data.sources),
+        repairPlan: summarizeRepairPlan(data.sources),
         playSummary: playSummary(data.sources),
         refreshed: true
       };
@@ -1154,6 +1208,7 @@ export function registerHealth(router, ctx) {
       failureSummary: summarizeFailures(data.sources),
       dispositionSummary: summarizeDispositions(data.sources),
       repairQueue: summarizeRepairGroups(data.sources),
+      repairPlan: summarizeRepairPlan(data.sources),
       playSummary: playSummary(data.sources),
       hint: '快体检：?refresh=1（只查首屏）；深度体检：?refresh=1&deep=1（再加翻页/搜索/详情/正文，可配 offset+limit 分批）；/t4.json 默认只放行有正向证据的源（未测/失败都不出），?quality=all 查看全量'
     };

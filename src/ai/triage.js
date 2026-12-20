@@ -71,43 +71,51 @@ export async function triageFailure({ entry, probe = {}, failing = null, keyword
   const evidence = [];
   const http = client || new HttpClient({ timeout: Number(config.probeTimeout) || 12_000, logger });
   const add = (check, verdict, detail) => evidence.push({ check, verdict, detail: String(detail ?? '').slice(0, 240) });
+  // 给 AI 修源留一份真实首页 DOM；没有它，模型只能猜选择器，补丁质量很差。
+  let homeHtml = '';
+  const close = (cause, note, ev, failingList) => {
+    const out = finish(cause, note, ev, failingList);
+    if (homeHtml) out.htmlSample = homeHtml;
+    return out;
+  };
 
   const baseUrl = raw.bookSourceUrl || raw.rssSourceUrl || entry?.url || entry?.file || '';
   if (!baseUrl) {
-    return finish(Cause.UNKNOWN, '源里没有站点地址，无从判断', evidence, bad);
+    return close(Cause.UNKNOWN, '源里没有站点地址，无从判断', evidence, bad);
   }
 
   // 1) 站点本身能不能打开
   let home = null;
   try {
     home = await http.get(baseUrl);
+    homeHtml = String(home.text || '').slice(0, 4000);
     const len = String(home.text || '').length;
     add('home.http', 'ok', `${home.status} · ${len} 字节`);
-    if (!home.ok) return finish(Cause.SITE, `站点首页返回 ${home.status}`, evidence, bad);
-    if (len < 200) return finish(Cause.SITE, '站点首页内容过少，疑似空壳/被墙/已关站', evidence, bad);
+    if (!home.ok) return close(Cause.SITE, `站点首页返回 ${home.status}`, evidence, bad);
+    if (len < 200) return close(Cause.SITE, '站点首页内容过少，疑似空壳/被墙/已关站', evidence, bad);
     const marker = SITE_DOWN_MARKERS.find((re) => re.test(home.text));
-    if (marker) return finish(Cause.SITE, `站点首页出现关站/维护字样（${marker.source}）`, evidence, bad);
-    if (looksLikeEmptyPage(home.text)) return finish(Cause.SITE, '站点首页没有可读内容', evidence, bad);
+    if (marker) return close(Cause.SITE, `站点首页出现关站/维护字样（${marker.source}）`, evidence, bad);
+    if (looksLikeEmptyPage(home.text)) return close(Cause.SITE, '站点首页没有可读内容', evidence, bad);
   } catch (err) {
     const net = networkCode(err);
     add('home.http', 'error', `${net || err.code || ''} ${err.message}`);
     // 连接被拒/DNS 失败/上游 5xx 都会走到这里（客户端已重试过），都属于站点侧
     if (err.code === 'UPSTREAM_HTTP' || err.code === 'UPSTREAM_TIMEOUT') {
       const note = err.code === 'UPSTREAM_TIMEOUT' ? `站点响应超时：${err.message}` : `站点打不开：${err.message}`;
-      return finish(err.code === 'UPSTREAM_TIMEOUT' ? Cause.UNKNOWN : Cause.SITE, note, evidence, bad);
+      return close(err.code === 'UPSTREAM_TIMEOUT' ? Cause.UNKNOWN : Cause.SITE, note, evidence, bad);
     }
     const msg = `${net} ${err.message || ''}`;
     if (/ENOTFOUND|ECONNREFUSED|EHOSTUNREACH|ECONNRESET|ETIMEDOUT|CERT|certificate|getaddrinfo/i.test(msg)) {
-      return finish(Cause.SITE, `站点不可达：${msg}`, evidence, bad);
+      return close(Cause.SITE, `站点不可达：${msg}`, evidence, bad);
     }
     // 超时/被限速这类，站点可能只是慢
-    return finish(Cause.UNKNOWN, `站点首页请求失败：${msg}`, evidence, bad);
+    return close(Cause.UNKNOWN, `站点首页请求失败：${msg}`, evidence, bad);
   }
 
   // 2) 搜索坏点：站内搜索是否还能出结果
   if (bad.includes('search') || bad.includes('init')) {
     const verdict = await checkSearch({ http, raw, baseUrl, home, keyword, add, logger });
-    if (verdict) return finish(verdict.cause, verdict.note, evidence, bad);
+    if (verdict) return close(verdict.cause, verdict.note, evidence, bad);
   }
 
   // 3) 详情/目录/正文坏点：详情页是不是真页面
@@ -115,21 +123,21 @@ export async function triageFailure({ entry, probe = {}, failing = null, keyword
     const sampleId = probe.sample?.[0]?.id || probe.detail?.id || '';
     if (!sampleId) {
       add('detail.sample', 'missing', '没有可用的详情页样本');
-      return finish(Cause.UNKNOWN, '没有样本页，无法判断是站点还是规则的问题', evidence, bad);
+      return close(Cause.UNKNOWN, '没有样本页，无法判断是站点还是规则的问题', evidence, bad);
     }
     const verdict = await checkDetail({ http, sampleId, add, probe });
-    if (verdict) return finish(verdict.cause, verdict.note, evidence, bad);
+    if (verdict) return close(verdict.cause, verdict.note, evidence, bad);
   }
 
   // 4) 站点正常但没有命中任何具体判断：看 JS 报错
   const errText = `${probe.error || ''} ${probe.detail?.error || ''}`;
   if (/JS 规则执行失败|RULE_ERROR/.test(errText)) {
-    return finish(Cause.SOURCE, '站点正常，坏在 JS 规则本身', evidence, bad);
+    return close(Cause.SOURCE, '站点正常，坏在 JS 规则本身', evidence, bad);
   }
   if (/超时/.test(errText)) {
-    return finish(Cause.UNKNOWN, '站点响应过慢导致超时，暂不动规则', evidence, bad);
+    return close(Cause.UNKNOWN, '站点响应过慢导致超时，暂不动规则', evidence, bad);
   }
-  return finish(Cause.SOURCE, '站点可正常访问，判定为规则失配', evidence, bad);
+  return close(Cause.SOURCE, '站点可正常访问，判定为规则失配', evidence, bad);
 }
 
 /** 站内搜索体检：用「首页上真实存在的一本书」去搜，能搜到就说明站点没问题。 */

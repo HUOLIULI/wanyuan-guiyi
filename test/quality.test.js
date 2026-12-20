@@ -18,6 +18,8 @@ import {
   summarizeDispositions,
   summarizeFailures,
   summarizeRepairGroups,
+  summarizeRepairPlan,
+  healthScore,
   qualityOf,
   qualityOfStatus,
   qualityLabel,
@@ -221,4 +223,29 @@ test('修复队列按下一步动作分组', () => {
   assert.deepEqual(q.groups.toc, ['a']);
   assert.deepEqual(q.groups.paging, ['d']);
   assert.equal(q.total, 4);
+});
+
+test('体检健康分：完整链路 100，正文缺失明显扣分', () => {
+  const good = healthScore({ items: 12, classes: 1, search: 10, paging: 'ok', chapters: 100, body: 2000, playStatus: 'playable', playOk: 1 });
+  const bad = healthScore({ items: 12, classes: 1, search: 10, paging: 'ok', chapters: 100, body: 0 });
+  assert.equal(good, 100);
+  assert.ok(bad < 85 && bad > 0);
+});
+
+test('修复计划区分可 AI 修与只能人工处理', () => {
+  const rows = {
+    a: { ok: false, fail: ['toc'], chapters: 0, tocWhy: 'rule' },
+    b: { ok: false, fail: ['content'], body: 0 },
+    c: { ok: false, fail: ['auth'], error: '401 token' },
+    d: { ok: false, fail: ['paging'], paging: 'single' }
+  };
+  const plan = summarizeRepairPlan(rows);
+  assert.equal(plan.autoFixableCount, 2);
+  assert.deepEqual(plan.autoFixableIds.sort(), ['a', 'b']);
+  assert.equal(plan.plan.find((x) => x.group === 'auth').autoFixable, false);
+});
+
+test('影视源没有正文不算扣分：只按集数与已测项评分', () => {
+  const video = healthScore({ mediaType: 'video', items: 20, classes: 1, search: 8, paging: 'ok', chapters: 24 });
+  assert.equal(video, 100);
 });

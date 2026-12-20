@@ -67,6 +67,7 @@ export async function fixSource({
     client,
     logger
   });
+  if (!before.htmlSample && triage.htmlSample) before.htmlSample = triage.htmlSample;
   if (triage.cause === Cause.SITE) {
     logger?.warn?.('站点侧故障，跳过重建', { id: entry.id, note: triage.note });
     return {
@@ -110,18 +111,36 @@ export async function fixSource({
   let merged = mergeRules(raw, rebuilt.source);
   let verify = await verifySource(merged, { keyword });
 
-  // 启发式仍不过，交给 LLM 兜底改一版（配了 key 才生效）
+  // 启发式仍不过，交给 LLM 兜底：最多两轮，第二轮带上第一轮失败原因和步骤，
+  // 让它改「真正没过的能力」，而不是重复同一版补丁。两轮都不过就不写回。
   let usedAI = false;
+  let aiAttempts = 0;
+  let lastVerify = verify;
   if (!verify.ok && aiSettings(config).enabled) {
-    const patched = await aiPatch(merged, { before, rebuilt: rebuilt.source, config, keyword });
-    if (patched) {
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      const patched = await aiPatch(merged, {
+        before: { ...before, htmlSample: before.htmlSample || triage.htmlSample || '' },
+        rebuilt: rebuilt.source,
+        config,
+        keyword,
+        attempt,
+        feedback: {
+          reason: lastVerify?.reason || '',
+          steps: lastVerify?.steps || {},
+          error: lastVerify?.error || ''
+        }
+      });
+      if (!patched) break;
+      aiAttempts = attempt;
       const candidate = mergeRules(merged, patched);
       const second = await verifySource(candidate, { keyword });
       if (second.ok) {
         merged = candidate;
         verify = second;
         usedAI = true;
+        break;
       }
+      lastVerify = second;
     }
   }
 
@@ -175,7 +194,8 @@ export async function fixSource({
     changed: Object.keys(patch).length > 0,
     dryRun,
     usedAI,
-    reason: usedAI ? 'AI 补丁修复成功' : '规则重建修复成功',
+    aiAttempts,
+    reason: usedAI ? `AI 补丁修复成功（第 ${aiAttempts} 轮）` : '规则重建修复成功',
     cause: Cause.SOURCE,
     triage,
     before,
@@ -240,21 +260,23 @@ function usableSearchUrl(url) {
 
 
 /** LLM 兜底：给它失败点 + 现规则 + 一版参考规则，只让它输出改写后的规则块。 */
-async function aiPatch(rules, { before, rebuilt, config }) {
+async function aiPatch(rules, { before, rebuilt, config, attempt = 1, feedback = {} }) {
   const payload = {
     failing: before.failing,
     stage: before.stage,
     error: before.error || '',
     current: pickRules(rules),
     reference: pickRules(rebuilt),
-    sampleHtml: String(before.htmlSample || '').slice(0, 1500)
+    sampleHtml: String(before.htmlSample || '').slice(0, 3000),
+    attempt,
+    lastFailure: feedback
   };
   const res = await chatJson(
     [
       { role: 'system', content: AI_SYSTEM_PROMPT },
       {
         role: 'user',
-        content: `这个 Legado 书源跑不通，请修正规则。输入 JSON：\n${JSON.stringify(payload)}\n只输出 {"ruleSearch":{}, "ruleBookInfo":{}, "ruleToc":{}, "ruleContent":{}, "searchUrl":""} 这样的 JSON。`
+        content: `这个 Legado 书源跑不通，请修正规则。第 ${attempt} 轮：上一轮没过时，lastFailure 会说明原因，不要原样重复。输入 JSON：\n${JSON.stringify(payload)}\n只输出 {"ruleSearch":{}, "ruleBookInfo":{}, "ruleToc":{}, "ruleContent":{}, "searchUrl":""} 这样的 JSON。`
       }
     ],
     { config }

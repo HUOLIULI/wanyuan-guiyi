@@ -458,6 +458,7 @@
             <option value="bad">只看有问题的</option>
           </select>
           <label class="row chk" title="体检每批 20 条，抓完首屏就分类；不额外再打一遍站点"><input type="checkbox" id="aiAutoClass" checked/> 体检中自动 AI 分类</label>
+          <label class="row chk" title="只把 toc/content/detail/script 这类规则可修的 Legado 源加入持久队列，不会立刻调用模型"><input type="checkbox" id="aiAutoEnqueue"/> 体检后把可修源入队</label>
         </div>
         <div class="row" style="margin-top:10px">
           <button class="btn primary" id="btnAiHealth">开始体检</button>
@@ -495,6 +496,7 @@
       <div class="row" style="margin-top:8px">
         <button class="btn ghost" id="btnAiQueue" title="看修源队列：排队/已修/复验通过/站点坏各多少">修源队列</button>
         <button class="btn" id="btnAiQueueRun" title="消费排队中的坏源，修完再深探；重启后接着上次的队列">消费队列</button>
+        <button class="btn" id="btnQueueHealth" title="把最近一次体检里规则可修的源加入队列；只入队，不立刻调用模型">体检可修源入队</button>
         <span id="aiQueueState" class="hint"></span>
       </div>
       <div id="prunePanel" class="prune-panel" hidden style="margin-top:10px"></div>
