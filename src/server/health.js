@@ -753,6 +753,8 @@ async function probeOnePlay(ctx, entry, healthRow = {}) {
             () => ctx.gateway.play(entry.id, { id: target.url || target.id, flag: found.flag }),
             15_000
           );
+          // 体检要测壳子真正会拉的地址：proxyUrl 带令牌和鉴权，直连 play.url
+          // 在模块源（聚多多）上是内网原始地址，可能只回 16 字节的拒绝 JSON。
           if (play?.url) media = { type: entry.mediaType === 'audio' ? 'audio' : 'video', url: play.url, headers: play.headers || {} };
         } catch {
           /* 下面用 content 兜底 */
@@ -762,7 +764,15 @@ async function probeOnePlay(ctx, entry, healthRow = {}) {
             () => ctx.gateway.content(entry.id, { id: target.url || target.id, chapterUrl: target.url || target.id }),
             15_000
           );
-          if (content && ['audio', 'video'].includes(content.type)) media = content;
+          if (content && ['audio', 'video'].includes(content.type)) {
+            media = content;
+            // 聚多多 `content` 会把播放页一路跳到模块内网 /media 地址，缺主服务令牌。
+            // 体检改用详情里的 /jdd/play 播放页（已带令牌），既测真实链路又能跟随 302。
+            const page = String(target.url || '');
+            if (entry.id.startsWith('jdd-') && /^https?:\/\//i.test(page) && page.includes('/jdd/play')) {
+              media = { ...content, url: page };
+            }
+          }
         }
         if (!media) {
           last = { id: entry.id, status: 'not-media', ok: false, ms: Date.now() - started, error: '适配器没有返回音视频地址' };
@@ -772,7 +782,12 @@ async function probeOnePlay(ctx, entry, healthRow = {}) {
         // 聚多多/红果这类模块源的播放地址是本服务 127.0.0.1:7788，
         // 不能按公网 SSRF 规则拦掉；只对本机回环地址放行。
         const trustedPrivate = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\//i.test(String(media.url || ''));
-        const p = await probePlayback(media, { headers: media.headers || entry.headers || {}, timeout: 8_000, trustedPrivate });
+        // 聚多多播放页是「主服务 302 → 模块清单 → 分片」两跳，8 秒常被冷启动拖死。
+        const p = await probePlayback(media, {
+          headers: media.headers || entry.headers || {},
+          timeout: entry.id.startsWith('jdd-') ? 25_000 : 8_000,
+          trustedPrivate
+        });
         return {
           id: entry.id,
           status: p.status,

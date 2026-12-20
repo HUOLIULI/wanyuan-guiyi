@@ -17,8 +17,13 @@ import { AppError, ErrorCode } from '../../core/errors.js';
 import { baseUrlOf } from '../http.js';
 
 const UPSTREAM_TIMEOUT = 10_000;
-// 搜索要横向问一圈平台，上游自己留了 7 秒聚合窗，给太短只会永远空手。
-const SEARCH_TIMEOUT = 25_000;
+// 聚多多的围观首页接口在机房网络里经常 10–30 秒才回，壳子/体检等不了。
+// 列表先给 5 秒，超时就用七猫的同页结果兜底；详情仍按条目的平台前缀走。
+const LIST_TIMEOUT = 5_000;
+// 搜索只问一个平台后，七猫通常 1 秒内返回；给 8 秒已经足够覆盖站点抖动。
+const SEARCH_TIMEOUT = 8_000;
+// 围观列表太慢时用七猫兜底；两条源在源池里仍是独立平台，不会互相覆盖。
+const FALLBACK_PLAT = 'qimao';
 // 红果网页详情被字节的 acrawler 挡在验证码中间页后面（要真浏览器过验证），
 // 所以默认平台改成围观：列表、详情、播放三条链路在机房网络都是通的。
 const DEFAULT_PLAT = 'weiguan';
@@ -207,34 +212,79 @@ export async function handleJddCms(ctx, url, req, forcedPlat = '') {
   // list / search
   const pg = Math.max(1, Number(url.searchParams.get('pg') || url.searchParams.get('page') || 1));
   const wd = String(url.searchParams.get('wd') || url.searchParams.get('q') || '').trim();
-  const { plat, cat } = parseType(url.searchParams.get('t'), fallback);
-  // 上游的 category=all 才算默认；空串会被当成未知分类
-  const cacheKey = `${wd}|${plat}|${cat}|${pg}`;
+  const tRaw = String(url.searchParams.get('t') || '').trim();
+  const { plat, cat } = parseType(tRaw, fallback);
+  const explicitPlat = tRaw.includes(':') ? tRaw.split(':')[0] : (PLATFORM_KEYS.has(tRaw) ? tRaw : '');
+  // 搜索只问一个平台：上游的「全平台聚合」会被单个超时平台拖死，而且围观搜索
+  // 会把首页推荐当结果返回。默认走七猫（搜索是精确的），失败再退西饭。
+  const searchPlat = forcedPlat || explicitPlat || FALLBACK_PLAT;
+  const cacheKey = `${wd}|${plat}|${cat}|${pg}|${searchPlat}`;
   const hit = listCache.get(cacheKey);
   if (hit && Date.now() - hit.at < LIST_TTL) return hit.data;
-  let payload;
-  try {
-    payload = wd
-      ? await jddGet(ctx, '/api/search', { wd, page: pg }, SEARCH_TIMEOUT)
-      : await jddGet(ctx, '/api/category', { plat, category: cat || 'all', page: pg });
-  } catch (err) {
-    ctx.logger?.warn('聚多多列表失败', { wd, plat, cat, err: err.message });
-    return { code: 1, msg: err.message, page: pg, pagecount: pg, limit: 20, total: 0, list: [] };
+
+  let payload = null;
+  let usedPlat = plat;
+  let firstErr = null;
+  if (wd) {
+    const candidates = [...new Set([searchPlat, FALLBACK_PLAT, 'xifan'].filter(Boolean))];
+    for (const candidate of candidates) {
+      try {
+        const data = await jddGet(ctx, '/api/search', { wd, page: pg, plat: candidate }, SEARCH_TIMEOUT);
+        if (!data || data.code !== 200 || !data.data) throw new Error(data?.msg || '上游搜索暂不可用');
+        const rows = Array.isArray(data.data.list) ? data.data.list : [];
+        // 七猫是搜索兜底源：它明确回空就接受空结果，别再去西饭白等一轮。
+        if (!rows.length && candidate !== FALLBACK_PLAT) throw new Error('没有搜索结果');
+        payload = data;
+        usedPlat = candidate;
+        break;
+      } catch (err) {
+        // 上游把「搜不到」也包成 502；对 CMS 来说这是合法的空结果，不是源坏。
+        if (/无结果|没有搜索/.test(String(err?.message || ''))) {
+          payload = { code: 200, data: { list: [] } };
+          usedPlat = candidate;
+          break;
+        }
+        if (!firstErr) firstErr = err;
+      }
+    }
+  } else {
+    // 围观列表经常 10–30 秒才回；先等 5 秒，超时用七猫同页兜底，
+    // 这样首页/体检拿到的是可用列表，详情仍按条目前缀回到原平台。
+    const candidates = [...new Set([plat, FALLBACK_PLAT].filter(Boolean))];
+    for (const candidate of candidates) {
+      try {
+        const data = await jddGet(ctx, '/api/category', {
+          plat: candidate,
+          cat: candidate === plat ? (cat || 'all') : 'all',
+          page: pg
+        }, LIST_TIMEOUT);
+        if (!data || data.code !== 200 || !data.data) throw new Error(data?.msg || '上游列表暂不可用');
+        payload = data;
+        usedPlat = candidate;
+        break;
+      } catch (err) {
+        if (!firstErr) firstErr = err;
+      }
+    }
   }
-  if (!payload || payload.code !== 200 || !payload.data) {
-    return { code: 1, msg: payload?.msg || '上游暂不可用', page: pg, pagecount: pg, limit: 20, total: 0, list: [] };
+
+  if (!payload) {
+    ctx.logger?.warn('聚多多列表失败', { wd, plat, cat, err: firstErr?.message });
+    if (hit) return { ...hit.data, stale: true, msg: '上游超时，返回上次缓存' };
+    return { code: 1, msg: firstErr?.message || '上游暂不可用', page: pg, pagecount: pg, limit: 20, total: 0, list: [] };
   }
+
   const rows = Array.isArray(payload.data.list) ? payload.data.list : [];
   const base = absBase(req, ctx);
   const list = rows.map((row) => cardOf(row, base)).filter((x) => x.vod_id && x.vod_name);
   const result = {
     code: 1,
-    msg: '数据列表',
+    msg: usedPlat === plat ? '数据列表' : `数据列表（${usedPlat} 兜底）`,
     page: pg,
     pagecount: list.length >= 20 ? pg + 1 : pg,
     limit: 20,
     total: list.length,
-    class: (await classesOf(ctx, plat)).map((c) => ({ type_id: String(c.id), type_name: String(c.name) })),
+    class: (await classesOf(ctx, usedPlat)).map((c) => ({ type_id: String(c.id), type_name: String(c.name) })),
     list
   };
   if (list.length) listCache.set(cacheKey, { at: Date.now(), data: result });
