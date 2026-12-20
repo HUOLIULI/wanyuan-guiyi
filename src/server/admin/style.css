@@ -176,7 +176,8 @@ button.btn,a.btn{
 }
 button.btn:hover,a.btn:hover{border-color:#4A5A6A;background:var(--hover);color:var(--ink);text-decoration:none}
 button.btn:active{background:var(--hover2)}
-button.btn:disabled{opacity:.55;cursor:not-allowed;background:var(--panel);color:var(--faint)}
+button.btn:disabled{opacity:.5;cursor:not-allowed;background:var(--panel);color:var(--faint);box-shadow:none;filter:grayscale(.5)}
+button.btn.primary:disabled,button.btn.ghost:disabled{background:var(--panel);color:var(--faint);border-color:rgba(255,255,255,.08)}
 button.primary:disabled{background:var(--panel2);border-color:var(--line);color:var(--faint)}
 button.btn .ic{width:14px;height:14px;color:var(--faint)}
 button.btn:hover .ic{color:var(--ink2)}
@@ -4863,4 +4864,84 @@ body[data-skin] .tag.src-fail,
   #view-pool .pool-table-wrap td.l-name,
   #view-sources #srcTableWrap td.l-name,
   #poolBody td.l-name{padding-right:0!important;}
+}
+
+/* ── 系统 / 更新 ─────────────────────────────────────────────
+   一页放三件事：本体版本、更新任务、内置音乐源。视觉沿用玻璃面板，
+   但进度条和开关必须有明确的「正在动」反馈，不能只靠一行小字。 */
+.update-hero{
+  display:flex;align-items:flex-start;justify-content:space-between;gap:24px;
+  padding:22px 24px;margin-bottom:14px;border-radius:22px;position:relative;overflow:hidden;
+}
+.update-hero::before{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(70% 120% at 0% 0%,rgba(46,242,255,.13),transparent 58%),
+             radial-gradient(55% 110% at 100% 0%,rgba(255,79,216,.10),transparent 62%);
+}
+.update-kicker{font:600 10px/1.2 var(--mono);letter-spacing:.16em;color:var(--cyan,#2ef2ff);text-transform:uppercase}
+.update-hero h2{margin:8px 0 6px;font-size:clamp(24px,3vw,34px);letter-spacing:-.03em;color:#f2fbff}
+.update-hero h2 b{font-family:var(--mono);font-weight:600;color:var(--cyan,#2ef2ff)}
+.update-hero p{margin:0;max-width:64ch;color:var(--muted);font-size:13px;line-height:1.65}
+.update-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.uchip{display:flex;align-items:center;gap:7px;padding:6px 10px;border-radius:999px;
+  border:1px solid rgba(46,242,255,.16);background:rgba(8,13,28,.48)}
+.uchip i{font:500 9px/1 var(--mono);font-style:normal;letter-spacing:.08em;color:var(--muted);text-transform:uppercase}
+.uchip b{font-size:12px;font-weight:650;color:#e9f8ff}
+.uh-actions{display:flex;flex-direction:column;gap:8px;min-width:172px;flex:none;position:relative;z-index:1}
+.uh-actions .btn{justify-content:center}
+.update-job{padding:16px 18px;margin-bottom:14px;border-radius:18px;
+  border:1px solid rgba(46,242,255,.20);background:linear-gradient(135deg,rgba(46,242,255,.07),rgba(8,13,28,.72))}
+.uj-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:9px}
+.uj-head b{font-size:13px;color:#eafcff}
+.uj-head em{font:600 12px/1 var(--mono);font-style:normal;color:var(--cyan,#2ef2ff)}
+.uj-bar{height:8px;border-radius:999px;background:rgba(255,255,255,.07);overflow:hidden;
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.45)}
+.uj-bar i{display:block;height:100%;width:2%;border-radius:inherit;
+  background:linear-gradient(90deg,#2ef2ff,#7a8cff 58%,#ff4fd8);
+  box-shadow:0 0 14px rgba(46,242,255,.55);transition:width .35s ease}
+.update-job p{margin:8px 0 0;font-size:12px;line-height:1.55;color:var(--muted)}
+.update-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px}
+.update-card{padding:18px 20px;border-radius:20px}
+.uc-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:12px}
+.uc-head b{font-size:14px;color:#f2fbff}
+.uc-head span{font:500 10px/1.2 var(--mono);color:var(--muted);letter-spacing:.06em;text-transform:uppercase}
+.upd-toggle{display:flex;align-items:flex-start;gap:12px;padding:11px 0;border-top:1px solid rgba(255,255,255,.06);cursor:pointer}
+.upd-toggle:first-of-type{border-top:0;padding-top:2px}
+.upd-toggle input{position:absolute;opacity:0;pointer-events:none}
+.upd-toggle>i{width:38px;height:22px;border-radius:999px;flex:none;margin-top:1px;position:relative;
+  background:rgba(255,255,255,.12);box-shadow:inset 0 0 0 1px rgba(255,255,255,.10);transition:background .18s}
+.upd-toggle>i::after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;
+  background:#cfe8f4;box-shadow:0 1px 4px rgba(0,0,0,.4);transition:transform .18s,background .18s}
+.upd-toggle input:checked+i{background:linear-gradient(90deg,rgba(46,242,255,.65),rgba(122,140,255,.65))}
+.upd-toggle input:checked+i::after{transform:translateX(16px);background:#06111d}
+.upd-toggle input:focus-visible+i{outline:2px solid var(--cyan,#2ef2ff);outline-offset:2px}
+.upd-toggle span{display:flex;flex-direction:column;gap:2px;min-width:0}
+.upd-toggle b{font-size:13px;font-weight:640;color:#eafcff}
+.upd-toggle em{font-style:normal;font-size:11.5px;line-height:1.55;color:var(--muted)}
+.update-card .hint{margin:10px 0 0;font-size:11.5px;line-height:1.6}
+.upd-last{font-size:12.5px;line-height:1.65;color:#dceef7;min-height:20px}
+.upd-log{margin:12px 0 0;padding:12px 13px;max-height:180px;overflow:auto;border-radius:12px;
+  border:1px solid rgba(255,255,255,.08);background:rgba(2,6,16,.62);
+  font:400 11px/1.65 var(--mono);color:#a9c7d6;white-space:pre-wrap;word-break:break-word}
+.music-src-card{margin-bottom:14px}
+.music-src-list{display:flex;flex-direction:column;gap:8px}
+.msrc{display:flex;align-items:center;gap:16px;padding:13px 14px;border-radius:14px;
+  border:1px solid rgba(255,255,255,.08);background:rgba(8,13,28,.42);transition:opacity .18s,border-color .18s}
+.msrc:hover{border-color:rgba(46,242,255,.22)}
+.msrc.off{opacity:.55}
+.msrc-main{min-width:0;flex:1 1 auto;overflow:hidden}
+.msrc-title{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+.msrc-title b{font-size:13.5px;color:#f2fbff}
+.msrc-meta{margin-top:5px;font-size:11px;line-height:1.55}
+.msrc-err{margin-top:6px;font-size:11px;line-height:1.5;color:#ff9bb8;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word}
+.msrc-acts{display:flex;align-items:center;gap:6px;flex:none;flex-wrap:wrap;justify-content:flex-end}
+@media (max-width:900px){
+  .update-hero{flex-direction:column;gap:16px;padding:18px}
+  .uh-actions{flex-direction:row;flex-wrap:wrap;width:100%;min-width:0}
+  .uh-actions .btn{flex:1 1 140px}
+  .update-grid{grid-template-columns:1fr}
+  .update-card{padding:16px}
+  .msrc{align-items:flex-start;flex-direction:column;gap:10px}
+  .msrc-acts{width:100%;justify-content:flex-start}
+  .upd-log{max-height:150px}
 }

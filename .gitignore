@@ -41,6 +41,10 @@ config/catvod/
 config/catvod-sites.json
 config/backups/
 config/repairs/
+config/music-sources.json
+config/self-update.json
+config/self-update.json.*
+config/music-sources.json.*
 
 # 本地环境
 .env

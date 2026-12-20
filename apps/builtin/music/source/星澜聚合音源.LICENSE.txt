@@ -1,0 +1,16 @@
+星澜聚合音源（StellarWave）来源说明
+====================================
+
+- 上游项目：https://github.com/lick563/Xinglan-aggregate-sound-sources
+- 本次随包版本：v4.0.1
+- 上游 Release 资产：stellarwave-v4.0.1.js
+- SHA256：d44e20b6687e7bcdc9c2f0c1ef9bd9d34f1f73b2fb97a891a26b4e8b174ce369
+
+许可说明：
+- 上游仓库标注 GPL-3.0；音源文件头标注 MIT。
+- 本项目的 `src/server/music-sources.js` 只做下载、校验、安装与版本管理，不修改脚本逻辑。
+- 再分发或修改该脚本时，请同时遵守上游仓库的 GPL-3.0 与文件头声明；如两者冲突，以更严格的上游仓库许可为准。
+
+安全说明：
+- 自定义源脚本运行在 LX Music 的沙箱里，能够发起网络请求。
+- 本项目在写入前只做语法与 LX 结构校验、SHA256 校验；不会执行脚本来“验证”。

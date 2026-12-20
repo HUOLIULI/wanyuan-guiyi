@@ -295,7 +295,7 @@
     if (ev.key === 'Escape') document.querySelectorAll('details.advmenu[open]').forEach(function(d){ d.open = false; });
   });
 
-  var SYSTEM_TABS = { modules: 1, auto: 1 };
+  var SYSTEM_TABS = { modules: 1, auto: 1, update: 1 };
   // 顶层只留「源 / 接入 / 系统」：
   //   - 源池是唯一源清单，阅读源、影视源、直播降为“单条源详情”，不再与源池并列；
   //   - 接入是 T4 / DSPlayer 地址与模块入口；
@@ -313,7 +313,8 @@
     ai: { k: '01 / SOURCE · MAINTAIN', title: '维护', desc: '体检、分类、修源、造源、仓库与清理；所有维护动作回写同一份源池。', short: '维护同一份源池' },
     modules: { k: '03 / SYSTEM', title: '系统 / 模块', desc: '只管模块启停、上游更新和自动化；不再和接口地址混在一页。', short: '模块生命周期' },
     api: { k: '02 / ACCESS', title: '接入', desc: '给 DSPlayer 的一条 T4 地址为主；TVBox/Legado 只作兼容导出。', short: 'T4 / DSPlayer' },
-    auto: { k: '03 / SYSTEM', title: '系统 / 自动化', desc: '内置调度器；定时体检、分类归位和恢复都在这里。', short: '定时作业' }
+    auto: { k: '03 / SYSTEM', title: '系统 / 自动化', desc: '内置调度器；定时体检、分类归位和恢复都在这里。', short: '定时作业' },
+    update: { k: '03 / SYSTEM', title: '系统 / 更新', desc: '应用内检查、下载、校验、备份、替换与重启；不用再去仓库手动下载。', short: '本体与音源更新' }
   };
   function showTab(tab, opts){
     opts = opts || {};
@@ -366,6 +367,7 @@
     if (tab === 'tvbox') { loadCat(); renderTvboxSources(); }
     if (tab === 'modules') loadModules();
     if (tab === 'auto') loadAuto();
+    if (tab === 'update' && typeof loadUpdate === 'function') loadUpdate();
     // 源池有自己的 KPI，顶部那排通用指标收起来；系统页也不看源指标
     var boardMap = { sources: '__none__', tvbox: '__none__', tv: '__none__', ai: 'tools', api: '__none__', pool: '__none__' };
     showBoardCards(boardMap[tab] || (sys ? '__none__' : 'tools'));

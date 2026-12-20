@@ -1,3 +1,28 @@
+## v1.1.0
+
+这一版把「更新」收进应用内：程序本体和音乐音源都能在管理台检查、下载、校验、替换，不用再去 GitHub 手动下包。
+
+### 星澜聚合音源
+- 随包内置星澜 v4.0.1（`stellarwave-v4.0.1.js`，73,820 B，SHA256 `d44e20b6…`），支持酷狗 / QQ / 网易 / 酷我 / 咪咕 / 汽水。
+- 启动时从「只有一个源且列表为空才装」改为**按 id 逐个补齐**：老用户升级会自动多出星澜，同时保留自己源的启停状态与自定义字段。
+- 音源校验只编译不执行：必须含 `globalThis.lx` + `EVENT_NAMES`，且能被 `vm.Script` 编译；兼容念心这类混淆脚本。
+- `docs/19-应用内更新与星澜音源.md` 记录来源、许可、更新与回滚。
+
+### 程序自更新
+- 新增 `SelfUpdateManager`：固定仓库 `HUOLIULI/wanyuan-guiyi`，只认 `wanyuan-<version>-<形态>.zip`，必须带 GitHub `sha256` digest。
+- 按安装形态选包：绿色只换绿色、无源只换无源、arm64 只换 arm64，避免一次更新把内置源清空或换错二进制。
+- 新增自研 ZIP 解包器 `src/core/zip.js`：stored/deflate、CRC、路径越界、ZIP64/加密/分卷拒绝；不依赖系统 `unzip`。
+- 替换由独立进程 `scripts/apply-update.mjs` 执行：等旧进程退出 → 整目录备份 → 逐项换入 → 失败逆序回滚 → 拉起新进程；pm2/systemd 托管时只退出，交给托管拉起。
+- 只替换 `src / apps/builtin / vendor / node_modules / scripts / docs / examples / jx / install / package*.json / README / CHANGELOG / 使用说明 / 先看这里 / .env.example`，保留 `config / data / .env / .runtime / apps/local`。
+- 管理台新增「系统 → 更新」：版本横幅、安装形态、检查/立即更新/Release 入口、任务进度、自动检查/自动更新开关、最近结果与更新日志、内置音源列表。
+- 自动检查默认 6 小时、只提示；自动更新默认关；失败下个周期重试，同版本成功后不重复更新。
+- 更新状态写 `config/self-update.json`，工作目录 `.runtime/updates/`，均不进 Git。
+
+### 质量
+- `npm test` 258/258（新增 ZIP 2、音源管理 2、自更新 4、替换/回滚 3）。
+- `npm run lint` 237 个文件；`npm run arch` 321 条跨层 import / 9 模块；`npm run ui` 324 个 id / 290 处引用 / 106 条接口对 175 条路由。
+- 实测：星澜上游 Release 4.0.1 检查成功（token）；本体 Release v1.0.0 检查成功；管理台 `/api/v1/system/update` 与 `/api/v1/music/sources` 返回正常；测试实例音乐目录为念心 1.0.1 + 星澜 4.0.1，均启用。
+
 ## v1.0.0
 
 这是对外首发基线：版本号从 3.7.9 重置为 1.0.0，不是代码回退；3.x 的能力与修复全部保留，历史记录在下方。

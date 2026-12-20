@@ -1,0 +1,131 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { SelfUpdateManager } from '../src/server/self-update.js';
+import { makeZip } from './fixtures/zip-writer.js';
+
+const PKG = (version) => `${JSON.stringify({ name: 'wanyuan', version }, null, 2)}\n`;
+
+function releasePayload(version, zip, flavor = 'green') {
+  return {
+    tag_name: `v${version}`,
+    name: `v${version}`,
+    published_at: '2026-12-20T00:00:00Z',
+    html_url: `https://example.test/releases/v${version}`,
+    body: 'test',
+    assets: [{
+      name: `wanyuan-${version}-${flavor}.zip`,
+      size: zip.length,
+      digest: `sha256:${crypto.createHash('sha256').update(zip).digest('hex')}`,
+      browser_download_url: `https://example.test/wanyuan-${version}-${flavor}.zip`
+    }]
+  };
+}
+
+async function setup(version = '1.0.0', flavor = 'green') {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wy-selfup-'));
+  await fs.mkdir(path.join(root, 'config'), { recursive: true });
+  await fs.mkdir(path.join(root, 'vendor/collections'), { recursive: true });
+  await fs.writeFile(path.join(root, 'package.json'), PKG(version));
+  await fs.writeFile(path.join(root, 'config/self-update.json'), JSON.stringify({ flavor, autoCheck: false }));
+  return root;
+}
+
+async function waitPhase(m, wanted, ms = 8000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const s = await m.summary();
+    if (wanted.includes(s.job?.phase)) return s;
+    await new Promise((r) => setTimeout(r, 40));
+  }
+  return m.summary();
+}
+
+test('自更新：检查选中当前形态的包，下载校验后进入待重启', async () => {
+  const root = await setup();
+  const next = makeZip([
+    { name: 'wanyuan/package.json', data: PKG('1.0.1') },
+    { name: 'wanyuan/src/index.js', data: 'export default 1;\n' }
+  ]);
+  const payload = releasePayload('1.0.1', next);
+  const fetchImpl = async (url) => {
+    if (String(url).includes('api.github.com')) return new Response(JSON.stringify(payload), { status: 200 });
+    return new Response(next, { status: 200, headers: { 'content-length': String(next.length) } });
+  };
+  const m = await new SelfUpdateManager({ root, version: '1.0.0', fetchImpl, config: { selfUpdate: { autoCheck: false } } }).load();
+  const checked = await m.check();
+  assert.equal(checked.latest.version, '1.0.1');
+  assert.equal(checked.latest.flavor, 'green');
+  assert.equal(checked.updateAvailable, true);
+
+  const applied = await m.apply();
+  assert.equal(applied.accepted, true);
+  const s = await waitPhase(m, ['ready', 'error', 'done']);
+  assert.equal(s.job.phase, 'ready', s.job.error);
+  assert.equal(s.job.version, '1.0.1');
+  assert.equal(s.job.progress, 96);
+  const stage = s.job.stageRoot;
+  assert.equal(JSON.parse(await fs.readFile(path.join(stage, 'package.json'), 'utf8')).version, '1.0.1');
+  assert.ok(await fs.stat(path.join(stage, 'src/index.js')).then((x) => x.isFile()));
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test('自更新：摘要不符时失败且不进入重启', async () => {
+  const root = await setup();
+  const next = makeZip([
+    { name: 'wanyuan/package.json', data: PKG('1.0.1') },
+    { name: 'wanyuan/src/index.js', data: 'export default 1;\n' }
+  ]);
+  const payload = releasePayload('1.0.1', next);
+  payload.assets[0].digest = `sha256:${'0'.repeat(64)}`;
+  const fetchImpl = async (url) => {
+    if (String(url).includes('api.github.com')) return new Response(JSON.stringify(payload), { status: 200 });
+    return new Response(next, { status: 200 });
+  };
+  const m = await new SelfUpdateManager({ root, version: '1.0.0', fetchImpl, config: { selfUpdate: { autoCheck: false } } }).load();
+  await m.check();
+  await m.apply();
+  const s = await waitPhase(m, ['error', 'ready', 'done']);
+  assert.equal(s.job.phase, 'error');
+  assert.match(s.job.error, /SHA256/);
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test('自更新：arm64 安装只接受 arm64 包', async () => {
+  const root = await setup('1.0.0', 'arm64');
+  const next = makeZip([
+    { name: 'wanyuan/package.json', data: PKG('1.0.1') },
+    { name: 'wanyuan/src/index.js', data: 'export default 1;\n' }
+  ]);
+  const payload = releasePayload('1.0.1', next, 'arm64');
+  const fetchImpl = async () => new Response(JSON.stringify(payload), { status: 200 });
+  const m = await new SelfUpdateManager({ root, version: '1.0.0', fetchImpl, config: { selfUpdate: { autoCheck: false } } }).load();
+  const s = await m.check();
+  assert.equal(s.flavor, 'arm64');
+  assert.equal(s.latest.assetName, 'wanyuan-1.0.1-arm64.zip');
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test('自更新：重启后版本已变，不被上一轮 result 卡在 restarting', async () => {
+  const root = await setup('1.0.1');
+  await fs.mkdir(path.join(root, '.runtime', 'updates'), { recursive: true });
+  await fs.writeFile(path.join(root, 'config/self-update.json'), JSON.stringify({
+    flavor: 'green',
+    autoCheck: false,
+    job: { id: 'up-new', phase: 'restarting', version: '1.0.1', progress: 98 },
+    latest: { version: '1.0.1' }
+  }));
+  await fs.writeFile(path.join(root, '.runtime', 'updates', 'result.json'), JSON.stringify({
+    jobId: 'up-old',
+    ok: false,
+    error: '上一轮失败'
+  }));
+  const m = await new SelfUpdateManager({ root, version: '1.0.1', fetchImpl: async () => new Response('{}'), config: { selfUpdate: { autoCheck: false } } }).load();
+  const s = await m.summary();
+  assert.equal(s.job.phase, 'done');
+  assert.equal(s.lastResult.ok, true);
+  await fs.rm(root, { recursive: true, force: true });
+});

@@ -76,6 +76,7 @@
     <div class="subtabs" id="sysSub">
       <button data-sys="modules" class="on">模块</button>
       <button data-sys="auto">自动化</button>
+      <button data-sys="update">更新</button>
     </div>
   </div>
 
@@ -244,6 +245,60 @@
     </p>
     <div class="autolist" id="autoList"><div class="muted">加载中…</div></div>
     <div id="autoLog" class="hint" style="margin-top:12px"></div>
+  </section>
+
+  <section class="view" id="view-update">
+    <div class="update-hero panel" id="updHero">
+      <div class="uh-copy">
+        <span class="update-kicker">SELF UPDATE / 应用内更新</span>
+        <h2>万源归一 <b id="updCurrent">—</b></h2>
+        <p id="updDesc">读取 GitHub Release，下载 → 校验 → 备份 → 替换 → 重启，全过程在应用内完成。</p>
+        <div class="update-chips">
+          <span class="uchip"><i>安装形态</i><b id="updFlavor">—</b></span>
+          <span class="uchip"><i>最新版本</i><b id="updLatest">—</b></span>
+          <span class="uchip"><i>最近检查</i><b id="updChecked">—</b></span>
+        </div>
+      </div>
+      <div class="uh-actions">
+        <button class="btn" id="updCheck" type="button">检查更新</button>
+        <button class="btn primary" id="updApply" type="button" disabled>立即更新并重启</button>
+        <a class="btn ghost" id="updRelease" href="#" target="_blank" rel="noopener">Release ↗</a>
+      </div>
+    </div>
+
+    <div class="update-job hidden" id="updJob" role="status" aria-live="polite">
+      <div class="uj-head"><b id="updJobTitle">准备中</b><em id="updJobPct">0%</em></div>
+      <div class="uj-bar"><i id="updJobBar"></i></div>
+      <p id="updJobMsg">—</p>
+    </div>
+
+    <div class="update-grid">
+      <div class="panel update-card">
+        <div class="uc-head"><b>更新策略</b><span>默认保守</span></div>
+        <label class="upd-toggle">
+          <input type="checkbox" id="updAutoCheck"/>
+          <i></i>
+          <span><b>自动检查</b><em>每 6 小时看一次 Release，只提示，不自动重启。</em></span>
+        </label>
+        <label class="upd-toggle">
+          <input type="checkbox" id="updAutoApply"/>
+          <i></i>
+          <span><b>自动更新</b><em>发现新版本后自动下载、校验并重启；适合长期挂机的机器。</em></span>
+        </label>
+        <p class="hint">更新只替换代码与依赖，保留 <b>config / data / .env / .runtime</b>；替换前会整目录备份，失败自动回滚。</p>
+      </div>
+      <div class="panel update-card">
+        <div class="uc-head"><b>最近一次</b><span id="updLastWhen">暂无记录</span></div>
+        <div class="upd-last" id="updLast">还没有执行过应用内更新。</div>
+        <pre class="upd-log" id="updLog">更新日志会在执行后出现在这里。</pre>
+      </div>
+    </div>
+
+    <div class="panel update-card music-src-card">
+      <div class="uc-head"><b>内置音乐音源</b><span>LX 自定义源 · 随上游更新</span></div>
+      <p class="hint">音乐前端统一走「音乐」入口；这里管理它背后的音源文件。星澜更新只替换单个 JS，不覆盖你自己放进去的源。</p>
+      <div class="music-src-list" id="musicSrcList"><div class="muted">加载中…</div></div>
+    </div>
   </section>
 
   <section class="view" id="view-modules">

@@ -48,7 +48,7 @@ async function readVersion() {
   }
 }
 
-export async function boot({ configDir = process.env.WANYUAN_CONFIG || path.join(ROOT, 'config'), logger } = {}) {
+export async function boot({ configDir = process.env.WANYUAN_CONFIG || path.join(ROOT, 'config'), logger, withUpdates = false } = {}) {
   const log = logger || createLogger('wanyuan');
   // 启动阶段计时：接上几百个源之后，「卡在哪一步」比「起了多久」更有用，
   // 出问题时光看这一串就能定位是预热、订阅还是某个模块在拖。
@@ -194,6 +194,30 @@ export async function boot({ configDir = process.env.WANYUAN_CONFIG || path.join
   const alerts = new AlertService({ config: fileConfig.alerts || {}, logger: log });
   const ctx = { config, registry, gateway, repo, ai, iptv, catvod, endpoints, subs, channels, classScan, jx, audit, metricsHistory, alerts, patrol: null, modules: null, configDir, logger: log, version: VERSION };
 
+  // 内置音乐音源：随包音源补齐 + 星澜随上游 Release 更新。
+  // 只在 serve 时装载；`import` / `module ls` 这类短命令不写运行数据。
+  if (withUpdates && fileConfig.modules?.enabled !== false) {
+    const { MusicSourceManager } = await import('./server/music-sources.js');
+    ctx.musicSources = await new MusicSourceManager({
+      root: ROOT,
+      configDir,
+      logger: log,
+      config: fileConfig
+    }).load();
+  }
+
+  // 本体自更新：只读 GitHub Release，校验 sha256 后交给独立进程替换。
+  if (withUpdates && fileConfig.selfUpdate?.enabled !== false) {
+    const { SelfUpdateManager } = await import('./server/self-update.js');
+    ctx.selfUpdate = await new SelfUpdateManager({
+      root: ROOT,
+      configDir,
+      version: VERSION,
+      logger: log,
+      config: fileConfig
+    }).load();
+  }
+
   // 巡检：定时体检 + 连败停用。默认只报告不动源（autoDisable/autoRemove 关闭），
   // 想让它自动清理再在 config/sources.json 的 patrol 里显式打开。
   if (fileConfig.patrol?.enabled !== false) {
@@ -303,7 +327,7 @@ async function preflightPort(configDir) {
 async function cmdServe(args) {
   const configDir = argValue(args, '--config') || process.env.WANYUAN_CONFIG || path.join(ROOT, 'config');
   await preflightPort(configDir);
-  const ctx = await boot({ configDir });
+  const ctx = await boot({ configDir, withUpdates: true });
 
   // 插件跑在手机壳子里，进程一挂用户看到的就是「服务没了、要手动重启」。
   // 单个请求里的漏网异常不该带走整个服务：记下来继续跑。
@@ -342,6 +366,12 @@ async function cmdServe(args) {
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+  // 自更新只在「真正 serve」时接重启入口；`module ls` 这类短命令不参与替换。
+  if (ctx.selfUpdate) {
+    ctx.selfUpdate.onReadyToRestart = shutdown;
+    ctx.selfUpdate.startAutoCheck();
+  }
+  ctx.musicSources?.startAutoCheck?.();
   return server;
 }
 

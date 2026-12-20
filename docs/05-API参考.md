@@ -503,3 +503,34 @@ curl -X POST 'http://127.0.0.1:7788/api/v1/ai/make' \
 ## 11. 计费与限流
 
 没有内置限流中间件。要限流请在前面挂 Nginx/CDN；单源侧已有 `concurrentRate`（Legado 源自带）与熔断保护。
+
+## 12. 应用内自更新与音乐音源（`/api/v1/system/update`、`/api/v1/music/sources`）
+
+两个接口组都需要管理台 token。完整流程与安全边界见 [19-应用内更新与星澜音源](19-应用内更新与星澜音源.md)。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/system/update` | 当前版本、安装形态、最新 Release、任务进度、开关、最近结果 |
+| POST | `/system/update/check` | 检查固定仓库 `HUOLIULI/wanyuan-guiyi` 的 latest Release |
+| POST | `/system/update/apply` | 下载并校验当前形态的包，交给独立进程替换；返回 `{accepted,job}` |
+| PATCH | `/system/update/options` | `{autoCheck,autoApply}`，两个都是布尔值 |
+| GET | `/system/update/log?lines=120` | 最近更新日志，`lines` 限制 20–400 |
+| GET | `/music/sources` | 随包音源列表：版本、平台、启停、上游状态、备份 |
+| POST | `/music/sources/check` | `{id}` 可选；不带 id 检查全部有上游的音源 |
+| POST | `/music/sources/:id/update` | 下载上游资产，校验 SHA256/大小/LX 语法后原子替换 |
+| POST | `/music/sources/:id/rollback` | 回滚到该音源最近一次备份 |
+| PATCH | `/music/sources/:id` | `{enabled:boolean}`，只改启停，不改文件 |
+
+`GET /system/update` 返回体要点：
+
+```jsonc
+{
+  "currentVersion": "1.1.0",
+  "flavor": "green",
+  "updateAvailable": true,
+  "latest": { "version": "1.1.1", "assetName": "wanyuan-1.1.1-green.zip", "digest": "sha256:…" },
+  "job": { "phase": "downloading", "progress": 42, "message": "正在下载 48.0 MB / 109.9 MB" }
+}
+```
+
+`job.phase`：`idle / checking / downloading / verifying / extracting / ready / restarting / done / error`。`ready` 表示已下载校验完成、但当前运行方式没有自动重启入口；`restarting` 表示已交给独立替换进程。

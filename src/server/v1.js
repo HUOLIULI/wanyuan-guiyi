@@ -2,9 +2,11 @@
 import { registerSourceRoutes } from './routes/sources.js';
 import { registerQueryRoutes } from './routes/query.js';
 import { registerMetaRoutes } from './routes/meta.js';
+import { registerUpdateRoutes } from './routes/update.js';
 
 export function registerV1(router, ctx) {
   registerSourceRoutes(router, ctx);
   registerQueryRoutes(router, ctx);
   registerMetaRoutes(router, ctx);
+  registerUpdateRoutes(router, ctx);
 }
