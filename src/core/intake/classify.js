@@ -22,7 +22,8 @@ export const ENGINE_LABEL = {
   [ENGINE.TVBOX_XML]: 'TVBox XML 接口',
   [ENGINE.DRPY3]: 'drpy3 JS 源',
   [ENGINE.DRPY2]: 'drpy2 JS 源',
-  [ENGINE.PYTHON]: 'Python 源'
+  [ENGINE.PYTHON]: 'Python 源',
+  [ENGINE.JSON_RULE]: '采集规则 JSON'
 };
 
 const SCRIPT_ENGINES = new Set([ENGINE.DRPY2, ENGINE.DRPY3, ENGINE.PYTHON]);
@@ -35,7 +36,7 @@ export function nameOf(entry = {}) {
   const raw = entry.raw;
   if (raw && typeof raw === 'object') {
     return String(
-      raw.bookSourceName || raw.rssSourceName || raw.sourceName || raw.name || raw.meta?.title || entry.name || ''
+      raw.bookSourceName || raw.rssSourceName || raw.sourceName || raw['站名'] || raw['规则名'] || raw.name || raw.title || raw.meta?.title || entry.name || ''
     ).trim();
   }
   if (typeof raw === 'string') {

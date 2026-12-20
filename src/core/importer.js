@@ -7,6 +7,7 @@
 import { AppError, ErrorCode } from './errors.js';
 import { fetchText } from './safe-fetch.js';
 import { ENGINE, expandXmlConfig } from './registry.js';
+import { parseLooseJson } from './json-loose.js';
 
 /** 地址猜引擎：.py 是 Python 源，.js 交给 detectEngine 看源码形态，其它交给内容判断。 */
 export function guessEngineByUrl(u) {
@@ -45,18 +46,15 @@ export async function importFromUrl({
     return { count: 0, kind: 'catvod', sources: [], catvodHost: host.id, catvodSites: host.sites || 0 };
   }
 
-  const isJson = /^\s*[[{]/.test(text);
+  const isJson = /^\s*(?:\{|\[|\/\/|\/\*)/.test(text);
   // TVBox 的 XML 配置也是「一份配置展开成多个站点」，与 JSON 同等对待
   const isXml = !isJson && !!expandXmlConfig(text);
 
   if (isJson || isXml) {
     let payload = text;
     if (isJson) {
-      try {
-        payload = JSON.parse(text);
-      } catch (err) {
-        throw new AppError(ErrorCode.PARSE_ERROR, `远程 JSON 解析失败：${err.message}`, 400);
-      }
+      payload = parseLooseJson(text);
+      if (!payload) throw new AppError(ErrorCode.PARSE_ERROR, '远程 JSON 解析失败（含注释/尾逗号也无法修复）', 400);
     }
     const added = await registry.importPayload(payload, { origin: origin || url, dedupe });
     if (gateway) for (const item of added) await gateway.invalidate(item.id);

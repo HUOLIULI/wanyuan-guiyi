@@ -106,7 +106,7 @@
   function tbImpCfg(kind){
     var all = {
       json: {
-        fld: '地址：TVBox 配置（json / xml），一个地址能展开出几十个站点',
+        fld: '地址：TVBox 配置（json / xml）或海阔采集规则 JSON，一个地址能展开出多个站点',
         ph: 'https://…/tvbox.json 或 https://…/tvbox.xml',
         paste: '（JSON）',
         tip: '贴 JSON 也行，按 sites 数组展开；xml 走地址导入',
@@ -319,7 +319,7 @@
           var eng = state.tbEng || 'all';
           if (eng === 'js') return '还没有 JS 源。导入时贴一个 drpy2/drpy3 的 .js 地址（例如 raw.githubusercontent.com/hjdhnx/dr_py/main/js/xxx.js），或直接拖文件进来。';
           if (eng === 'py') return '还没有 Python 源。导入一个 TVBox / hipy 的 .py（要 <code>class Spider(BaseSpider)</code> 那种），源码会跑在独立子进程里。';
-          return '还没有 TVBox / CMS 源。贴一份 TVBox 配置（json/xml）会自动展开成多个站点，也可以直接粘 .js / .py 的地址。';
+          return '还没有 TVBox / CMS 源。贴一份 TVBox 配置（json/xml）或海阔采集规则 JSON 会自动展开成多个站点，也可以直接粘 .js / .py 的地址。';
         })() })
       ])]));
       return;

@@ -18,6 +18,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execSync } from 'node:child_process';
 import { createLogger } from './core/logger.js';
 import { SourceRegistry, expandXmlConfig } from './core/registry.js';
+import { parseLooseJson } from './core/json-loose.js';
 import { AuditLog } from './core/audit.js';
 import { MetricsHistory } from './core/metrics-history.js';
 import { AlertService } from './core/alerts.js';
@@ -390,10 +391,12 @@ async function cmdImport(args) {
     const res = await fetch(target, { headers: { 'User-Agent': 'Mozilla/5.0 wanyuan/0.1' } });
     if (!res.ok) throw new Error(`拉取失败：HTTP ${res.status}`);
     const text = await res.text();
-    const isJson = /^\s*[[{]/.test(text);
+    const isJson = /^\s*(?:\{|\[|\/\/|\/\*)/.test(text);
     const isXml = !isJson && !!expandXmlConfig(text);
     if (isJson || isXml) {
-      entries = await ctx.registry.importPayload(isJson ? JSON.parse(text) : text, { origin: target, dedupe });
+      const payload = isJson ? parseLooseJson(text) : null;
+      if (isJson && !payload) throw new Error('JSON 解析失败（含注释/尾逗号也无法修复）');
+      entries = await ctx.registry.importPayload(payload || text, { origin: target, dedupe });
     } else {
       entries = [
         await ctx.registry.register({ engine, url: target, raw: text, origin: target })
@@ -404,7 +407,9 @@ async function cmdImport(args) {
     const text = await fs.readFile(abs, 'utf8');
     const isXmlFile = /\.xml$/i.test(abs) && !!expandXmlConfig(text);
     if (/\.json$/i.test(abs) || isXmlFile) {
-      entries = await ctx.registry.importPayload(isXmlFile ? text : JSON.parse(text), { origin: abs, dedupe });
+      const payload = isXmlFile ? text : parseLooseJson(text);
+      if (!isXmlFile && !payload) throw new Error('JSON 解析失败（含注释/尾逗号也无法修复）');
+      entries = await ctx.registry.importPayload(payload, { origin: abs, dedupe });
     } else {
       entries = [await ctx.registry.register({ engine, file: abs, raw: text, origin: abs })];
     }

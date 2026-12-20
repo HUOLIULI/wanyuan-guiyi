@@ -52,6 +52,7 @@ TVBox Python 源（BaseSpider）    │                        /api.php 兼容
 | drpy2 传统 rule 源 | `drpy2` | video | ✅ | ✅ | ✅ | ✅ | — | — | ✅ |
 | TVBox JSON 接口 | `tvbox-json` | video | ✅ | ✅ | ✅ | ✅ | — | — | ✅ |
 | TVBox XML 接口 | `tvbox-xml` | video | ✅ | ✅ | ✅ | ✅ | — | — | ✅ |
+| 海阔/香雅情采集规则 JSON（切片 / 中文 jsoup / 英文 jsoup） | `json-rule` | video | ✅ | ✅ | 可选 | ✅ | — | — | ✅（直链或页面嗅探） |
 | 苹果 CMS 采集接口（`/api.php/provide/vod/`） | `tvbox-json` | video | ✅ | ✅ | ✅（站点不支持时明确报「上游拒绝」） | ✅ | — | — | ✅ |
 | 壳子的「统一代理」前缀 `/unified-proxy/proxy` | — | 通用 | — | — | — | — | — | — | ✅（自动剥前缀） |
 | HLS 播放列表代理改写 | — | video | — | — | — | — | — | — | ✅（相对路径→代理绝对地址） |

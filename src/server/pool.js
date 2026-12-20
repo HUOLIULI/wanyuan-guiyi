@@ -39,6 +39,7 @@ const ENGINE_LABEL = {
   tvbox: 'TVBox',
   drpy: 'Drpy',
   python: 'Python',
+  'json-rule': '采集规则 JSON',
   spider: 'Spider',
   catvod: '猫源',
   jvm: 'JVM',

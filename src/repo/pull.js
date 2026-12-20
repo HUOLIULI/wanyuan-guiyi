@@ -9,7 +9,7 @@
  */
 import { AppError, ErrorCode } from '../core/errors.js';
 import { expandPayload, detectEngine, ENGINE } from '../core/registry.js';
-
+import { parseLooseJson } from '../core/json-loose.js';
 const UA = 'Mozilla/5.0 (compatible; WanYuanRepo/1.0; +https://github.com/)';
 
 export async function fetchUpstream(url, { headers = {}, timeout = 20_000, fetchImpl = fetch } = {}) {
@@ -46,21 +46,10 @@ export function parseUpstreamBody(text) {
   const trimmed = String(text || '').replace(/^\uFEFF/, '').trim();
   if (!trimmed) throw new AppError(ErrorCode.PARSE_ERROR, '上游返回空内容', 502);
 
-  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-    try {
-      return { type: 'json', payload: JSON.parse(trimmed) };
-    } catch (err) {
-      // 带注释/尾逗号的“伪 JSON”很常见，宽松再试一次
-      const loosened = trimmed
-        .replace(/^\s*\/\/.*$/gm, '')
-        .replace(/\/\*[\s\S]*?\*\//g, '')
-        .replace(/,\s*([}\]])/g, '$1');
-      try {
-        return { type: 'json', payload: JSON.parse(loosened) };
-      } catch {
-        throw new AppError(ErrorCode.PARSE_ERROR, `上游 JSON 解析失败：${err.message}`, 502);
-      }
-    }
+  if (trimmed.startsWith('{') || trimmed.startsWith('[') || trimmed.startsWith('//')) {
+    const payload = parseLooseJson(trimmed);
+    if (payload) return { type: 'json', payload };
+    throw new AppError(ErrorCode.PARSE_ERROR, '上游 JSON 解析失败（含注释/尾逗号也无法修复）', 502);
   }
   return { type: 'script', payload: trimmed };
 }

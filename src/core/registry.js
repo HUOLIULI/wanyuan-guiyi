@@ -15,6 +15,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { AppError, ErrorCode } from './errors.js';
 import { fetchText } from './safe-fetch.js';
+import { parseLooseJson } from './json-loose.js';
 import { categoryOf, categoryFromMedia } from './taxonomy.js';
 
 // 应用根（src 的上一级）：config/、examples/ 都相对它，与启动目录无关
@@ -65,6 +66,8 @@ export const ENGINE = {
   DRPY3: 'drpy3',
   DRPY2: 'drpy2',
   PYTHON: 'tvbox-py',
+  // 海阔/香雅情一脉的「采集规则 JSON」：切片规则，不是 TVBox 接口
+  JSON_RULE: 'json-rule',
   // 猫源：一个本地子进程里挂着几十个站点，每个站点一个源实例（见 src/catvod/）
   CATVOD: 'catvod'
 };
@@ -88,7 +91,8 @@ const BOARD_BY_ENGINE = {
   [ENGINE.DRPY3]: BOARD.TVBOX,
   [ENGINE.DRPY2]: BOARD.TVBOX,
   [ENGINE.PYTHON]: BOARD.TVBOX,
-  [ENGINE.CATVOD]: BOARD.TVBOX
+  [ENGINE.CATVOD]: BOARD.TVBOX,
+  [ENGINE.JSON_RULE]: BOARD.TVBOX
 };
 
 /** 引擎 → 板块。没登记的引擎按 TVBox 算（影视源占多数，猜错的代价最小）。 */
@@ -105,6 +109,12 @@ export function endpointKey(entry = {}) {
       raw.rssSourceUrl ||
       raw.rssUrl ||
       raw.api ||
+      raw['主页url'] ||
+      raw['分类url'] ||
+      raw['分类链接'] ||
+      raw['首页推荐链接'] ||
+      raw.class_url ||
+      raw.search_url ||
       (looksLikeRssSource(raw) ? raw.sourceUrl : '') ||
       '';
     if (url) return String(url).trim().replace(/\/+$/, '').toLowerCase();
@@ -125,7 +135,8 @@ const MEDIA_BY_ENGINE = {
   [ENGINE.DRPY3]: 'video',
   [ENGINE.DRPY2]: 'video',
   [ENGINE.PYTHON]: 'video',
-  [ENGINE.CATVOD]: 'video'
+  [ENGINE.CATVOD]: 'video',
+  [ENGINE.JSON_RULE]: 'video'
 };
 
 export class SourceRegistry {
@@ -564,12 +575,36 @@ export function expandXmlConfig(text) {
   return sites.length ? { sites } : null;
 }
 
+export function looksLikeJsonRule(item = {}) {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+  if (Array.isArray(item.sites) || item.bookSourceUrl !== undefined) return false;
+  const nameless = item['数组'] && (item['分类url'] || item['分类链接'] || item['主页url']);
+  const name = item['站名'] || item['规则名'] || item.title || item.name || (nameless ? '采集规则' : '');
+  return Boolean(
+    name &&
+      (item['数组'] ||
+        item['分类url'] ||
+        item['搜索url'] ||
+        item['主页url'] ||
+        item.cat_arr_rule ||
+        item.class_url ||
+        item.search_url ||
+        item['分类链接'] ||
+        item['首页推荐链接'])
+  );
+}
+
 export async function expandPayload(payload, { origin = '' } = {}) {
   // 直接给了一段 XML 文本：先解析成 sites 配置
   if (typeof payload === 'string') {
     const cfg = expandXmlConfig(payload);
-    if (!cfg) return [];
-    payload = cfg;
+    if (cfg) {
+      payload = cfg;
+    } else {
+      const parsed = parseLooseJson(payload);
+      if (!parsed) return [];
+      payload = parsed;
+    }
   }
   const list = Array.isArray(payload) ? payload : [payload];
   const out = [];
@@ -584,6 +619,29 @@ export async function expandPayload(payload, { origin = '' } = {}) {
         const entry = await entryFromTvBoxSite(site, origin);
         if (entry) out.push(entry);
       }
+      continue;
+    }
+
+    // 采集规则 JSON（海阔 / 香雅情）：一条规则就是一个站，不展开
+    if (looksLikeJsonRule(item)) {
+      const name = String(item['站名'] || item['规则名'] || item.title || item.name || '采集规则');
+      const base = String(
+        item['主页url'] ||
+          item['首页推荐链接'] ||
+          item['分类url'] ||
+          item['分类链接'] ||
+          item.class_url ||
+          item.search_url ||
+          ''
+      );
+      out.push({
+        id: `json-rule-${slug(name)}-${shortHash(base || name).slice(0, 6)}`,
+        name,
+        engine: ENGINE.JSON_RULE,
+        mediaType: 'video',
+        raw: item,
+        origin
+      });
       continue;
     }
 
@@ -677,12 +735,16 @@ export function detectEngine(raw, entry = {}) {
       return ENGINE.LEGADO_RSS;
     }
     if (raw.bookSourceUrl !== undefined) return ENGINE.LEGADO;
+    if (looksLikeJsonRule(raw)) return ENGINE.JSON_RULE;
     if (raw.sites) return ENGINE.TVBOX_JSON;
   }
   if (typeof raw === 'string') {
     if (/^\s*(import|from)\s+\w|def\s+\w+\s*\(/.test(raw)) return ENGINE.PYTHON;
     if (/export\s+default|@header\s*\(/.test(raw)) return ENGINE.DRPY3;
-    if (/\bvar\s+rule\s*=|\brule\s*=\s*\{/.test(raw)) return ENGINE.DRPY2;
+    if (/\b(?:var|let|const)\s+rule\s*=|\brule\s*=\s*\{/.test(raw)) return ENGINE.DRPY2;
+    // 很多 TVBox JS 源不写 rule，直接 `let host` + `function getList`，以前会被判成
+    // 「无法识别」；它们和 drpy2 共用同一个沙箱，按 JS 源收下即可。
+    if (/\b(?:async\s+)?function\s+\w+|\b(?:let|const)\s+\w+\s*=/.test(raw)) return ENGINE.DRPY2;
   }
   if (entry.url) return ENGINE.TVBOX_JSON;
   throw new AppError(ErrorCode.BAD_REQUEST, '无法识别源类型，请显式指定 engine', 400);

@@ -54,13 +54,9 @@ async function previewUrl(url, { registry, name = '', headers = {}, timeout = 20
       400
     );
   }
-  if (/^[[{]/.test(trimmed)) {
-    let payload;
-    try {
-      payload = JSON.parse(text);
-    } catch (err) {
-      throw new AppError(ErrorCode.PARSE_ERROR, `远程 JSON 解析失败：${err.message}`, 400);
-    }
+  if (/^(?:\{|\[|\/\/|\/\*)/.test(trimmed)) {
+    const payload = parseLooseJson(text);
+    if (!payload) throw new AppError(ErrorCode.PARSE_ERROR, '远程 JSON 解析失败（含注释/尾逗号也无法修复）', 400);
     return previewPayload(payload, { registry, origin: url });
   }
   const card = previewSource(text, { name, origin: url, registry });
@@ -71,8 +67,10 @@ async function previewUrl(url, { registry, name = '', headers = {}, timeout = 20
 /** 一段没有地址的内容：整份 JSON 或一段源码，按整块识别。 */
 async function previewWhole(text, { registry, origin }) {
   const whole = String(text).trim();
-  if (/^[[{]/.test(whole)) {
-    return previewPayload(JSON.parse(whole), { registry, origin });
+  if (/^(?:\{|\[|\/\/|\/\*)/.test(whole)) {
+    const payload = parseLooseJson(whole);
+    if (!payload) throw new AppError(ErrorCode.PARSE_ERROR, 'JSON 解析失败（含注释/尾逗号也无法修复）', 400);
+    return previewPayload(payload, { registry, origin });
   }
   return [previewSource(whole, { registry, origin })];
 }

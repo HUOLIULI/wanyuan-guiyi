@@ -28,6 +28,7 @@ export const HEADER_CREDENTIAL_ENGINES = Object.freeze([
   'tvbox-xml',
   'drpy2',
   'drpy3',
+  'json-rule',
   'tvbox-py',
   'spider',
   'builtin-cms'
