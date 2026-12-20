@@ -17,6 +17,7 @@ import {
   remedyLabel,
   summarizeDispositions,
   summarizeFailures,
+  summarizeRepairGroups,
   qualityOf,
   qualityOfStatus,
   qualityLabel,
@@ -201,4 +202,23 @@ test('T4 key 碰撞时 api 必须使用加长后的 key，不能用固定 8 位'
   // 按 API 里的 key 反查，也要回到同一个源，不能串源。
   assert.equal(findEntryByKey(registry, second.key)?.id, pair[1]);
   assert.equal(findEntryByKey(registry, first.key)?.id, pair[0]);
+});
+
+
+test('修复队列按下一步动作分组', () => {
+  const rows = {
+    a: { ok: false, fail: ['toc'], chapters: 0, tocWhy: 'rule' },
+    b: { ok: false, fail: ['content'], body: 0 },
+    c: { ok: false, fail: ['detail'], detailFail: 1 },
+    d: { ok: true, fail: ['paging'], deepFail: ['paging'], paging: 'single' },
+    e: { ok: true, fail: [], deepFail: [] }
+  };
+  const q = summarizeRepairGroups(rows, { limit: 2 });
+  assert.equal(q.counts.toc, 1);
+  assert.equal(q.counts.content, 1);
+  assert.equal(q.counts.detail, 1);
+  assert.equal(q.counts.paging, 1);
+  assert.deepEqual(q.groups.toc, ['a']);
+  assert.deepEqual(q.groups.paging, ['d']);
+  assert.equal(q.total, 4);
 });

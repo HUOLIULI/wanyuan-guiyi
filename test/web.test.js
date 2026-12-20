@@ -64,6 +64,11 @@ test('阅读器有章节目录抽屉与续读记录', () => {
   assert.match(js, /openReadDetail\(\{ sourceId: r\.source/);
   assert.match(css, /\.rd-toc-mask/);
   assert.match(css, /\.recent-book/);
+  // 书架抽屉要有备份/恢复入口，且走服务端书架接口
+  assert.match(js, /spExport/);
+  assert.match(js, /spImport/);
+  assert.match(js, /\/api\/v1\/shelf\/export/);
+  assert.match(js, /\/api\/v1\/shelf\/import/);
 });
 
 test('模块自带前端必须成对声明', () => {

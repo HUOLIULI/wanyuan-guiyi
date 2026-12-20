@@ -1,3 +1,12 @@
+## v3.7.5
+
+- 书架跨设备备份：新增 `GET /api/v1/shelf/export` 与 `POST /api/v1/shelf/import`，备份带 `format/version/exportedAt`；导入默认按 `at` 合并、保留本机更新的阅读进度，`mode:"replace"` 才整份替换，旧格式/过新版本直接 400。
+- 书架抽屉补「备份 / 恢复」入口：导出 JSON 文件、选文件恢复，恢复后自动刷新书架；同一套接口也可给壳子或脚本用。
+- 服务端书架读取返回 `stats`（书数 / 在读 / 最近更新时间），前端不再自己猜；书架写入统一走串行事务，减少并发覆盖。
+- 体检报告新增顶层 `repairQueue`：按 `toc/content/detail/script/auth/network/webview/empty/paging/other` 直接给出待修源 ID（每组最多 50 条），AI 修源/批处理不用再从文本里猜下一步。
+- 指标 `/api/v1/metrics` 继续保留源池与出口两套口径：`sources.pure/adult` 是库存，`sources.outlet` 是壳子实际拿到的 T4 数。
+- 回归：`npm test` 238/238；`npm run lint` 222 文件；书架写入/导出/合并恢复/替换/坏格式拒绝均有单测。
+
 ## v3.7.4
 
 - 深度体检把「硬失败」和「站点只给一页」拆开：`paging` 记为软失败，不再把能搜索、能详情、能读正文的源整条踢出 T4；严格结论另存 `deepOk/deepFail`，报告里两者都能看到。

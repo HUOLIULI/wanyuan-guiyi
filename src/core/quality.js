@@ -264,3 +264,41 @@ export function summarizeDispositions(rows) {
     .map(([id, count]) => ({ id, count, label: dispositionLabel(id), action: dispositionMeta(id).action, tone: dispositionMeta(id).tone, rank: dispositionMeta(id).rank }))
     .sort((a, b) => a.rank - b.rank || b.count - a.count);
 }
+
+const REPAIR_GROUP = {
+  toc: 'toc',
+  content: 'content',
+  detail: 'detail',
+  script: 'script',
+  auth: 'auth',
+  network: 'network',
+  webview: 'webview',
+  empty: 'empty',
+  paging_site: 'paging',
+  paging_param: 'paging',
+  unknown: 'other'
+};
+
+/**
+ * 体检报告用：把失败源按「下一步该做什么」分组，直接给出 source id。
+ *
+ * 这是给修源队列/管理台用的，不是再算一遍统计：同一份 health.json，
+ * 运维需要的是「哪几条能按目录结构修、哪几条只能换源」，而不是只有数量。
+ */
+export function summarizeRepairGroups(rows, { limit = 50 } = {}) {
+  const groups = { toc: [], content: [], detail: [], script: [], auth: [], network: [], webview: [], empty: [], paging: [], other: [] };
+  const counts = {};
+  const cap = Math.max(1, Math.min(500, Number(limit) || 50));
+  for (const [id, row] of Object.entries(rows || {})) {
+    const kind = classifyFailure(row);
+    if (!kind) continue;
+    const group = REPAIR_GROUP[kind] || 'other';
+    counts[group] = (counts[group] || 0) + 1;
+    if (groups[group].length < cap) groups[group].push(id);
+  }
+  return {
+    total: Object.values(counts).reduce((n, x) => n + x, 0),
+    counts,
+    groups
+  };
+}

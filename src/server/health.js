@@ -14,7 +14,7 @@ import path from 'node:path';
 import { t4KeyOf } from './t4.js';
 import { pMap, probeEntry } from '../repo/probe.js';
 import { boardOf } from '../core/registry.js';
-import { isTrustedQuality, playbackTrusted, qualityOf, summarizeDispositions, summarizeFailures } from '../core/quality.js';
+import { isTrustedQuality, playbackTrusted, qualityOf, summarizeDispositions, summarizeFailures, summarizeRepairGroups } from '../core/quality.js';
 import { readJsonBody } from './http.js';
 import { probePlayback, playHost } from '../core/play-probe.js';
 
@@ -1126,6 +1126,7 @@ export function registerHealth(router, ctx) {
         ...data,
         failureSummary: summarizeFailures(data.sources),
         dispositionSummary: summarizeDispositions(data.sources),
+        repairQueue: summarizeRepairGroups(data.sources),
         playSummary: playSummary(data.sources),
         refreshed: true
       };
@@ -1137,6 +1138,7 @@ export function registerHealth(router, ctx) {
       stale: !data.at || Date.now() - data.at > 6 * 3600_000,
       failureSummary: summarizeFailures(data.sources),
       dispositionSummary: summarizeDispositions(data.sources),
+      repairQueue: summarizeRepairGroups(data.sources),
       playSummary: playSummary(data.sources),
       hint: '快体检：?refresh=1（只查首屏）；深度体检：?refresh=1&deep=1（再加翻页/搜索/详情/正文，可配 offset+limit 分批）；/t4.json 默认只放行有正向证据的源（未测/失败都不出），?quality=all 查看全量'
     };

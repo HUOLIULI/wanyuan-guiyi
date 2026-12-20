@@ -160,6 +160,8 @@
     mask.innerHTML = '<div class="sp-box" role="dialog" aria-label="书架">' +
       '<div class="sp-head"><div><span class="eyebrow">BOOKSHELF</span><b>我的书架</b><span>' + list.length + ' 本 · 跨设备同步</span></div>' +
       '<div class="sp-acts">' + (dsBridge() ? '<button class="btn sm primary" id="spDs" type="button">DSPlayer 书架</button>' : '') +
+      '<button class="btn sm" id="spExport" type="button">备份</button>' +
+      '<label class="btn sm" for="spImport">恢复</label><input id="spImport" type="file" accept="application/json,.json" hidden>' +
       '<button class="btn sm" id="spClose" type="button">关闭</button></div></div>' +
       '<div class="sp-list">' + rows + '</div></div>';
     document.body.appendChild(mask);
@@ -173,6 +175,38 @@
     mask.addEventListener('close', function () { mask.remove(); });
     var btnClose = mask.querySelector('#spClose');
     if (btnClose) btnClose.onclick = close;
+    // 书架备份/恢复：备份是完整 JSON；恢复默认合并，不覆盖本机更新的阅读进度。
+    var btnExport = mask.querySelector('#spExport');
+    if (btnExport) btnExport.onclick = function () {
+      api('/api/v1/shelf/export').then(function (data) {
+        var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        var href = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = href;
+        a.download = 'wanyuan-shelf-' + new Date().toISOString().slice(0, 10) + '.json';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function () { URL.revokeObjectURL(href); }, 1000);
+        toast('书架已备份');
+      }).catch(function (e) { toast(e.message || '备份失败', true); });
+    };
+    var importInput = mask.querySelector('#spImport');
+    if (importInput) importInput.onchange = function () {
+      var file = importInput.files && importInput.files[0];
+      if (!file) return;
+      file.text().then(function (text) { return JSON.parse(text); }).then(function (data) {
+        if (!data || (!Array.isArray(data.items) && !data.progress)) throw new Error('不是书架备份文件');
+        data.mode = 'merge';
+        return postApi('/api/v1/shelf/import', data);
+      }).then(function (r) {
+        if (!r) throw new Error('恢复失败，检查登录令牌或文件格式');
+        toast('已恢复：' + ((r.imported && r.imported.books) || 0) + ' 本');
+        close();
+        return loadShelf();
+      }).catch(function (e) { toast(e.message || '恢复失败', true); });
+      importInput.value = '';
+    };
     var ds = mask.querySelector('#spDs');
     if (ds) ds.onclick = function () { close(); openDsShelf(); };
     mask.querySelector('.sp-list').onclick = function (e) {

@@ -224,6 +224,16 @@ curl "$S/play?source=demo-dr3&id=http%3A%2F%2Fcdn%2F1.m3u8&flag=DR3线路"
 | `GET /api/v1/engines` | 引擎清单 |
 | `DELETE /api/v1/cache?source=` | 清源缓存；不带 `source` 清全部 |
 
+### 3.1 书架备份（跨设备恢复）
+
+| 接口 | 说明 |
+|---|---|
+| `GET /api/v1/shelf` | 当前服务端书架：`items`、`progress`、`updatedAt`、`stats` |
+| `GET /api/v1/shelf/export` | 导出 `{format:"wanyuan-shelf",version:1,exportedAt,items,progress}`，可直接保存为 JSON |
+| `POST /api/v1/shelf/import` | 导入备份；`mode:"merge"`（默认，按 `at` 取新）或 `"replace"`；校验 `format`，不匹配返回 400 |
+
+> `/health-report` 顶层额外带 `repairQueue`：按 `toc/content/detail/paging/site/env/empty` 把失败源分到下一步动作，最多各 50 条，供 AI 或批处理直接消费。
+
 ## 4. 代理
 
 ### `GET /proxy?source=&url=`
