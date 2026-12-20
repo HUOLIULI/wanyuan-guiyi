@@ -31,6 +31,7 @@ export function isAuthFreePath(pathname, moduleWebAlias = false) {
   if (pathname === '/') return true;
   if (pathname === '/admin/fonts' || pathname.startsWith('/admin/fonts/')) return true;
   if (pathname === '/app' || pathname.startsWith('/app/')) return true;
+  if (pathname === '/guide' || pathname === '/guide/') return true;
   if (pathname === '/tv' || pathname.startsWith('/tv/')) return true;
   if (pathname === '/cat' || pathname.startsWith('/cat/')) return true;
   return pathname === '/favicon.ico' || pathname === '/healthz';

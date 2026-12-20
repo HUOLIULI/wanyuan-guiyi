@@ -53,7 +53,12 @@ cp package.json package-lock.json "$APP/" 2>/dev/null || cp package.json "$APP/"
 [ -f README.md ] && cp README.md "$APP/"
 [ -f 使用说明.md ] && cp 使用说明.md "$APP/"
 [ -f CHANGELOG.md ] && cp CHANGELOG.md "$APP/"
+# 解压第一眼能看到的最短路径：不是所有人都能直接打开 .md
+[ -f install/先看这里.txt ] && cp install/先看这里.txt "$APP/先看这里.txt"
 [ -d docs ] && cp -r docs "$APP/"
+# 包只带“读得完”的文档：历史截图、脑图源文件属于开发资料，不塞进安装包
+rm -rf "$APP/docs/shots"
+find "$APP/docs" -maxdepth 1 -type f -name '*.png' -delete 2>/dev/null || true
 [ -f .env.example ] && cp .env.example "$APP/"
 
 # 合并进来的项目本体：源码 + 源集合，不含子项目的 node_modules（体积 77MB）与运行数据
@@ -79,6 +84,8 @@ if [ -d vendor ]; then
       fi
     done
   fi
+  # 上游项目自带的演示截图与开发文档图片不是运行所需，安装包只留代码、模板和图标
+  find "$APP/vendor/projects" -type d -name screenshots -prune -exec rm -rf {} + 2>/dev/null || true
   echo "   合并项目：$(ls "$APP/vendor/projects" 2>/dev/null | wc -l) 个（$(du -sh "$APP/vendor" | cut -f1)）"
 fi
 

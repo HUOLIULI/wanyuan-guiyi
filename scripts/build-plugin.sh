@@ -48,8 +48,12 @@ cp package.json "$APP/"
 [ -f README.md ] && cp README.md "$APP/" || true
 [ -f 使用说明.md ] && cp 使用说明.md "$APP/" || true
 [ -f CHANGELOG.md ] && cp CHANGELOG.md "$APP/" || true
-# 文档一起带上：装到手机上也能就地查口径
+# 解压第一眼能看到的最短路径：不是所有人都能直接打开 .md
+[ -f install/先看这里.txt ] && cp install/先看这里.txt "$APP/先看这里.txt" || true
+# 文档一起带上：装到手机上也能就地查口径；历史截图/脑图源文件不进包
 [ -d docs ] && cp -r docs "$APP/" || true
+rm -rf "$APP/docs/shots"
+find "$APP/docs" -maxdepth 1 -type f -name '*.png' -delete 2>/dev/null || true
 # 整份拷贝：作用域包 @xmldom/xmldom 这类按包名逐个拷会丢目录层级
 if [ -d "node_modules" ]; then
   cp -r node_modules "$APP/"
@@ -99,6 +103,7 @@ if [ -d vendor/projects ]; then
       esac
     fi
     echo "   子项目 $name $(du -sh "$APP/vendor/projects/$name" | cut -f1)"
+    find "$APP/vendor/projects/$name" -type d -name screenshots -prune -exec rm -rf {} + 2>/dev/null || true
   done
 fi
 [ -d vendor/collections ] && mkdir -p "$APP/vendor" && cp -r vendor/collections "$APP/vendor/" || true

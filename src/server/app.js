@@ -32,6 +32,7 @@ import { handleHgCms, handleHgPlay } from './routes/hongguo.js';
 import { registerJx, handleJxParse } from './routes/jx.js';
 import { registerShelf } from './routes/shelf.js';
 import { renderIndex } from './admin.js';
+import { renderGuide } from './guide.js';
 import { readAdminFont } from './admin-assets.js';
 import { APP_HTML, APP_CSS, APP_JS } from './web.js';
 import { AppError, ErrorCode, toErrorPayload } from '../core/errors.js';
@@ -224,6 +225,12 @@ export function createServer(ctx) {
       }
       if (isRead && pathname === '/app/app.css') return sendText(res, 200, APP_CSS, 'text/css; charset=utf-8');
       if (isRead && pathname === '/app/app.js') return sendText(res, 200, APP_JS, 'text/javascript; charset=utf-8');
+
+      // ---- 新手说明：随包内置，断网可看；不带 token，避免进不去管理台时连说明也看不到 ----
+      if (isRead && (pathname === '/guide' || pathname === '/guide/')) {
+        res.setHeader('cache-control', 'no-store');
+        return sendText(res, 200, renderGuide(ctx), 'text/html; charset=utf-8');
+      }
 
       // ---- 模块自带的网页前端（根路径写死的别名，如 djnode 的 /__jdd）----
       for (const mod of ctx.modules?.modules?.values?.() || []) {

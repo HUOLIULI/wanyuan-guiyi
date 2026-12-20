@@ -1950,7 +1950,7 @@ button.primary:hover{
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
-   v2.7.16 · NEON CONSOLE
+   NEON CONSOLE
    结构级重做：左侧固定控制轨 + 顶部态势条 + 数据甲板。
    玻璃只做壳，数据区和表格回到高对比；霓虹只出现在边缘、索引和状态点。
    ═══════════════════════════════════════════════════════════════════════ */
@@ -2097,6 +2097,10 @@ body::after{
 .rail-stat > span:not(.status){font:500 8.5px/1 var(--mono);letter-spacing:.14em;color:var(--faint)}
 .rail-stat b{font:600 11px/1 var(--mono);color:var(--acc-ink);letter-spacing:.08em}
 .rail-foot-line{display:flex;justify-content:space-between;align-items:center;font:500 8px/1 var(--mono);letter-spacing:.16em;color:var(--faint)}
+.rail-guide{display:flex;align-items:center;justify-content:space-between;min-height:36px;padding:0 10px;border:1px solid rgba(150,195,255,.14);border-radius:8px;color:var(--muted);font-size:11px;text-decoration:none;transition:border-color .15s,color .15s,background .15s}
+.rail-guide:hover{color:var(--text);border-color:rgba(150,195,255,.32);background:rgba(150,195,255,.06)}
+.rail-guide:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.rail-guide span{font:500 10px/1 var(--mono);color:var(--faint)}
 .sig{display:inline-flex;align-items:flex-end;gap:2px;height:10px}
 .sig i{display:block;width:2px;border-radius:1px;background:var(--acc);opacity:.75;box-shadow:0 0 6px rgba(46,242,255,.4)}
 .sig i:nth-child(1){height:4px}.sig i:nth-child(2){height:6px}.sig i:nth-child(3){height:8px}.sig i:nth-child(4){height:10px}

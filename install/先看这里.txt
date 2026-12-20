@@ -1,0 +1,44 @@
+万源归一 · 先看这里
+========================================
+
+请保持 wanyuan 文件夹完整，不要只把里面的文件单独拖出来。
+
+【Windows】
+1. 解压整个压缩包。
+2. 双击 install\start.bat。
+3. 等窗口出现“已启动”，复制里面的管理台地址到浏览器。
+4. 如果地址带 ?pwd=，整条一起复制，不要只复制到端口。
+
+【macOS / Linux / NAS / Termux】
+1. 解压后进入目录：cd wanyuan
+2. 第一次安装：bash install/install.sh
+3. 看状态：bash install/start.sh status
+4. 重启：bash install/start.sh restart
+5. 看日志：bash install/start.sh log
+
+【手机 DSPlayer】
+插件 → 导入 → 选 arm64 服务包 → 先装 Node.js 运行时插件
+→ 服务页启动“万源归一” → 配置填 http://127.0.0.1:7788/t4.json
+
+【第一次打开管理台】
+浏览器访问终端打印的地址，通常是：
+http://你的电脑IP:7788/
+如果提示 401，地址后面加：?pwd=你的口令
+口令在 .env 文件里的 WANYUAN_TOKEN 这一行。
+
+【接壳子】
+管理台 → 接入 → 复制“DSPlayer / T4”地址，粘到壳子的配置导入。
+手机和电脑要连同一个 Wi-Fi；手机不能填 127.0.0.1，要填电脑的局域网 IP。
+
+【新手图文说明】
+服务启动后，浏览器打开：
+http://你的电脑IP:7788/guide
+管理台页脚也有“新手使用说明”入口。
+
+【完整手册】
+同目录下的 使用说明.md
+更多细节在 docs/ 目录。
+
+【安全】
+不要把管理台直接暴露到公网。
+不要把 .env、模型 Key、站点 Cookie 发给别人或提交到 Git。
