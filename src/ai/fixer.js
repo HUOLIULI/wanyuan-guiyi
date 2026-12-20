@@ -84,7 +84,8 @@ export async function fixSource({
   const siteUrl = raw.bookSourceUrl || raw.rssSourceUrl || entry.url || entry.file || '';
   if (!siteUrl) throw new AppError(ErrorCode.BAD_REQUEST, '源缺少站点地址，无法重建', 400);
 
-  let rebuilt;
+  let rebuilt = { source: {} };
+  let generatorError = '';
   try {
     rebuilt = await generateSource({
       url: siteUrl,
@@ -98,14 +99,10 @@ export async function fixSource({
       skills
     });
   } catch (err) {
-    return {
-      ok: false,
-      changed: false,
-      reason: `重建规则失败：${err.message}`,
-      before,
-      triage,
-      error: err.message
-    };
+    // 结构识别失败不等于没救：站点还活着时，把真实 HTML 交给模型直接出首版规则。
+    // 以前这里直接返回，AI 永远碰不到「最难修」的那批源。
+    generatorError = err.message;
+    logger?.warn?.('结构重建失败，尝试 AI 从零补全', { id: entry.id, error: generatorError });
   }
 
   let merged = mergeRules(raw, rebuilt.source);
@@ -116,8 +113,12 @@ export async function fixSource({
   let usedAI = false;
   let aiAttempts = 0;
   let aiError = '';
+  // 站点连不上/超时时，模型再强也没有可验证的页面，贸然补两轮只会把一次失败拖成几分钟。
+  // 只有「站点活着但结构没认出来」才值得把真实 HTML 交给模型。
+  const networkLike = /请求超时|请求失败|fetch failed|ECONN|ENOTFOUND|socket|连接|terminated|UND_ERR/i.test(generatorError);
+  const aiCanHelp = !networkLike && Boolean(before.htmlSample || triage.htmlSample);
   let lastVerify = verify;
-  if (!verify.ok && aiSettings(config).enabled) {
+  if (!verify.ok && aiCanHelp && aiSettings(config).enabled) {
     for (let attempt = 1; attempt <= 2; attempt += 1) {
       const patched = await aiPatch(merged, {
         before: { ...before, htmlSample: before.htmlSample || triage.htmlSample || '' },
@@ -166,7 +167,9 @@ export async function fixSource({
       ok: false,
       changed: false,
       cause: Cause.SOURCE,
-      reason: `站点正常，但重建后仍未通过验证：${verify.reason || '验证失败'}${aiError ? `；AI 未生效：${aiError}` : ''}`,
+      reason: generatorError
+        ? `结构重建失败：${generatorError}${aiError ? `；AI 未生效：${aiError}` : ''}`
+        : `站点正常，但重建后仍未通过验证：${verify.reason || '验证失败'}${aiError ? `；AI 未生效：${aiError}` : ''}`,
       before,
       triage,
       verify,
@@ -206,7 +209,9 @@ export async function fixSource({
     usedAI,
     aiAttempts,
     aiError,
-    reason: usedAI ? `AI 补丁修复成功（第 ${aiAttempts} 轮）` : '规则重建修复成功',
+    reason: usedAI
+      ? (generatorError ? `AI 从零补全修复成功（第 ${aiAttempts} 轮）` : `AI 补丁修复成功（第 ${aiAttempts} 轮）`)
+      : (generatorError ? '结构重建失败，但原规则重新验证通过' : '规则重建修复成功'),
     cause: Cause.SOURCE,
     triage,
     before,
