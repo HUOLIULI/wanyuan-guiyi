@@ -78,8 +78,9 @@ await check('新手说明 /guide', async () => {
 await check('网页前端 /app/', async () => {
   const r = await get('/app/');
   must(r.status === 200, `HTTP ${r.status}`);
-  must(/阅读|音乐/.test(r.body), '前端骨架为空');
-  return '阅读 / 音乐入口存在';
+  must(/音乐/.test(r.body) && /MV/.test(r.body), '前端骨架为空');
+  must(!/id="view-read"/.test(r.body), '阅读前端应已移除');
+  return '音乐 / MV 入口存在';
 });
 
 await check('T4 出口 /t4.json', async () => {

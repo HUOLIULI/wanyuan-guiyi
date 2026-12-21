@@ -4,7 +4,7 @@ import { escapeHtml as esc } from '../core/text.js';
  *
  * 结构上拆成四份，改哪块动哪个文件，不用在七百行里翻：
  *   admin/page.html   骨架（导航、卡片位、各视图）—— 动态片段用 __X__ 占位
- *   admin/style.css   样式
+ *   admin/styles/*.css 样式，按文件名排序拼接；编号只用来定级联顺序
  *   admin/app/*.js    前端脚本，按文件名排序拼成一段（自己从 URL / localStorage 取 token，无需注入）
  *   admin.js          这一层：读资源、填占位、拼成一页
  *
@@ -37,6 +37,23 @@ function readApp() {
   const missing = names.filter((n) => !/^\d\d-/.test(n));
   if (missing.length) throw new Error(`前端片段要以两位数字开头：${missing.join(', ')}`);
   return names.map((n) => read(`app/${n}`)).join('\n');
+}
+
+/**
+ * 样式片段：admin/styles/ 下按文件名排序拼接。
+ * join('') 保留分片原有换行；拼接结果必须与拆分前的 style.css 逐字节一致，
+ * 这样拆文件不会改变任何选择器优先级或覆盖顺序。
+ */
+function readStyle() {
+  const dir = new URL('./admin/styles/', import.meta.url);
+  const names = fs
+    .readdirSync(dir)
+    .filter((n) => n.endsWith('.css'))
+    .sort();
+  if (!names.length) throw new Error('管理台样式片段为空：admin/styles/*.css 一个都没找到');
+  const missing = names.filter((n) => !/^\d\d-/.test(n));
+  if (missing.length) throw new Error(`样式片段要以两位数字开头：${missing.join(', ')}`);
+  return names.map((n) => read(`styles/${n}`)).join('');
 }
 
 // 渲染时现读：管理台是冷路径，一次请求读十几个小文件不值一提，
@@ -174,7 +191,7 @@ export async function renderIndex(ctx, { nonce = '' } = {}) {
 <link rel="preload" href="/admin/fonts/MiSansVF.16240990c6f7f7dd.0.woff2" as="font" type="font/woff2" crossorigin/>
 <link rel="stylesheet" href="/admin/fonts/misans.css"/>
 <style>
-${read('style.css')}</style></head><body>
+${readStyle()}</style></head><body>
 ${body}
 <script nonce="${esc(nonce)}">
 ${readApp()}</script>

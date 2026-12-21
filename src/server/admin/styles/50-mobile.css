@@ -1,0 +1,469 @@
+/* 移动端：上面的桌面 .rail 规则不能把品牌条撑回侧栏 */
+@media (max-width:900px){
+  .rail{
+    position:sticky;top:0;width:auto;height:53px;flex-direction:row;align-items:center;
+    padding:0 14px;border-right:0;border-bottom:1px solid var(--sk-line);
+    background:linear-gradient(180deg,var(--sk-glass1),var(--sk-glass2));
+    -webkit-backdrop-filter:none;backdrop-filter:none;
+    box-shadow:0 12px 34px -26px #000;
+  }
+  .rail::before,.rail::after{display:none}
+  .rail-brand{width:100%;align-items:center}
+  .rail .brand{font-size:15px;grid-template-columns:29px 1fr;column-gap:9px}
+  .rail .brandmark{width:29px;height:29px;border-radius:9px}
+  .rail .brandmark .ic{width:16px;height:16px}
+  .rail .brand em{display:none}
+  .rail-tag,.rail-cap,.rail-foot{display:none}
+  .mobile-skin{display:flex;margin-left:auto;margin-right:6px}
+  .rail nav{
+    position:fixed;left:0;right:0;bottom:0;top:auto;z-index:80;
+    display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:2px;margin:0;
+    padding:7px 5px calc(7px + env(safe-area-inset-bottom,0px));
+    border-top:1px solid var(--sk-line);
+    background:linear-gradient(180deg,var(--sk-glass1),var(--sk-glass2));
+    -webkit-backdrop-filter:blur(22px) saturate(1.35);backdrop-filter:blur(22px) saturate(1.35);
+    box-shadow:inset 0 1px 0 var(--sk-rim2),0 -18px 40px -24px #000;
+  }
+  .rail nav button{
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+    min-height:49px;padding:4px 2px;border:0;border-radius:10px;text-align:center;
+    font-size:10.5px;color:var(--sk-muted);
+  }
+  .rail nav button::before,.rail nav button::after{display:none}
+  .rail nav button .ic{width:19px;height:19px}
+  .rail nav button > span{display:block;font-size:10.5px;font-weight:600;letter-spacing:0}
+  .rail nav button.on{background:var(--sk-acc-soft);color:var(--sk-acc-ink);box-shadow:none}
+  .rail nav button.on::after{display:none}
+  .rail nav button.on .ic{color:var(--sk-acc)}
+  .rail nav button > span::after{display:none}
+}
+
+/* 页头：三行信息需要 78px，56px 会把描述压到边框上 */
+header.topbar{height:78px}
+.page-id{gap:3px}
+.page-desc{line-height:1.35}
+@media (max-width:900px){header.topbar{display:none}}
+
+/* 状态甲板：把裸胶囊收进一条仪器带，不再漂在 Bento 和表格之间 */
+#poolKpis.pool-kpis{
+  display:flex;align-items:center;flex-wrap:wrap;gap:5px;
+  padding:6px 9px;border:1px solid var(--sk-line);border-radius:11px;
+  background:linear-gradient(180deg,rgba(255,255,255,.022),rgba(0,0,0,.10));
+  box-shadow:inset 0 1px 0 var(--sk-rim2);min-height:42px;
+}
+#poolKpis.pool-kpis::before{
+  content:"STATUS";margin:0 5px 0 2px;color:var(--sk-faint);
+  font:600 8px/1 var(--mono);letter-spacing:.18em;
+}
+#poolKpis .pk{min-height:27px;padding:4px 9px}
+#poolKpis .pk b{font-size:13px}
+#poolKpis .pk span{font-size:9px}
+@media (max-width:900px){
+  #poolKpis.pool-kpis{flex-wrap:nowrap;overflow-x:auto;padding:5px 7px}
+  #poolKpis.pool-kpis::before{display:none}
+}
+
+/* 表格左缘状态色：不用读文字也能扫出哪一行坏了 */
+.pool-row[data-st="bad"] td.l-sw{box-shadow:inset 2px 0 0 var(--sk-bad)}
+.pool-row[data-st="ok"] td.l-sw{box-shadow:inset 2px 0 0 var(--sk-ok)}
+.pool-row[data-st="warn"] td.l-sw,.pool-row[data-st="untested"] td.l-sw{box-shadow:inset 2px 0 0 var(--sk-warn)}
+.pool-row[data-st="off"] td.l-sw{box-shadow:inset 2px 0 0 var(--sk-faint)}
+.pool-row:hover td.l-sw{box-shadow:inset 2px 0 0 var(--sk-acc)}
+
+/* 行内主操作要有轮廓，次级操作退成文字；比四枚同权重小按钮好扫 */
+.data-shell .wrap td.l-act .btn.mini:first-child{
+  color:var(--sk-ink);border-color:var(--sk-line2);background:rgba(255,255,255,.025);
+}
+.data-shell .wrap td.l-act .btn.mini:first-child:hover{border-color:var(--sk-acc);background:var(--sk-acc-soft);color:var(--sk-acc-ink)}
+.data-shell .wrap td.l-act .btn.mini:not(:first-child){color:var(--sk-muted)}
+
+/* Bento 数字：冷白到主题色的渐变，比纯白大数字更有材质 */
+.bento-total b{
+  background:linear-gradient(180deg,#fff 18%,var(--sk-acc) 170%);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  text-shadow:none;filter:drop-shadow(0 0 26px var(--sk-glow));
+}
+/* 四角短线：科技感只放在卡片边缘，不压数据 */
+.bento-main::after,.bento-types::after,.bento-mini::after{
+  background:
+    linear-gradient(90deg,var(--sk-acc),transparent) left top/34% 1px no-repeat,
+    linear-gradient(180deg,var(--sk-acc),transparent) left top/1px 30% no-repeat,
+    linear-gradient(270deg,var(--sk-acc2),transparent) right bottom/30% 1px no-repeat,
+    linear-gradient(0deg,var(--sk-acc2),transparent) right bottom/1px 28% no-repeat,
+    radial-gradient(120% 70% at 50% 118%,var(--sk-glow),transparent 68%);
+}
+.bento-main:hover::before{
+  background:
+    radial-gradient(70% 110% at 18% -20%,rgba(255,255,255,.18),transparent 52%),
+    radial-gradient(74% 70% at 100% 0%,var(--sk-glow2),transparent 62%);
+}
+
+@media (max-width:560px){
+  .data-shell .wrap td.l-name .sub{display:none}
+  #view-pool .pool-table-wrap tbody tr,
+  #view-sources #srcTableWrap tbody tr{padding:10px;gap:5px 8px}
+  #view-pool .pool-table-wrap td.l-act,
+  #view-sources #srcTableWrap td.l-act{padding-top:7px;margin-top:1px}
+  .data-shell .wrap td.l-name .nm b{font-size:13px}
+  .src-meta{gap:5px;margin-top:3px}
+  .data-shell .wrap td.l-status .sub{font-size:8px;margin-top:2px}
+  .data-shell > .bar input{height:38px}
+}
+
+/* ── v2.8.0 复审补丁：页头/状态带/行操作/移动端 ─────────────────── */
+/* 标题区允许换行，计数不再被截成“显示…” */
+@media (max-width:560px){
+  .workspace-head{
+    display:block;padding:12px 1px 10px;margin-bottom:10px;
+  }
+  .ws-id{width:100%}
+  .ws-kicker{font-size:7.5px;letter-spacing:.16em;white-space:nowrap}
+  .ws-title{flex-wrap:wrap;gap:4px 8px;margin-top:4px}
+  .ws-title b{font-size:20px}
+  .ws-count{white-space:normal;overflow:visible;text-overflow:clip;font-size:9px;line-height:1.35}
+  .ws-readout{margin-top:4px}
+  .ws-actions{
+    justify-content:flex-start;margin-top:9px;width:100%;
+    padding-top:9px;border-top:1px dashed var(--sk-line);
+  }
+  .ws-actions .btn{flex:1 1 auto;justify-content:center;max-width:120px}
+  .ws-actions .btn.primary{flex:1 1 78px}
+}
+
+/* 长源名不再把“书籍/漫画”徽标挤到下一行 */
+.data-shell .wrap td.l-name .nm b{flex:1 1 0;min-width:0}
+.data-shell .wrap td.l-name .nm > .tag,
+.data-shell .wrap td.l-name .nm > .badge,
+.data-shell .wrap td.l-name .nm > .src-flag{flex:none}
+
+/* 移动端 Bento：类型分布改 2×2，首屏能更早看到表 */
+@media (max-width:560px){
+  .bento-main{padding:12px 14px 11px;border-radius:16px}
+  .bento-total{margin:8px 0 4px}
+  .bento-total b{font-size:44px}
+  .bento-total em{font-size:10px}
+  .bento-meter{height:5px}
+  .bento-sub{margin-top:6px}
+  .bento-sub span,.bento-sub strong{font-size:10px}
+  .bento-meta{margin-top:4px;font-size:8px}
+  .bento-types{padding:10px 12px 10px;border-radius:16px}
+  .bento-types .bento-head > span:not(.bento-icon):not(.bento-live):not(.bento-hint){font-size:11px}
+  .bento-list{
+    display:grid;grid-template-columns:1fr 1fr;gap:5px 12px;margin-top:7px;
+  }
+  .bento-type{
+    grid-template-columns:36px minmax(0,1fr) 30px;gap:6px;padding:2px 0;
+  }
+  .bt-label{font-size:10px}
+  .bento-type b{font-size:11px}
+  .bt-track{height:4px}
+}
+
+/* 主题切换：色点旁显示当前主题名，不再靠猜 */
+.skin-switch::after{
+  content:attr(data-skin-name);margin-left:1px;padding-right:3px;
+  font:600 8px/1 var(--mono);letter-spacing:.14em;color:var(--sk-muted);text-transform:uppercase;
+}
+@media (max-width:900px){.mobile-skin::after{display:none}}
+
+/* AI 工坊：四个面板加步骤编号，先体检→再造源→修坏源→模型 */
+#view-ai{counter-reset:ai-step}
+#view-ai .panel{counter-increment:ai-step}
+#view-ai .panel > h3::before{
+  content:"0" counter(ai-step);margin-right:8px;
+  font:600 9px/1 var(--mono);letter-spacing:.12em;color:var(--sk-acc);vertical-align:1px;
+}
+#view-ai .panel > h3 .sub{opacity:.9}
+
+/* 直播工作区读数略提可读性 */
+#view-tv .ws-readout .muted{font-size:10.5px;color:var(--sk-ink2)}
+
+/* 复审 2：桌面首屏把表格抬高；行内徽标贴住源名 */
+.nm b{flex:0 1 auto!important}
+@media (min-width:901px){
+  .pool-hero.pool-bento{grid-template-rows:176px}
+  .bento-main{padding:13px 18px 12px}
+  .bento-total{margin:9px 0 4px}
+  .bento-total b{font-size:48px}
+  .bento-sub{margin-top:6px}
+  .bento-meta{margin-top:4px}
+  .bento-types{padding:12px 16px 11px}
+  .bento-list{gap:5px;margin-top:6px}
+  .bento-mini{padding:8px 12px}
+  .bento-mini b{font-size:22px}
+  .workspace-head{padding:12px 2px 10px;margin-bottom:10px}
+  .ws-title b{font-size:21px}
+  .data-shell > .bar{padding:6px 7px;margin-bottom:8px}
+  .data-shell > .bar input{height:34px}
+  .filter-deck{gap:5px;margin-bottom:6px}
+  .pool-board,.pool-chip{min-height:23px;padding:2px 8px}
+  .selection-strip{min-height:28px!important;padding-top:7px!important}
+  .data-shell .wrap thead th{height:34px}
+}
+@media (max-width:560px){
+  .bento-type{
+    padding:4px 6px;border:1px solid var(--sk-line);border-radius:7px;
+    background:rgba(255,255,255,.018);
+  }
+  .bento-type:nth-child(odd){border-right:1px solid var(--sk-line)}
+  .bento-list{gap:5px 7px}
+}
+/* 移动端指令入口收回顶栏，不再压住筛选/表格 */
+@media (max-width:900px){
+  .cmd-fab{
+    top:10px;right:78px;bottom:auto;left:auto;
+    width:33px;height:33px;border-radius:9px;
+    background:rgba(255,255,255,.035);border:1px solid var(--sk-line2);
+    box-shadow:none;color:var(--sk-ink2);
+  }
+  .cmd-fab:hover{background:var(--sk-acc-soft);border-color:var(--sk-acc);color:var(--sk-acc)}
+}
+
+/* 右侧三张小卡必须收进同一行高，避免第三张掉到主卡下方 */
+@media (min-width:901px){
+  .bento-side{gap:7px}
+  .bento-mini{padding:5px 10px}
+  .bm-head{font-size:8.5px}
+  .bento-mini b{font-size:19px;margin-top:2px}
+  .bento-mini b.is-text{font-size:11.5px}
+  .bento-mini em{font-size:8px;margin-top:1px}
+}
+
+/* 移动端筛选抽屉：默认收起，把首屏让给表格；需要时一键展开 */
+.pool-filter-toggle{display:none}
+@media (max-width:900px){
+  .pool-filter-toggle{
+    display:inline-flex;align-items:center;justify-content:center;
+    min-height:34px;padding:5px 11px;font-size:11px;color:var(--sk-ink2);
+    border:1px solid var(--sk-line2);background:rgba(255,255,255,.02);
+  }
+  .pool-filter-toggle[aria-expanded="true"]{
+    color:var(--sk-acc-ink);border-color:var(--sk-acc);background:var(--sk-acc-soft);
+  }
+  .filter-deck{display:none}
+  body.filters-open .filter-deck{display:grid}
+}
+
+/* 移动端工具条压成一行：搜索 / 状态 / 筛选，首屏多给表格 30px */
+@media (max-width:560px){
+  .data-shell > .bar.pool-bar{flex-wrap:nowrap;gap:5px;padding:6px}
+  .data-shell > .bar.pool-bar .search{flex:1 1 auto;min-width:0}
+  .data-shell > .bar.pool-bar .search input{padding-left:30px;font-size:12px}
+  .data-shell > .bar.pool-bar select.btn{
+    flex:none;width:82px;min-height:34px;height:34px;padding:0 16px 0 6px;font-size:10px;
+  }
+  .data-shell > .bar.pool-bar .pool-filter-toggle{
+    flex:none;width:54px;height:34px;min-height:34px;padding:0;font-size:10.5px;
+  }
+  .ws-actions{margin-top:7px;padding-top:7px}
+  .ws-actions .btn{min-height:31px}
+}
+
+/* 筛选按钮只在移动端出现（按钮自身的 display 优先级高于单独类名） */
+button.pool-filter-toggle{display:none}
+@media (max-width:900px){button.pool-filter-toggle{display:inline-flex}}
+
+/* 影视库站点表：六列原始字段收成四列，未测不再刷一整列亮胶囊 */
+#catTable{table-layout:fixed}
+#catTable th.c-name{width:auto}
+#catTable th.c-eng{width:240px}
+#catTable th.c-status{width:174px}
+#catTable th.c-act{width:86px;text-align:right}
+#catTable td{height:46px;padding:6px 14px;border-bottom:1px solid var(--sk-line)}
+#catTable tbody tr:hover{background:var(--sk-hover)}
+#catTable td.c-name{font-weight:600;color:var(--sk-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#catTable td.c-eng{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#catTable .cat-host{font-size:10.5px;color:var(--sk-muted);margin-right:7px}
+#catTable td.c-eng code{font:9.5px/1.2 var(--mono);color:var(--sk-faint);padding:1px 4px;border:1px solid var(--sk-line);border-radius:4px;background:rgba(255,255,255,.018)}
+#catTable td.c-status{white-space:nowrap}
+.cat-dot{display:inline-block;width:5px;height:5px;border-radius:50%;margin-right:6px;vertical-align:1px;background:var(--sk-faint)}
+.cat-dot.ok{background:var(--sk-ok);box-shadow:0 0 7px var(--sk-ok)}
+.cat-dot.bad{background:var(--sk-bad);box-shadow:0 0 7px var(--sk-bad)}
+.cat-dot.idle{background:var(--sk-faint);opacity:.6}
+.cat-st{font:500 10.5px/1 var(--mono);color:var(--sk-muted);letter-spacing:.03em}
+.cat-st.ok{color:var(--sk-ok)}
+.cat-st.bad{color:var(--sk-bad)}
+.cat-ms{margin-left:7px;font:500 9.5px/1 var(--mono);color:var(--sk-faint)}
+#catTable td.c-act{text-align:right;font:500 10px/1 var(--mono);color:var(--sk-muted)}
+
+/* 猫源卡片：四列而不是硬塞五列，按钮不再被挤到卡外 */
+#view-tvbox .catgrid{grid-template-columns:repeat(auto-fill,minmax(244px,1fr));gap:10px}
+#view-tvbox .catcard{padding:11px 13px;background:linear-gradient(180deg,var(--sk-panel),var(--sk-panel2));border-color:var(--sk-line)}
+#view-tvbox .catcard .meta{font-size:10px;gap:10px;color:var(--sk-muted);white-space:nowrap}
+#view-tvbox .catcard .acts{gap:4px;margin-top:7px}
+#view-tvbox .catcard .acts .btn.sm{padding:4px 7px;font-size:10px;min-height:25px;line-height:1}
+#view-tvbox .catcard .hd b{font-size:12.5px;color:var(--sk-ink)}
+#catTable{border:1px solid var(--sk-line);border-radius:14px;overflow:hidden;background:var(--sk-panel);border-collapse:separate;border-spacing:0}
+#catTable thead th{background:var(--sk-panel2);height:38px;font:600 9px/1 var(--mono);letter-spacing:.14em;color:var(--sk-muted);text-transform:uppercase;border-bottom:1px solid var(--sk-line)}
+#catTable tbody tr:last-child td{border-bottom:0}
+
+/* 外部接口默认收起，先让猫源卡片和站点表进入首屏 */
+.gw-collapsed #gwList,.gw-collapsed #gwAudit{display:none}
+#gwPanel .gwact{gap:8px}
+#gwPanel .gwact .btn.ghost{color:var(--sk-muted);border-color:var(--sk-line)}
+#catTable th.c-name{width:auto}
+#catTable th.c-eng{width:290px}
+#catTable th.c-status{width:200px}
+#catTable td.c-status{width:200px}
+
+/* 1024–1280：右侧三张小卡保持一列，不另起一行；Bento 只占一条 */
+@media (min-width:901px) and (max-width:1280px){
+  .pool-hero.pool-bento{
+    grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr) minmax(0,.72fr);
+    grid-template-areas:"main types side" "filters filters filters";
+  }
+  .bento-side{grid-template-columns:1fr;grid-template-rows:repeat(3,minmax(0,1fr));gap:7px}
+}
+
+/* ── 移动端收口：阅读/直播不再叠两遍页头，指标 3×2，影视卡片两列 ── */
+@media (max-width:900px){
+  body[data-view="sources"] .mobile-context,
+  body[data-view="tv"] .mobile-context{display:none}
+}
+@media (max-width:560px){
+  #cardHost .cards{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:7px}
+  #cardHost .cards .card{min-height:64px!important;padding:8px 9px 7px!important}
+  #cardHost .cards .card b,#cardHost .cards .cards .card:first-child b{font-size:20px!important}
+  #cardHost .cards .card::after{font-size:8.5px!important;margin-top:2px!important}
+  #paneList > .bar{flex-wrap:nowrap;gap:5px;padding:6px}
+  #paneList > .bar .search{flex:1 1 auto;min-width:0}
+  #paneList > .bar select.btn{flex:none;width:96px;min-height:34px;height:34px;padding:0 16px 0 6px;font-size:10px}
+  #view-tvbox #tvbox-cat > .bar{padding:6px;gap:5px}
+  #view-tvbox #tvbox-cat > .bar .search{flex:1 1 100%}
+  #view-tvbox #tvbox-cat > .bar .btn{flex:1 1 30%;min-height:34px;padding:5px 4px;font-size:10.5px}
+  #view-tvbox #tvbox-cat > .bar select{flex:1 1 100%;height:34px}
+  #view-tvbox .catgrid{grid-template-columns:1fr 1fr!important;gap:7px!important}
+  #view-tvbox .catcard{padding:8px 9px!important}
+  #view-tvbox .catcard .meta{display:block;font-size:9px!important;line-height:1.4}
+  #view-tvbox .catcard .meta span{display:inline;margin-right:7px}
+  #view-tvbox .catcard .acts{display:grid;grid-template-columns:1fr 1fr;gap:4px!important}
+  #view-tvbox .catcard .acts .btn.sm{padding:3px 4px!important;font-size:9.5px!important;min-height:23px}
+  #view-tvbox .catcard .hd b{font-size:11.5px!important}
+  #view-tvbox .catcard .hd{gap:4px}
+  #view-tvbox .catcard .pill{font-size:8px;padding:2px 5px}
+}
+/* 影视站点表：手机改卡片流，状态贴右，猫源/KEY 下沉一行 */
+@media (max-width:560px){
+  #catTable{border:0;background:none}
+  #catTable thead{display:none}
+  #catTable,#catTable tbody{display:block}
+  #catTable tbody tr{
+    display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name status" "meta meta";
+    gap:3px 8px;margin:0 0 7px;padding:9px 11px;border:1px solid var(--sk-line);border-radius:10px;
+    background:var(--sk-panel);
+  }
+  #catTable td{border:0;height:auto;padding:0;width:auto!important}
+  #catTable td.c-name{grid-area:name;font-size:12.5px}
+  #catTable td.c-status{grid-area:status;text-align:right}
+  #catTable td.c-eng{grid-area:meta;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #catTable td.c-eng .cat-host{margin-right:6px}
+}
+
+/* 阅读源手机状态：多个体检徽标改成可换行的小组，不再互相压字 */
+@media (max-width:900px){
+  #view-sources .data-shell .wrap td.l-status{white-space:normal;max-width:118px}
+  #view-sources .data-shell .wrap td.l-status .q{
+    display:flex;flex-wrap:wrap;justify-content:flex-end;gap:3px 5px;margin-top:3px;max-width:118px;
+  }
+  #view-sources .data-shell .wrap td.l-status .q > *{white-space:nowrap;font-size:8px;line-height:1.2}
+  #view-sources .data-shell .wrap td.l-status .badge{height:18px;font-size:8.5px}
+  #view-sources .data-shell .wrap td.l-status .sub{max-width:118px;text-align:right}
+  #paneList > .bar .search input{min-width:0}
+}
+@media (max-width:360px){
+  #cardHost .cards .card b,#cardHost .cards .cards .card:first-child b{font-size:16.5px!important}
+  #view-tvbox #tvbox-cat > .bar > .btn{flex:1 1 calc(33.333% - 4px)!important;min-width:0}
+}
+
+/* 覆盖旧手机规则里绝对定位的阅读状态徽标，避免压在体检徽标上 */
+@media (max-width:900px){
+  #view-sources .data-shell .wrap td.l-status{display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+  #view-sources .data-shell .wrap td.l-status .badge{position:static;right:auto;top:auto;margin:0;align-self:flex-end}
+  #view-sources .data-shell .wrap td.l-status .q{margin-top:0}
+}
+
+/* 功能聚合收尾：桌面不再出现重复的「筛选」按钮，移动端才用抽屉 */
+@media (min-width:901px){button.pool-filter-toggle{display:none!important}}
+@media (max-width:900px){button.pool-filter-toggle{display:inline-flex!important}}
+
+/* AI 页把修复、技能并排，避免两块整宽面板下半屏全是空白 */
+#view-ai .ai-split{align-items:start;margin-top:14px}
+#view-ai .ai-split > .panel{margin-top:0}
+@media (max-width:900px){#view-ai .ai-split{grid-template-columns:minmax(0,1fr)}}
+
+/* 直播最后测速是日期时间，手机 3 列时缩一档，别把完整时间截成 12-15 2… */
+@media (max-width:900px){#cardHost .card[data-k$="probed_at"] b{font-size:14px;letter-spacing:0}}
+
+/* 影视页手机工具条：搜索一行，三个动作一行，排序一行，不留半格空位 */
+@media (max-width:560px){
+  #tvbox-cat > .bar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  #tvbox-cat > .bar .search{grid-column:1/-1}
+  #tvbox-cat > .bar .spacer{display:none}
+  #tvbox-cat > .bar .btn{width:100%;white-space:nowrap;font-size:11.5px}
+  #tvbox-cat > .bar select{grid-column:1/-1;width:100%}
+}
+
+/* 影视工具条真正的三动作一行：盖掉上一版「primary 必须占满一行」的通用规则 */
+@media (max-width:560px){
+  #tvbox-cat > .bar > button.primary{grid-column:auto;justify-content:center;min-height:34px}
+  #tvbox-cat > .bar select{max-width:none}
+}
+/* 直播最后测速：日期时间用 14px，保住完整时间不被截断 */
+@media (max-width:900px){
+  #cardHost .cards .card[data-k$="probed_at"] b{font-size:14px!important;letter-spacing:0}
+}
+
+/* 直播手机排序占满一行，不再右边留半截空 */
+@media (max-width:560px){
+  #view-tv .bar > select{width:100%;flex:1 1 100%;max-width:none}
+}
+/* 影视外部接口收起时，手机隐藏长说明，把猫源卡提前 */
+@media (max-width:560px){
+  .gw-collapsed .gwhead .hint{display:none}
+  .gw-collapsed .gwhead{margin-bottom:8px}
+  .gw-collapsed .gwact{margin-top:2px}
+}
+
+/* 320 源池 KPI 允许换行，5 个状态都看得见；直播排序占满整行 */
+@media (max-width:360px){
+  #poolKpis.pool-kpis{flex-wrap:wrap;overflow:visible}
+}
+@media (max-width:560px){
+  #view-tv .bar > select{grid-column:1/-1;width:100%;flex:none}
+}
+
+/* 直播表列宽：给「可用 / 已测」留足空间，速度不再被开关压掉 */
+@media (min-width:901px){
+  #tv-src table{table-layout:fixed}
+  #tv-src th.c-eng{width:86px}
+  #tv-src th.c-type{width:80px}
+  #tv-src th.c-status{width:200px}
+  #tv-src th.c-act{width:210px}
+  #tv-src td.l-status{padding-right:4px}
+  #tv-src td.l-status .q{gap:4px}
+}
+@media (min-width:901px) and (max-width:1199px){
+  #tv-src th.c-eng{width:74px}
+  #tv-src th.c-type{width:68px}
+  #tv-src th.c-status{width:180px}
+  #tv-src th.c-act{width:190px}
+}
+
+/* 1024 平板：直播上游改卡片，5 列表格在这个宽度会把「频道」竖排 */
+@media (min-width:901px) and (max-width:1100px){
+  #tv-src .wrap{border:0;background:transparent;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  #tv-src .wrap table,#tv-src .wrap tbody{display:block;width:100%;max-width:100%}
+  #tv-src thead{display:none}
+  #tv-src tbody tr{display:block;position:relative;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:8px}
+  #tv-src tbody tr:hover{background:var(--panel)}
+  #tv-src td{display:block;height:auto;padding:0;border:0;white-space:normal}
+  #tv-src td.l-name{padding-right:80px}
+  #tv-src td.l-name div{font-size:14px}
+  #tv-src td.l-name code{display:block;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+  #tv-src td.l-eng,#tv-src td.l-type{display:inline-block;margin:7px 10px 0 0;width:auto;font-size:12px}
+  #tv-src td.l-status{margin-top:8px}
+  #tv-src td.l-status .q{display:flex;flex-wrap:wrap;gap:6px}
+  #tv-src td.l-act{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+  #tv-src td.l-act .row{justify-content:flex-start;flex-wrap:wrap;gap:7px}
+}
+

@@ -19,7 +19,7 @@
   <nav aria-label="主导航">
     <button data-tab="pool" data-en="SOURCE POOL" class="on" aria-current="page">
       <svg class="ic" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M128,24C74.17,24,32,37.43,32,54V202c0,16.57,42.17,30,96,30s96-13.43,96-30V54C224,37.43,181.83,24,128,24Zm80,178c0,6.59-32.43,18-80,18s-80-11.41-80-18V170.6c15.06,7.5,45.9,15.4,80,15.4s64.94-7.9,80-15.4Zm0-56c0,6.59-32.43,18-80,18s-80-11.41-80-18V114.6c15.06,7.5,45.9,15.4,80,15.4s64.94-7.9,80-15.4Zm0-56c0,6.59-32.43,18-80,18S48,96.59,48,90V58.6C63.06,66.1,93.9,74,128,74s64.94-7.9,80-15.4Z"/></svg>
-      <span>源</span>
+      <span>源池</span>
     </button>
     __API_TAB__
     __SYS_TAB__
@@ -36,7 +36,7 @@
 <div class="stage">
 <header class="topbar">
   <div class="page-id">
-    <span class="page-kicker" id="pageKicker">01 / SOURCE POOL</span>
+    <span class="page-kicker" id="pageKicker">01 / SOURCE INDEX</span>
     <div class="page-titleline">
       <h1 id="pageTitle">全部源</h1>
       <span class="page-live"><i></i>LIVE INDEX</span>
@@ -60,9 +60,9 @@
 
 <main>
   <div class="mobile-context" id="mobileContext">
-    <span id="mobileKicker">01 / SOURCE POOL</span>
+    <span id="mobileKicker">01 / SOURCE INDEX</span>
     <b id="mobileTitle">全部源</b>
-    <em id="mobileDesc">跨阅读、影视、直播的统一索引</em>
+    <em id="mobileDesc">一张表管全部源</em>
   </div>
   <div id="sourceHub" class="subtabs hubbar" role="tablist" aria-label="源管理子页">
     <button data-hub="pool" class="on" role="tab">全部源</button>
@@ -81,17 +81,16 @@
   </div>
 
   <section class="view on" id="view-pool">
-    <!-- 阅读 / 音乐是成品前端，不是“源管理”的附属页；固定放在源池顶部，
-         避免收口成「源 / 接入 / 系统」后用户找不到入口。 -->
+    <!-- 音乐 / MV 是成品前端，固定放在源池顶部，避免收口后找不到入口。 -->
     <div class="frontdock" id="frontDock" aria-label="内容前端">
-      <a class="frontcard front-read" id="frontRead" href="/app/" target="_blank" rel="noopener">
-        <span class="front-ic" aria-hidden="true"><svg viewBox="0 0 256 256" fill="currentColor"><path d="M232,48H160a40,40,0,0,0-32,16A40,40,0,0,0,96,48H24a8,8,0,0,0-8,8V200a8,8,0,0,0,8,8H96a24,24,0,0,1,24,24,8,8,0,0,0,16,0,24,24,0,0,1,24-24h72a8,8,0,0,0,8-8V56A8,8,0,0,0,232,48ZM96,192H32V64H96a24,24,0,0,1,24,24V200A39.81,39.81,0,0,0,96,192Zm128,0H160a39.81,39.81,0,0,0-24,8V88a24,24,0,0,1,24-24h64Z"/></svg></span>
-        <span class="front-copy"><b>阅读</b><em>Legado · 发现与阅读</em></span>
-        <span class="front-go" aria-hidden="true">↗</span>
-      </a>
       <a class="frontcard front-music" id="frontMusic" href="/app/#music" target="_blank" rel="noopener">
         <span class="front-ic" aria-hidden="true"><svg viewBox="0 0 256 256" fill="currentColor"><path d="M210.3,56.34l-80-24A8,8,0,0,0,120,40V148.26A48,48,0,1,0,136,184V98.75l69.7,20.91A8,8,0,0,0,216,112V64A8,8,0,0,0,210.3,56.34ZM88,216a32,32,0,1,1,32-32A32,32,0,0,1,88,216ZM200,101.25l-64-19.2V50.75L200,70Z"/></svg></span>
-        <span class="front-copy"><b>音乐</b><em>曲库 · 榜单 · 搜索</em></span>
+        <span class="front-copy"><b>听歌</b><em>推荐 · 榜单 · 搜索</em></span>
+        <span class="front-go" aria-hidden="true">↗</span>
+      </a>
+      <a class="frontcard front-mv" id="frontMv" href="/app/#mv" target="_blank" rel="noopener">
+        <span class="front-ic" aria-hidden="true"><svg viewBox="0 0 256 256" fill="currentColor"><path d="M232,216H183.36A103.95,103.95,0,1,0,128,232H232a8,8,0,0,0,0-16ZM40,128a88,88,0,1,1,88,88A88.1,88.1,0,0,1,40,128Zm88-24a24,24,0,1,0-24-24A24,24,0,0,0,128,104Zm0-32a8,8,0,1,1-8,8A8,8,0,0,1,128,72Zm24,104a24,24,0,1,0-24,24A24,24,0,0,0,152,176Zm-32,0a8,8,0,1,1,8,8A8,8,0,0,1,120,176Zm56-24a24,24,0,1,0-24-24A24,24,0,0,0,176,152Zm0-32a8,8,0,1,1-8,8A8,8,0,0,1,176,120ZM80,104a24,24,0,1,0,24,24A24,24,0,0,0,80,104Zm0,32a8,8,0,1,1,8-8A8,8,0,0,1,80,136Z"/></svg></span>
+        <span class="front-copy"><b>MV</b><em>完整 MV · 试看兜底</em></span>
         <span class="front-go" aria-hidden="true">↗</span>
       </a>
     </div>
@@ -99,24 +98,24 @@
       <button class="bento-main" id="poolTotalCard" type="button" title="重置筛选，查看全部源">
         <div class="bento-head">
           <span class="bento-icon"><svg class="ic" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M128,24C74.17,24,32,37.43,32,54V202c0,16.57,42.17,30,96,30s96-13.43,96-30V54C224,37.43,181.83,24,128,24Zm80,178c0,6.59-32.43,18-80,18s-80-11.41-80-18V170.6c15.06,7.5,45.9,15.4,80,15.4s64.94-7.9,80-15.4Zm0-56c0,6.59-32.43,18-80,18s-80-11.41-80-18V114.6c15.06,7.5,45.9,15.4,80,15.4s64.94-7.9,80-15.4Zm0-56c0,6.59-32.43,18-80,18S48,96.59,48,90V58.6C63.06,66.1,93.9,74,128,74s64.94-7.9,80-15.4Z"/></svg></span>
-          <span>T4 默认出源</span>
+          <span>T4 出源</span>
           <span class="bento-live"><i></i>LIVE</span>
         </div>
         <div class="bento-score">
           <div class="bento-total"><b id="poolTotal">—</b><em>条</em></div>
-          <div class="quality-ring" id="poolQualityRing" role="img" aria-label="T4 默认出源体检通过率">
+          <div class="quality-ring" id="poolQualityRing" role="img" aria-label="T4 出源体检通过率">
             <b id="poolRingPct">—</b><em>体检通过</em>
           </div>
         </div>
         <div class="bento-meter"><i id="poolEnableBar"></i></div>
-        <div class="bento-sub"><span id="poolEnableSub">T4 默认出源 · 已拦截 —</span><strong id="poolEnablePct">—</strong></div>
+        <div class="bento-sub"><span id="poolEnableSub">T4 出源 · 已拦截 —</span><strong id="poolEnablePct">—</strong></div>
         <div class="bento-meta" id="poolMeta">全池 — · 纯净 — / 圣人 — · 体检 —</div>
       </button>
 
       <div class="bento-types">
         <div class="bento-head">
           <span class="bento-icon"><svg class="ic" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M224,128a8,8,0,0,1-8,8H40a8,8,0,0,1,0-16H216A8,8,0,0,1,224,128ZM40,72H216a8,8,0,0,0,0-16H40a8,8,0,0,0,0,16ZM216,184H40a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16Z"/></svg></span>
-          <b>全池类型</b>
+          <b>类型分布</b>
           <span class="bento-hint">点击筛选</span>
         </div>
         <div class="bento-list" id="poolTypes"><span class="muted">加载中…</span></div>
@@ -143,7 +142,7 @@
     <div class="data-shell pool-workspace">
       <div class="workspace-head">
         <div class="ws-id">
-          <span class="ws-kicker">02 / SOURCE INDEX</span>
+          <span class="ws-kicker">02 / SOURCE LIST</span>
           <div class="ws-title"><b>源清单</b><span id="poolCount" class="ws-count">—</span></div>
         </div>
         <div class="ws-actions">
@@ -173,9 +172,9 @@
       <div class="bar pool-bar">
         <div class="search">
           <svg class="ic" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"/></svg>
-          <input id="poolQ" placeholder="搜名称 / 引擎 / 分类"/>
+          <input id="poolQ" placeholder="搜名称 / 引擎 / 分类" aria-label="搜索源"/>
         </div>
-        <select id="poolStatus" class="btn" title="按状态筛">
+        <select id="poolStatus" class="btn" title="按状态筛" aria-label="按状态筛选源">
           <option value="">全部状态</option>
           <option value="ok">可用</option>
           <option value="bad">异常</option>
@@ -197,8 +196,8 @@
           <div class="pool-kinds" id="poolKinds" aria-label="按内容类型筛选"></div>
         </div>
         <div class="filter-group">
-          <span class="filter-label">频道</span>
-          <div class="pool-kinds" id="poolChannels" aria-label="按频道筛选"></div>
+          <span class="filter-label">分级</span>
+          <div class="pool-kinds" id="poolChannels" aria-label="按分级筛选"></div>
         </div>
         <div class="filter-group" id="poolFailureGroup" hidden>
           <span class="filter-label">异常原因</span>
@@ -208,7 +207,7 @@
 
       <div class="countline selection-strip">
         <button class="btn mini ghost hidden" id="poolSelectAll">全选筛选</button>
-        <button class="btn mini ghost hidden" id="poolClear" title="清空搜索、板块、类型、频道和状态">重置筛选</button>
+        <button class="btn mini ghost hidden" id="poolClear" title="清空搜索、板块、类型、分级和状态">重置筛选</button>
         <span class="spacer"></span>
         <span id="poolSel" class="muted">未选择</span>
         <button class="btn mini ghost hidden" id="poolSelClear">清空选择</button>
@@ -781,7 +780,7 @@
         <h2>一个端口，所有入口</h2>
         <p>DSPlayer 只需要一条 T4 地址；TVBox / Legado 是兼容出口，不再是第二套主线。</p>
         <div class="api-hero-stats">
-          <span class="api-stat" id="apiSiteStat"><b id="apiSiteCount">-</b><em id="apiSiteHint">已发 / 总源</em></span>
+          <span class="api-stat" id="apiSiteStat"><b id="apiSiteCount">-</b><em id="apiSiteHint">T4 已发 / 纯净源</em></span>
           <span class="api-stat"><b id="apiModuleCount">-</b><em>模块入口</em></span>
           <span class="api-stat"><b id="apiPortStat">--</b><em>唯一端口</em></span>
         </div>

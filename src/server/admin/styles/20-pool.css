@@ -1,0 +1,256 @@
+/* ── 总源池 ─────────────────────────────────────────────────────────
+   源池不是“第五张源表”，是跨板块的驾驶舱：上面给总量与健康，下面给统一启停。
+   整页暗黑护眼，hero 再用一层更深的蓝黑把“总览”和“明细”分开。 */
+.pool-hero{
+  position:relative;overflow:hidden;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(300px,.85fr);
+  gap:18px;align-items:center;margin:0 0 14px;padding:18px 20px;border-radius:12px;
+  color:#EAF1F9;background:linear-gradient(135deg,#17263A 0%,#1D314B 58%,#24405F 100%);
+  box-shadow:0 10px 24px -18px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.05);
+}
+.pool-hero::after{
+  content:"";position:absolute;inset:0;pointer-events:none;opacity:.22;
+  background-image:linear-gradient(rgba(255,255,255,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.08) 1px,transparent 1px);
+  background-size:34px 34px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 45%,#000);
+  mask-image:linear-gradient(90deg,transparent,#000 45%,#000);
+}
+.pool-copy,.pool-kpis{position:relative;z-index:1}
+.eyebrow{font:600 10.5px/1 var(--mono);letter-spacing:.16em;color:#8FB4E8;margin-bottom:7px}
+.pool-copy h2{margin:0;font-size:25px;line-height:1.15;letter-spacing:-.02em;font-weight:680}
+.pool-copy p{margin:7px 0 0;max-width:52ch;color:#AEBFD3;font-size:12.5px;line-height:1.65}
+.pool-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:rgba(255,255,255,.14);
+  border:1px solid rgba(255,255,255,.14);border-radius:9px;overflow:hidden}
+.pk{padding:9px 11px;background:rgba(12,26,46,.52);min-width:0;appearance:none;border:0;color:inherit;
+  font:inherit;text-align:left;cursor:pointer;transition:background .14s,box-shadow .14s}
+.pk:hover{background:rgba(255,255,255,.09)}
+.pk:focus-visible{outline:2px solid #7FB0FF;outline-offset:-2px}
+.pk.on{background:rgba(50,96,158,.52);box-shadow:inset 0 0 0 1px rgba(127,176,255,.5)}
+.pk b{display:block;font:680 21px/1.15 var(--mono);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.pk span{display:block;margin-top:2px;color:#9FB3CB;font-size:10.5px;white-space:nowrap}
+.pk[data-k="ok"] b{color:#7EE2B0}
+.pk[data-k="bad"] b{color:#FF9A9E}
+.pk[data-k="untested"] b{color:#FFC97A}
+.pk[data-k="off"] b{color:#C8D3E2}
+.pool-kinds{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 9px}
+.pool-boards{
+  display:flex;align-items:center;gap:3px;margin:0 0 8px;padding:3px;max-width:100%;overflow-x:auto;
+  border:1px solid var(--line);border-radius:9px;background:var(--panel2);scrollbar-width:none;
+}
+.pool-boards::-webkit-scrollbar{display:none}
+.pool-board{
+  appearance:none;border:0;background:transparent;color:var(--muted);border-radius:6px;
+  padding:5px 10px;font:inherit;font-size:12px;line-height:1.3;cursor:pointer;white-space:nowrap;
+  display:inline-flex;align-items:baseline;gap:5px;transition:background .14s,color .14s;
+}
+.pool-board b{font:650 11.5px/1 var(--mono);font-variant-numeric:tabular-nums;color:var(--faint)}
+.pool-board:hover{background:var(--hover);color:var(--ink2)}
+.pool-board.on{background:var(--acc);color:#fff}
+.pool-board.on b{color:#D6E6FF}
+.pool-board.zero{opacity:.4;cursor:not-allowed}
+.pool-empty{display:flex;flex-direction:column;align-items:center;gap:6px;padding:22px 10px;text-align:center}
+.pool-empty b{font-size:13px;font-weight:600;color:var(--ink2)}
+.pool-empty span{font-size:12px;color:var(--muted);line-height:1.6}
+.pool-empty .btn{margin-top:2px}
+.pool-chip{
+  appearance:none;border:1px solid var(--line2);background:var(--panel);color:var(--ink2);
+  border-radius:999px;padding:5px 11px;font:inherit;font-size:12px;line-height:1.35;cursor:pointer;
+  white-space:nowrap;transition:background .14s,border-color .14s,color .14s;
+}
+.pool-chip:hover{border-color:#4A5A6A;background:var(--hover)}
+.pool-chip.on{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+.pool-chip.on::before{content:"";display:inline-block;width:5px;height:5px;border-radius:50%;background:#D6E6FF;margin-right:6px;vertical-align:1px}
+.pool-chip.zero{opacity:.42;cursor:not-allowed}
+.pool-ai-note{margin:-1px 0 9px;padding:1px 0 1px 8px;border-left:2px solid #B98532;
+  color:#D8B06B;font-size:11.5px;line-height:1.65}
+.pool-more{display:flex;width:100%;justify-content:center;margin:2px 0 4px}
+.sysbar{display:flex;align-items:center;gap:10px;margin:0 0 12px;padding:5px 10px;
+  border:1px solid var(--line);border-radius:10px;background:var(--panel);box-shadow:var(--shadow)}
+.sysbar .syslabel{font:600 10.5px/1 var(--mono);letter-spacing:.12em;color:var(--faint);white-space:nowrap}
+.sysbar .subtabs{flex:1;margin:0;border-bottom:0;padding:0}
+.tag.ai{background:#17263C;color:var(--acc-ink);border:1px solid #2D4C78;font-family:inherit;font-weight:600}
+.badge.off{background:var(--panel2);color:var(--muted)}
+
+@media (max-width:900px){
+  .pool-hero{grid-template-columns:1fr;gap:12px;padding:15px 14px;border-radius:10px}
+  .pool-copy h2{font-size:22px}
+  .pool-copy p{font-size:12px}
+  .pool-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .pk{padding:8px 9px}
+  .pk b{font-size:18px}
+  .sysbar{padding:4px 8px;overflow:auto}
+  .sysbar .subtabs button{padding:7px 10px 9px}
+  .pool-kinds{flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
+  .pool-kinds::-webkit-scrollbar{display:none}
+  .pool-board{min-height:30px;padding:5px 9px}
+  #poolBody td.l-sw{position:absolute;right:10px;top:10px}
+  #poolBody td.l-name{padding-right:46px}
+  #poolBody td.l-name b{font-size:14px}
+  #poolBody td.l-status .badge{margin-right:6px}
+  .pool-bar .search{grid-column:span 2}
+  .pool-bar > .btn{grid-column:span 1}
+}
+
+/* 源池/阅读在手机上的密度：源池一屏至少看 4 条，阅读工具条别占三行 */
+@media (max-width:900px){
+  #poolBody tr{padding:9px 10px 8px}
+  #poolBody td.l-eng,#poolBody td.l-type{display:inline-block;margin:5px 7px 0 0;vertical-align:middle}
+  #poolBody td.l-eng .sub{display:none}
+  #poolBody td.l-status{display:flex;flex-wrap:wrap;align-items:center;gap:4px 7px;margin-top:6px;font-size:12px}
+  #poolBody td.l-status .sub{margin:0;white-space:normal}
+  #poolBody td.l-act{margin-top:6px;padding-top:7px}
+  #poolBody td.l-act .btn{min-height:32px;padding:5px 10px}
+  #view-sources .bar{grid-template-columns:1fr 1fr}
+  #view-sources .bar .search{grid-column:1/-1}
+  #view-sources .bar > #btnReload{grid-column:auto}
+  #view-sources .bar > #btnImportToggle{grid-column:1/-1;justify-content:center}
+}
+
+/* 768 平板不是放大版手机：hero 还有 744px 宽，别把 KPI 压到正文下面 */
+@media (min-width:641px) and (max-width:900px){
+  .pool-hero{grid-template-columns:minmax(0,1.08fr) minmax(270px,.92fr);gap:14px}
+  .pool-copy h2{font-size:23px}
+  .pool-copy p{max-width:none}
+}
+
+/* 手机首屏优先给数据：源池说明只留标题，别让 hero 把第一条源推到折叠线以下 */
+@media (max-width:560px){
+  .pool-hero{gap:8px;padding:13px 14px}
+  .pool-copy p{display:none}
+  .pool-kpis .pk{padding:7px 9px}
+}
+
+/* 平板：源池卡片两列，别让 744px 宽只剩一行一条 */
+@media (min-width:641px) and (max-width:900px){
+  #poolBody{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  #poolBody tr{margin-bottom:0}
+  #poolBody tr:has(td[colspan]){grid-column:1/-1}
+}
+
+/* ── 外部接口（嗷呜配置） ─────────────────────────────────────── */
+.gwpanel{margin:0 0 16px}
+.gwhead{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:10px}
+.gwhead h3{margin:0}
+.gwact{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+.gwact .muted{font-size:12px;white-space:nowrap}
+.gwlist{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--panel)}
+.gwrow{display:grid;grid-template-columns:minmax(220px,1.4fr) minmax(180px,1fr) auto;gap:12px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line)}
+.gwrow:last-child{border-bottom:0}
+.gwlead{display:flex;align-items:center;gap:9px;min-width:0}
+.gwrole{flex:none;display:inline-grid;place-items:center;min-width:46px;height:22px;padding:0 7px;border-radius:5px;font-size:11px;font-weight:600;color:var(--ink2);background:var(--panel2);border:1px solid var(--line)}
+.gwrole.main{color:var(--acc-ink);background:var(--acc-soft);border-color:#33547E}
+.gwrole.speed{color:var(--warn-ink);background:var(--warn-bg);border-color:#6B5327}
+.gwrole.home{color:var(--muted)}
+.gwname{min-width:0;display:flex;flex-direction:column;gap:1px}
+.gwname b{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gwurl{color:var(--muted);font:11px/1.4 var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.gwmeta{display:flex;flex-wrap:wrap;gap:4px 10px;color:var(--muted);font-size:11.5px}
+.gwstate{display:flex;align-items:center;gap:7px;justify-content:flex-end;flex-wrap:wrap}
+.gwaudit{margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel2)}
+.gwaudit-h{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.gwissue{display:flex;gap:8px;align-items:flex-start;padding:5px 0}
+.gwissue .dot{width:6px;height:6px;border-radius:50%;background:var(--faint);margin-top:6px;flex:none}
+.gwissue.bad .dot{background:var(--bad)}
+.gwissue.warn .dot{background:var(--warn)}
+.gwissue.fixed .dot,.gwissue.info .dot{background:var(--ok)}
+.gwissue b{font-size:12px;display:block}
+.gwissue p{margin:1px 0 0;color:var(--muted);font-size:11.5px;line-height:1.5}
+@media(max-width:720px){
+  .gwhead{flex-direction:column;gap:8px}
+  .gwact{width:100%;justify-content:space-between}
+  .gwrow{grid-template-columns:1fr auto;gap:6px 10px;padding:10px}
+  .gwmeta{grid-column:1/-1;order:3}
+  .gwstate{grid-column:2;grid-row:1}
+  .gwlead{grid-column:1;grid-row:1}
+}
+/* 320 宽：角色 + 名称 + 状态 + 两个按钮挤一行会把源名压成一个字，状态另起一行 */
+@media(max-width:360px){
+  .gwrow{grid-template-columns:1fr}
+  .gwlead,.gwstate,.gwmeta{grid-column:1}
+  .gwstate{grid-row:2;justify-content:flex-start}
+  .gwmeta{grid-row:3;order:0}
+}
+/* 320 宽：状态和两个按钮横着放会把接口名挤成「嗷…」；这一档改成上下三行 */
+@media(max-width:360px){
+  .gwrow{grid-template-columns:1fr}
+  .gwlead{grid-column:1;grid-row:1}
+  .gwstate{grid-column:1;grid-row:2;justify-content:flex-start}
+  .gwmeta{grid-column:1;grid-row:3}
+}
+
+/* 兼容性条目里的源名：只列前三条，避免手机端被长清单撑爆 */
+.gwissue-names {
+  margin: 2px 0 0 !important;
+  font-size: 12px;
+  color: var(--fg-2, #5b6472);
+}
+.gwissue.fixed .dot { background: var(--ok, #1f9d63); }
+.gwissue.fixed b { color: var(--fg-2, #5b6472); font-weight: 600; }
+
+/* 兼容性条目默认收起：手机上一屏先看结论，点开再看原因和源名 */
+.gwissue details { border: 0; }
+.gwissue summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 7px 2px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.gwissue summary::-webkit-details-marker { display: none; }
+.gwissue summary::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  opacity: .45;
+  transform: rotate(45deg) translateY(-1px);
+  transition: transform .18s ease;
+}
+.gwissue details[open] summary::after { transform: rotate(225deg) translateY(-1px); }
+.gwissue summary .dot { flex: none; }
+.gwissue-body { padding: 0 2px 8px 15px; }
+.gwissue-body p { margin: 0 0 4px !important; }
+
+/* 整块兼容性默认收起：结论一行，点开才铺 6 类明细 */
+.gwaudit-fold summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  cursor: pointer;
+  list-style: none;
+}
+.gwaudit-fold summary::-webkit-details-marker { display: none; }
+.gwaudit-fold summary::after {
+  content: '';
+  width: 7px; height: 7px;
+  margin-left: auto;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  opacity: .45;
+  transform: rotate(45deg) translateY(-1px);
+  transition: transform .18s ease;
+}
+.gwaudit-fold[open] summary::after { transform: rotate(225deg) translateY(-1px); }
+.gwaudit-list { padding-top: 2px; }
+
+/* 源池里的 URL / 指纹很长，桌面和手机都只占一行，别顶出卡片 */
+#poolBody td.l-name .sub {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 源登录凭证：密码框必须能看清，但不要抢走源池的操作焦点 */
+.cred-field{display:block;margin:10px 0 0;font-size:12px;color:var(--muted)}
+.cred-field input,.cred-field textarea{display:block;width:100%;margin-top:6px;padding:9px 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font:inherit;font-size:14px}
+.cred-field textarea{resize:vertical;min-height:58px;line-height:1.5}
+.cred-field input:focus,.cred-field textarea:focus{outline:2px solid var(--acc);outline-offset:1px}
+/* 登录弹层比确认框高，窄屏 + 键盘弹起时必须能滚，不能把「保存」顶出屏幕 */
+#credMask .confirm-box{max-height:calc(100dvh - 20px);overflow-y:auto;overscroll-behavior:contain}
+

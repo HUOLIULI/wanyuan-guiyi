@@ -3,15 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>万源前端</title>
+<title>万源 · 听歌与 MV</title>
 <link rel="stylesheet" href="/app/app.css">
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span class="dot"></span>万源前端</div>
+  <div class="brand"><span class="dot"></span>万源</div>
   <nav class="tabs" id="tabs">
-    <button data-tab="read" class="on">阅读</button>
-    <button data-tab="music">音乐</button>
+    <button data-tab="music" class="on">听歌</button>
     <button data-tab="mv">MV</button>
     <button data-tab="mine">我的</button>
   </nav>
@@ -21,40 +20,16 @@
 </header>
 
 <main>
-  <section class="view read-view" id="view-read" data-mode="discover">
-    <aside class="side" id="readSide">
-      <div class="side-h"><span>书源</span><span id="readCount"></span></div>
-      <div class="src-list" id="readSources"></div>
-    </aside>
-    <div class="pane">
-      <div class="read-bar">
-        <div class="seg" id="readSeg" role="tablist" aria-label="阅读模式">
-          <button data-mode="discover" class="on" role="tab">发现</button>
-          <button data-mode="search" role="tab">搜索</button>
-        </div>
-        <div class="sourcebar" id="readSourceBar">
-          <span class="sourcebar-k">书源</span>
-          <select id="readPick" class="srcpick" aria-label="选择阅读源"></select>
-          <button class="btn sm" id="readShelfBtn" type="button">书架</button>
-        </div>
-        <div class="searchbar" id="readSearchBar">
-          <input id="readQ" type="search" placeholder="搜书名 / 作者，回车搜索">
-          <button class="btn primary" id="readGo">搜索</button>
-        </div>
-      </div>
-      <div class="body" id="readBody"></div>
-    </div>
-  </section>
-
   <section class="view hidden" id="view-music">
     <div class="music">
       <div class="music-head">
         <div class="music-mode">
           <div class="seg music-seg" id="musicSeg" role="tablist" aria-label="音乐模式">
-            <button data-mode="board" class="on" role="tab">榜单</button>
+            <button data-mode="home" class="on" role="tab">推荐</button>
+            <button data-mode="board" role="tab">榜单</button>
             <button data-mode="search" role="tab">搜索</button>
           </div>
-          <span class="hint" id="musicTip">同步曲库 · 在线曲库</span>
+          <span class="hint" id="musicTip">在线曲库 · 正在连接</span>
         </div>
         <div class="music-search hidden" id="musicSearch">
           <span class="search-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.2"></circle><path d="M15.2 15.2 20 20"></path></svg></span>
@@ -64,7 +39,8 @@
       </div>
       <div class="music-body">
         <div class="music-main">
-          <div id="musicBoard" class="board"></div>
+          <div id="musicHome" class="home"></div>
+          <div id="musicBoard" class="board hidden"></div>
           <div id="musicList" class="songlist hidden"></div>
         </div>
         <aside class="now" id="musicNow" aria-label="正在播放">
@@ -143,7 +119,7 @@
         <div class="mv-hero-copy">
           <span class="eyebrow">MUSIC VIDEO / MULTI-SOURCE</span>
           <h1>MV 放映室</h1>
-          <p>完整 MV 优先 · 官方试看兜底，与音乐榜单同一套入口，搜歌手或歌名直接看。</p>
+          <p>完整 MV 优先 · 官方试看兜底，与听歌榜单同一套入口，搜歌手或歌名直接看。</p>
         </div>
         <div class="mv-search">
           <span class="search-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.2"></circle><path d="M15.2 15.2 20 20"></path></svg></span>
@@ -151,14 +127,21 @@
           <button class="btn primary" id="mvGo" type="button">找 MV</button>
         </div>
       </div>
-      <div class="mv-chips" id="mvChips" role="tablist" aria-label="MV 分类">
-        <button type="button" class="chip on" data-mvq="周杰伦">华语</button>
-        <button type="button" class="chip" data-mvq="Taylor Swift">欧美</button>
-        <button type="button" class="chip" data-mvq="BTS">韩流</button>
-        <button type="button" class="chip" data-mvq="米津玄師">日系</button>
-        <button type="button" class="chip" data-mvq="Dua Lipa">流行</button>
+      <div class="mv-chips" id="mvChips" role="tablist" aria-label="MV 分类与精选入口">
+        <button type="button" class="chip on" data-mvq="">推荐</button>
+        <button type="button" class="chip" data-mvq="周杰伦">华语 · 周杰伦</button>
+        <button type="button" class="chip" data-mvq="Taylor Swift">欧美 · Taylor</button>
+        <button type="button" class="chip" data-mvq="BTS">韩流 · BTS</button>
+        <button type="button" class="chip" data-mvq="米津玄師">日系 · 米津</button>
+        <button type="button" class="chip" data-mvq="Dua Lipa">流行 · Dua Lipa</button>
+        <button type="button" class="chip" data-mvq="说唱 MV">说唱</button>
+        <button type="button" class="chip" data-mvq="摇滚 MV">摇滚</button>
+        <button type="button" class="chip" data-mvq="动漫 MV">动漫</button>
+        <button type="button" class="chip" data-mvq="现场 Live">现场</button>
       </div>
+      <div class="mv-meta" id="mvMeta">正在连接 MV 源…</div>
       <div class="mv-grid" id="mvBody"></div>
+      <div class="mv-more" id="mvMore"><button class="btn sm" id="mvMoreBtn" type="button">加载更多 MV</button></div>
       <div class="mv-foot-note">完整 MV 来自网易云 / B站公开接口；缺失时用 iTunes 官方试看兜底，版权归原平台。</div>
     </div>
   </section>
@@ -170,18 +153,26 @@
         <div>
           <span class="eyebrow">MY WANYUAN</span>
           <h1>我的万源</h1>
-          <p id="mineState">阅读、音乐、MV 都在这一台服务里。</p>
+          <p id="mineState">本机收藏与播放记录 · 服务运行中</p>
         </div>
         <span class="mine-ver" id="mineVer">v__VERSION__</span>
       </div>
+      <div class="mine-stats" aria-label="我的概览">
+        <div class="mine-stat"><span>可用源</span><b id="minePoolOk">—</b><small id="minePoolTotal">全池 —</small></div>
+        <div class="mine-stat"><span>模块运行</span><b id="mineModRun">—</b><small id="mineModTotal">共 — 个</small></div>
+        <div class="mine-stat"><span>最近播放</span><b id="mineRecentN">0</b><small>本机记录</small></div>
+      </div>
+      <section class="mine-sec" aria-label="最近播放">
+        <div class="mine-sec-head">
+          <div><span class="eyebrow">RECENT</span><b>最近播放</b><span>点一首继续听</span></div>
+          <button class="btn sm" id="mineRecentMore" type="button">查看全部</button>
+        </div>
+        <div class="mine-recent" id="mineRecentList"></div>
+      </section>
       <div class="mine-grid">
-        <button class="mine-card" id="mineShelf" type="button">
-          <span class="mine-ic">书</span>
-          <span class="mine-t"><b>我的书架</b><small>最近阅读 · 跨设备同步</small></span><em id="mineShelfN">0 本</em>
-        </button>
         <button class="mine-card" id="mineFav" type="button">
           <span class="mine-ic">♪</span>
-          <span class="mine-t"><b>音乐收藏</b><small>本机收藏 · 离线可播</small></span><em id="mineFavN">0 首</em>
+          <span class="mine-t"><b>音乐收藏</b><small>本机收藏 · 可换源播放</small></span><em id="mineFavN">0 首</em>
         </button>
         <button class="mine-card" id="mineAdmin" type="button">
           <span class="mine-ic">源</span>
@@ -192,14 +183,13 @@
           <span class="mine-t"><b>刷新状态</b><small>重新检测服务与模块</small></span><em id="minePing">检测</em>
         </button>
       </div>
-      <div class="mine-tip">提示：在 DSPlayer 壳子里打开时，书架按钮会优先接管壳子的书架。</div>
+      <div class="mine-tip">提示：音乐收藏保存在本机；在 DSPlayer 壳子里打开时，播放能力由壳子接管。</div>
     </div>
   </section>
 </main>
 
 <nav class="appnav" id="bottomNav" aria-label="主导航">
-  <button type="button" data-tab="read" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 0 4 23V5.5zM6.5 3v18"></path></svg><span>阅读</span></button>
-  <button type="button" data-tab="music"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13M9 18a3 3 0 1 1-3-3 3 3 0 0 1 3 3zM20 16a3 3 0 1 1-3-3 3 3 0 0 1 3 3z"></path></svg><span>音乐</span></button>
+  <button type="button" data-tab="music" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13M9 18a3 3 0 1 1-3-3 3 3 0 0 1 3 3zM20 16a3 3 0 1 1-3-3 3 3 0 0 1 3 3z"></path></svg><span>听歌</span></button>
   <button type="button" data-tab="mv"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"></rect><path d="m10 9 5 3-5 3z"></path></svg><span>MV</span></button>
   <button type="button" data-tab="mine"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.6"></circle><path d="M4.5 21a7.5 7.5 0 0 1 15 0"></path></svg><span>我的</span></button>
 </nav>
@@ -215,36 +205,6 @@
   </div>
 </dialog>
 
-
-<div class="reader hidden" id="reader">
-  <div class="rd-progress"><i id="rdProgress"></i></div>
-  <div class="reader-bar">
-    <button class="rd-back" id="rdBack" aria-label="返回">←</button>
-    <div class="rd-head">
-      <div class="t" id="rdTitle"></div>
-      <div class="s" id="rdSub"></div>
-    </div>
-    <div class="rd-actions">
-      <button class="rd-act" id="rdTocBtn" aria-label="目录">目录</button>
-      <button class="rd-act" id="rdWarm" aria-label="切换暖色">暖</button>
-      <button class="rd-act" id="rdSmall" aria-label="缩小字号">A−</button>
-      <button class="rd-act" id="rdBig" aria-label="放大字号">A+</button>
-    </div>
-  </div>
-  <div class="reader-scroll" id="rdScroll"><div class="article" id="rdBody"></div></div>
-  <div class="reader-foot">
-    <button class="rd-nav" id="rdPrev">上一章</button>
-    <div class="rd-page" id="rdPage">0%</div>
-    <button class="rd-nav primary" id="rdNext">下一章</button>
-  </div>
-  <div class="rd-toc-mask hidden" id="rdTocMask">
-    <div class="rd-toc" role="dialog" aria-label="章节目录">
-      <div class="rd-toc-h"><span>章节目录</span><span class="rd-toc-n" id="rdTocN"></span><button class="rd-toc-x" id="rdTocClose" aria-label="关闭">×</button></div>
-      <div class="rd-toc-search"><input id="rdTocQ" type="search" placeholder="搜索章节名" autocomplete="off" aria-label="搜索章节"></div>
-      <div class="rd-toc-list" id="rdTocList"></div>
-    </div>
-  </div>
-</div>
 
 <script src="/app/app.js"></script>
 </body>

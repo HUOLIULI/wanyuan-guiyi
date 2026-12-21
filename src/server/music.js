@@ -25,6 +25,29 @@ const ALL_SOURCES = ['kuwo', 'qq', 'migu', 'kugou', 'netease'];
 const DEFAULT_SOURCES = ['kuwo', 'qq', 'kugou', 'netease'];
 const SEARCH_TIMEOUT = 12_000;
 const INSPECT_TIMEOUT = 15_000;
+const LYRIC_TIMEOUT = 12_000;
+
+function lyricUsable(text) {
+  const s = String(text || '').trim();
+  if (!s) return false;
+  // musicbox / LX 有时会回一句英文提示或「纯音乐」，别把它当成歌词渲染。
+  return !/lyrics?\s+not\s+found|not\s+found\s+in\s+library|no\s+lyrics|纯音乐|instrumental/i.test(s);
+}
+
+async function fetchJson(url, timeout = LYRIC_TIMEOUT) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeout);
+  try {
+    const resp = await fetch(url, {
+      signal: ctrl.signal,
+      headers: { accept: 'application/json', 'user-agent': 'wanyuan-lyrics/1.0' }
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    return await resp.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function portOf(ctx) {
   const info = ctx.modules?.get?.('musicbox')?.statusInfo?.();
@@ -281,6 +304,130 @@ function scoreCandidate(song, name, artist) {
   return { score, titleHit };
 }
 
+/**
+ * LRCLIB：免费、无需登录的公共歌词库，中文歌覆盖不错，还能直接给逐行时间轴。
+ * 作为当前平台之外最稳定的公共兜底，专门解决「换源能播但歌词空着」。
+ */
+export async function lyricsLrclib({ name, artist, album, duration } = {}) {
+  const title = String(name || '').trim();
+  if (!title) throw new AppError(ErrorCode.BAD_REQUEST, '缺少歌名 name', 400);
+  const picks = [];
+  const queries = [];
+  const q1 = new URL('https://lrclib.net/api/search');
+  q1.searchParams.set('track_name', title);
+  if (artist) q1.searchParams.set('artist_name', String(artist).trim());
+  queries.push(q1);
+  const q2 = new URL('https://lrclib.net/api/search');
+  q2.searchParams.set('q', [title, String(artist || '').trim()].filter(Boolean).join(' '));
+  queries.push(q2);
+  for (const url of queries) {
+    let rows = [];
+    try {
+      rows = await fetchJson(url);
+    } catch {
+      continue;
+    }
+    if (!Array.isArray(rows)) continue;
+    for (const row of rows) {
+      if (!row || row.instrumental) continue;
+      const text = row.syncedLyrics || row.plainLyrics || '';
+      if (!lyricUsable(text)) continue;
+      const n = norm(title);
+      const a = norm(artist);
+      const rn = norm(row.trackName || row.name);
+      const ra = norm(row.artistName);
+      let score = 0;
+      let titleHit = false;
+      if (rn === n) { score += 100; titleHit = true; }
+      else if (rn.includes(n) || n.includes(rn)) { score += 45; titleHit = true; }
+      if (!titleHit) continue;
+      if (a && ra === a) score += 60;
+      else if (a && (ra.includes(a) || a.includes(ra))) score += 25;
+      if (row.syncedLyrics) score += 20;
+      if (album && norm(row.albumName) === norm(album)) score += 15;
+      const d = Number(row.duration) || 0;
+      const want = Number(duration) || 0;
+      if (d && want) {
+        const diff = Math.abs(d - want);
+        if (diff <= 3) score += 25;
+        else if (diff <= 10) score += 10;
+        else if (diff > 90) score -= 25;
+      }
+      picks.push({ score, row, text: row.syncedLyrics || row.plainLyrics });
+    }
+    if (picks.length) break;
+  }
+  picks.sort((x, y) => y.score - x.score);
+  const best = picks[0];
+  if (!best) throw new AppError(ErrorCode.NOT_FOUND, 'LRCLIB 没有匹配歌词', 404);
+  return {
+    online: true,
+    provider: 'lrclib',
+    source: 'lrclib',
+    id: String(best.row.id || ''),
+    title: best.row.trackName || best.row.name || title,
+    artist: best.row.artistName || artist || '',
+    album: best.row.albumName || album || '',
+    format: best.row.syncedLyrics ? 'lrc' : 'text',
+    lrc: String(best.text || '').trim()
+  };
+}
+
+/**
+ * 统一歌词兜底：先试当前平台，再 LRCLIB，最后按同名曲目扫其他平台。
+ * 任何单条渠道失败都不会让整次请求失败，只有全部渠道都空才 404。
+ */
+export async function lyricsAny(ctx, { id, source, name, artist, album, duration, extra } = {}) {
+  const title = String(name || '').trim();
+  if (!title) throw new AppError(ErrorCode.BAD_REQUEST, '缺少歌名 name', 400);
+  const errors = [];
+  if (id && source) {
+    try {
+      const got = await lyricsMusicBox(ctx, { id, source, name: title, artist, album, extra });
+      if (lyricUsable(got.lrc)) return got;
+      errors.push('当前平台无歌词');
+    } catch (err) {
+      errors.push(`当前平台：${err.message}`);
+    }
+  }
+  try {
+    return await lyricsLrclib({ name: title, artist, album, duration });
+  } catch (err) {
+    errors.push(`LRCLIB：${err.message}`);
+  }
+  try {
+    const { songs } = await searchMusicBox(ctx, {
+      q: [title, String(artist || '').trim()].filter(Boolean).join(' '),
+      limit: 12,
+      sources: DEFAULT_SOURCES
+    });
+    const ranked = (songs || [])
+      .map((song) => ({ song, ...scoreCandidate(song, title, artist) }))
+      .filter((x) => x.titleHit && x.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 4);
+    for (const { song } of ranked) {
+      if (id && source && song.source === source && String(song.boxId || song.id || '').includes(String(id))) continue;
+      try {
+        const got = await lyricsMusicBox(ctx, {
+          id: song.boxId || song.id,
+          source: song.source,
+          name: song.title,
+          artist: song.artist,
+          album: song.album,
+          extra: song.extra ? JSON.stringify(song.extra) : ''
+        });
+        if (lyricUsable(got.lrc)) return got;
+      } catch {
+        /* 单个平台失败继续下一个 */
+      }
+    }
+  } catch (err) {
+    errors.push(`多平台：${err.message}`);
+  }
+  throw new AppError(ErrorCode.NOT_FOUND, `多个渠道都没有歌词${errors.length ? `（${errors.slice(0, 3).join('；')}）` : ''}`, 404);
+}
+
 export async function resolveMusicBox(ctx, { name, artist, prefer = DEFAULT_SOURCES, limit = 8 } = {}) {
   const title = String(name || '').trim();
   if (!title) throw new AppError(ErrorCode.BAD_REQUEST, '缺少歌名 name', 400);
@@ -372,6 +519,16 @@ export function registerMusic(router, ctx) {
     name: url.searchParams.get('name') || '',
     artist: url.searchParams.get('artist') || '',
     album: url.searchParams.get('album') || '',
+    extra: url.searchParams.get('extra') || ''
+  }));
+
+  router.add('GET', '/api/v1/music/lyrics/any', async (req, url) => lyricsAny(ctx, {
+    id: url.searchParams.get('id') || '',
+    source: url.searchParams.get('source') || '',
+    name: url.searchParams.get('name') || '',
+    artist: url.searchParams.get('artist') || '',
+    album: url.searchParams.get('album') || '',
+    duration: url.searchParams.get('duration') || '',
     extra: url.searchParams.get('extra') || ''
   }));
 }

@@ -20,9 +20,39 @@ const BILI_PLAYURL = 'https://api.bilibili.com/x/player/playurl';
 
 const CACHE_TTL = 10 * 60_000;
 const REQUEST_TIMEOUT = 15_000;
-const FEED_NETEASE_TERMS = ['Taylor Swift', 'BTS', '邓紫棋', '林俊杰'];
-const FEED_BILI_TERMS = ['周杰伦 官方MV', '林俊杰 官方MV', '邓紫棋 官方MV'];
-const FEED_ITUNES_TERMS = ['Dua Lipa', 'Billie Eilish', '米津玄師'];
+// 首页按批次轮换，避免「加载下一页」只是重复第一屏。
+const FEED_BATCHES = [
+  {
+    ne: ['Taylor Swift', 'BTS', '邓紫棋', '林俊杰'],
+    bi: ['周杰伦 官方MV', '林俊杰 官方MV', '邓紫棋 官方MV'],
+    it: ['Dua Lipa', 'Billie Eilish', '米津玄師']
+  },
+  {
+    ne: ['周杰伦', '陈奕迅', '孙燕姿', '五月天'],
+    bi: ['陈奕迅 官方MV', '五月天 官方MV', '孙燕姿 官方MV'],
+    it: ['Adele', 'Ed Sheeran', 'The Weeknd']
+  },
+  {
+    ne: ['薛之谦', '张杰', '李荣浩', '毛不易'],
+    bi: ['薛之谦 官方MV', '李荣浩 官方MV', '毛不易 官方MV'],
+    it: ['Bruno Mars', 'Ariana Grande', 'Coldplay']
+  },
+  {
+    ne: ['王菲', '张学友', '刘德华', '周深'],
+    bi: ['周深 官方MV', '王菲 官方MV', '张学友 官方MV'],
+    it: ['Michael Jackson', 'Queen', 'Maroon 5']
+  },
+  {
+    ne: ['BLACKPINK', 'TWICE', '少女时代', '宇多田ヒカル'],
+    bi: ['BLACKPINK 官方MV', 'TWICE 官方MV', '米津玄師 官方MV'],
+    it: ['BLACKPINK', 'TWICE', 'Utada Hikaru']
+  },
+  {
+    ne: ['蔡依林', '王力宏', '陶喆', '方大同'],
+    bi: ['蔡依林 官方MV', '王力宏 官方MV', '陶喆 官方MV'],
+    it: ['Jay Chou', 'JJ Lin', 'G.E.M.']
+  }
+];
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 const BILI_HEADERS = {
@@ -184,14 +214,15 @@ export function normalizeMv(item) {
   };
 }
 
-async function searchItunes(term, limit, country = 'us') {
-  const key = `itunes|${country}|${limit}|${term}`;
+async function searchItunes(term, limit, country = 'us', page = 1) {
+  const key = `itunes|${country}|${limit}|${page}|${term}`;
   const hit = cacheGet(key);
   if (hit) return hit;
   const url = new URL(ITUNES_SEARCH);
   url.searchParams.set('term', term);
   url.searchParams.set('entity', 'musicVideo');
   url.searchParams.set('limit', String(limit));
+  url.searchParams.set('offset', String((Math.max(1, page) - 1) * limit));
   url.searchParams.set('country', country);
   url.searchParams.set('lang', 'zh_cn');
   const resp = await fetchWithTimeout(url, {
@@ -233,15 +264,15 @@ export function normalizeNeteaseMv(item) {
   };
 }
 
-async function searchNetease(term, limit) {
-  const key = `netease|${limit}|${term}`;
+async function searchNetease(term, limit, page = 1) {
+  const key = `netease|${limit}|${page}|${term}`;
   const hit = cacheGet(key);
   if (hit) return hit;
   const url = new URL(NETEASE_SEARCH);
   url.searchParams.set('s', term);
   url.searchParams.set('type', '1004');
   url.searchParams.set('limit', String(limit));
-  url.searchParams.set('offset', '0');
+  url.searchParams.set('offset', String((Math.max(1, page) - 1) * limit));
   const data = await httpJson(url, NETEASE_HEADERS);
   const raw = data?.result?.mvs;
   const list = dedupe(preferArtist((Array.isArray(raw) ? raw : []).filter((item) => queryMatches(term, item.name, item.artistName)).map(normalizeNeteaseMv).filter(Boolean), term));
@@ -376,12 +407,13 @@ export function parseBiliCards(html, limit = 12) {
   return out.slice(0, Math.max(1, Number(limit) || 12));
 }
 
-async function searchBiliPage(term, limit) {
-  const key = `bili|${limit}|${term}`;
+async function searchBiliPage(term, limit, page = 1) {
+  const key = `bili|${limit}|${page}|${term}`;
   const hit = cacheGet(key);
   if (hit) return hit;
   const url = new URL(BILI_SEARCH);
   url.searchParams.set('keyword', term);
+  if (page > 1) url.searchParams.set('page', String(page));
   const resp = await fetchWithTimeout(url, { headers: BILI_HEADERS });
   if (!resp.ok) throw new Error(`B站搜索 HTTP ${resp.status}`);
   const html = await resp.text();
@@ -391,11 +423,11 @@ async function searchBiliPage(term, limit) {
   return list;
 }
 
-async function searchBilibili(term, limit) {
+async function searchBilibili(term, limit, page = 1) {
   // 只搜歌手名时，B 站结果里大量是现场/翻唱；再补一轮「歌手 + 官方MV」，
   // 两页并行后按官方条数收口，避免完整 MV 被淹没。
   const queries = /官方\s*mv/i.test(term) ? [term] : [term, term + ' 官方MV'];
-  const pages = await Promise.all(queries.map((q) => searchBiliPage(q, Math.max(6, limit)).catch(() => [])));
+  const pages = await Promise.all(queries.map((q) => searchBiliPage(q, Math.max(6, limit), page).catch(() => [])));
   // 过滤用的是歌手/歌名本身，不能把「官方MV」也算进关键词：
   // 解析后的标题常常只剩「Mojito」，带官方MV 反而会把正常卡全砍掉。
   const baseTerm = term.replace(/官方\s*mv/gi, '').trim() || term;
@@ -455,14 +487,15 @@ export async function resolveMusicVideo({ id, quality = '1080' } = {}) {
 
 /* ---------------- 聚合 ---------------- */
 
-export async function searchMusicVideos({ q, limit = 24, country = 'us' } = {}) {
+export async function searchMusicVideos({ q, limit = 24, page = 1, country = 'us' } = {}) {
   const term = String(q || '').trim().slice(0, 80);
   if (!term) throw new AppError(ErrorCode.BAD_REQUEST, '缺少搜索词', 400);
   const size = Math.max(1, Math.min(50, Number(limit) || 24));
+  const pg = Math.max(1, Math.min(30, Number(page) || 1));
   const [ne, bi, it] = await Promise.allSettled([
-    searchNetease(term, Math.min(16, size)),
-    searchBilibili(term, Math.min(12, size)),
-    searchItunes(term, Math.min(12, size), country === 'cn' ? 'cn' : 'us')
+    searchNetease(term, Math.min(16, size), pg),
+    searchBilibili(term, Math.min(12, size), pg),
+    searchItunes(term, Math.min(12, size), country === 'cn' ? 'cn' : 'us', pg)
   ]);
   const netease = ne.status === 'fulfilled' ? ne.value : [];
   const bilibili = bi.status === 'fulfilled' ? bi.value : [];
@@ -473,6 +506,8 @@ export async function searchMusicVideos({ q, limit = 24, country = 'us' } = {}) 
   if (!songs.length) throw new AppError(ErrorCode.ENGINE_ERROR, 'MV 源暂时没有返回内容', 502);
   return {
     query: term,
+    page: pg,
+    hasMore: pg < 30 && (netease.length >= Math.min(8, size) || bilibili.length >= Math.min(6, size) || itunes.length >= Math.min(6, size)),
     songs,
     sources: { netease: netease.length, bilibili: bilibili.length, itunes: itunes.length },
     note: '完整 MV 优先；iTunes 条目为官方试看片段'
@@ -480,12 +515,14 @@ export async function searchMusicVideos({ q, limit = 24, country = 'us' } = {}) 
 }
 
 /** 首屏：完整源与试看源并行取，按来源轮转，避免一屏全是同一平台。 */
-export async function feedMusicVideos({ limit = 20, country = 'us' } = {}) {
+export async function feedMusicVideos({ limit = 20, page = 1, country = 'us' } = {}) {
   const size = Math.max(1, Math.min(50, Number(limit) || 20));
+  const pg = Math.max(1, Math.min(FEED_BATCHES.length, Number(page) || 1));
+  const batch = FEED_BATCHES[(pg - 1) % FEED_BATCHES.length];
   const [ne, bi, it] = await Promise.all([
-    Promise.all(FEED_NETEASE_TERMS.map((term) => searchNetease(term, 4).catch(() => []))),
-    Promise.all(FEED_BILI_TERMS.map((term) => searchBilibili(term, 4).catch(() => []))),
-    Promise.all(FEED_ITUNES_TERMS.map((term) => searchItunes(term, 4, country === 'cn' ? 'cn' : 'us').catch(() => [])))
+    Promise.all(batch.ne.map((term) => searchNetease(term, 4).catch(() => []))),
+    Promise.all(batch.bi.map((term) => searchBilibili(term, 4).catch(() => []))),
+    Promise.all(batch.it.map((term) => searchItunes(term, 4, country === 'cn' ? 'cn' : 'us').catch(() => [])))
   ]);
   const full = interleave([...ne, ...bi]);
   const preview = interleave(it);
@@ -493,6 +530,8 @@ export async function feedMusicVideos({ limit = 20, country = 'us' } = {}) {
   if (!songs.length) throw new AppError(ErrorCode.ENGINE_ERROR, 'MV 源暂时没有返回内容', 502);
   return {
     query: '',
+    page: pg,
+    hasMore: pg < FEED_BATCHES.length,
     songs,
     sources: {
       netease: ne.reduce((n, list) => n + list.length, 0),
@@ -507,11 +546,13 @@ export function registerMusicMv(router) {
   router.add('GET', '/api/v1/music/mv/search', async (req, url) => searchMusicVideos({
     q: url.searchParams.get('q') || url.searchParams.get('term') || '',
     limit: url.searchParams.get('limit') || 24,
+    page: url.searchParams.get('page') || 1,
     country: url.searchParams.get('country') || 'us'
   }));
 
   router.add('GET', '/api/v1/music/mv/feed', async (req, url) => feedMusicVideos({
     limit: url.searchParams.get('limit') || 20,
+    page: url.searchParams.get('page') || 1,
     country: url.searchParams.get('country') || 'us'
   }));
 

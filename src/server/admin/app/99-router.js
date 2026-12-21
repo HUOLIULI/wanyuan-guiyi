@@ -1,5 +1,5 @@
   // 五个页签都认 hash，别只认三个（#api 以前点了还是停在源管理）
-  (function openTabFromHash(){
+  function openTabFromHash(){
     var raw = (location.hash || '').replace(/^#/, '');
     if (!raw) return;
     var parts = raw.split('/');
@@ -19,7 +19,8 @@
       var lsub = document.querySelector('#legadoSub button[data-sub="' + parts[1] + '"]');
       if (lsub) lsub.click();
     }
-  })();
+  }
+  openTabFromHash();
 
   // 侧栏走秒：只在桌面侧栏存在时跑，1 秒一次，不碰业务状态。
   (function railClock(){
@@ -31,4 +32,9 @@
     tick();
     setInterval(tick, 1000);
   })();
+  window.addEventListener('hashchange', openTabFromHash);
+  // 初次加载时浏览器可能还没把 #modules 交给脚本，延迟一拍再跑一次；
+  // 否则深链会停在默认的源池页，侧栏点「系统」却正常。
+  setTimeout(openTabFromHash, 0);
+
 })();

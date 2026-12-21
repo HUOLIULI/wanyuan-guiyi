@@ -393,8 +393,8 @@
   });
   var detailBackBtn = $('#detailBack');
   if (detailBackBtn) detailBackBtn.addEventListener('click', function(){ showTab('pool'); });
-  // 阅读 / 音乐前端入口：服务端配了 token 时，静态 href 也要带上，否则前端 API 会 401。
-  [['#frontRead', '/app/'], ['#frontMusic', '/app/#music']].forEach(function(pair){
+  // 音乐 / MV 前端入口：服务端配了 token 时，静态 href 也要带上，否则前端 API 会 401。
+  [['#frontMusic', '/app/#music'], ['#frontMv', '/app/#mv']].forEach(function(pair){
     var a = $(pair[0]);
     if (a) a.href = withToken(pair[1]);
   });

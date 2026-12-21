@@ -158,7 +158,7 @@ bash install/install.sh</code></pre>
       <section id="sources">
         <h2>4. 管源只要三件事</h2>
         <ol class="steps">
-          <li><b>导入</b>管理台 →「源」→「导入源」。支持 Legado 书源 JSON、TVBox 配置、drpy 的 .js、Python 的 .py，也可以直接贴地址或文件。</li>
+          <li><b>导入</b>管理台 →「源池」→「导入源」。支持 Legado 书源 JSON、TVBox 配置、drpy 的 .js、Python 的 .py，也可以直接贴地址或文件。</li>
           <li><b>体检</b>点「体检」。它会真的访问源站，检查首页、搜索、详情、目录、正文。没通过的源不一定坏，但先别急着删。</li>
           <li><b>修复或清理</b>状态异常的源，在「维护」里点「批量修」；确认域名都失效的，再用「清理失效源」。清理前会先归档。</li>
         </ol>
@@ -167,15 +167,17 @@ bash install/install.sh</code></pre>
       </section>
 
       <section id="play">
-        <h2>5. 看书、听歌、看直播</h2>
-        <h3>阅读和音乐</h3>
-        <p>管理台首页顶部有「阅读」和「音乐」两个入口，也可以直接打开：</p>
-        <pre><code>http://你的电脑IP:__PORT__/app/
-http://你的电脑IP:__PORT__/app/#music</code></pre>
-        <p>音乐页统一使用万源自己的前端。QQ、酷我、咪咕、酷狗、网易、B站这些后端只在内部跑，不需要再打开它们各自的原版页面。搜不到或播放失败时，可以在播放器里手动换源。</p>
+        <h2>5. 听歌、看直播、接阅读</h2>
+        <h3>音乐（内置前端）</h3>
+        <p>管理台源池顶部有「音乐」「MV」两个入口；音乐也可以直接打开：</p>
+        <pre><code>http://你的电脑IP:__PORT__/app/#music</code></pre>
+        <p>听歌页统一使用万源自己的前端，只有听歌、MV、我的三个板块。QQ、酷我、咪咕、酷狗、网易、B站这些后端只在内部跑，不需要再打开它们各自的原版页面。搜不到或播放失败时，可以在播放器里手动换源。</p>
+
+        <h3>阅读（交给壳子）</h3>
+        <p>内置阅读前端已下线，网页端不再维护第二套阅读器和书架。书源仍在源池里管理，通过 T4 或 Legado 兼容出口交给 DSPlayer / Legado，在壳子的书架里读。</p>
 
         <h3>直播</h3>
-        <p>直播源不走 T4 转换，管理台「直播」页会给出两条地址：<code>/tv/all.txt</code> 给 DIYP / TVBox，<code>/tv/all.m3u</code> 给 Kodi / PotPlayer。复制对应的一条即可。</p>
+        <p>直播是源池里的源详情：把类型筛成「直播」或「IPTV」，点某条源的「管理」进入；也可以在地址后面加 <code>#tv</code> 直接打开。页面里的「播放地址」会给出 <code>/tv/all.txt</code>（DIYP / TVBox）和 <code>/tv/all.m3u</code>（Kodi / PotPlayer），复制对应的一条即可。直播不走 T4 转换。</p>
 
         <h3>手机上没有声音？</h3>
         <p>听书源在壳子里通常被归到「影视」。DSPlayer 需要打开 <strong>设置 → 播放 → 音乐播放器</strong>，否则会用视频内核播放音频，表现为黑屏或没有声音。</p>

@@ -10,28 +10,31 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { APP_JS } from '../src/server/web.js';
 
 const ROOT = path.resolve(new URL('..', import.meta.url).pathname);
 const WEB = path.join(ROOT, 'src/server/web');
 
-test('前端三件套存在且同源', () => {
-  for (const f of ['app.html', 'app.css', 'app.js']) {
-    assert.ok(fs.existsSync(path.join(WEB, f)), `缺 ${f}`);
+test('前端入口与源文件存在且同源', () => {
+  assert.ok(fs.existsSync(path.join(WEB, 'app.html')), '缺 app.html');
+  for (const dir of ['app', 'styles']) {
+    assert.ok(fs.existsSync(path.join(WEB, dir)), `缺 ${dir}/ 源码目录`);
   }
+  const parts = fs.readdirSync(path.join(WEB, 'app')).filter((n) => n.endsWith('.js')).sort();
+  assert.ok(parts.length >= 8, '前端脚本应拆成多个板块分片');
+  assert.equal(parts[0], '00-core.js', '首个分片应是内核');
+  assert.ok(parts.at(-1).startsWith('90-'), '最后一个分片应是启动接线');
   const html = fs.readFileSync(path.join(WEB, 'app.html'), 'utf8');
   assert.match(html, /href="\/app\/app\.css"/);
   assert.match(html, /src="\/app\/app\.js"/);
-  const js = fs.readFileSync(path.join(WEB, 'app.js'), 'utf8');
+  const js = APP_JS;
   assert.ok(!/https?:\/\/cdn|unpkg|jsdelivr/.test(js), '前端不应引外链 CDN');
-  // 阅读 + 音乐两条线的接口必须都在（网关 / Subsonic），改地址要同步改这里
-  for (const api of ['/api/v1/sources', '/api/v1/search', '/api/v1/detail', '/api/v1/content', '/m/music/rest/']) {
-    assert.ok(js.includes(api), `前端没接 ${api}`);
-  }
-  // 前端只做 Legado 阅读 + LX 音乐 + MV；影视入口与播放接口已主动移除，防止被误加回来
+  // 前端只保留音乐 / MV / 我的；阅读前端已移除，后端阅读接口和书源仍保留给壳子。
+  assert.ok(js.includes('/m/music/rest/'), '前端没接 Subsonic 音乐出口');
+  assert.ok(!/id="view-read"|data-tab="read"/.test(html), '阅读页签/页面应已移除');
   assert.ok(!/id="view-watch"|data-tab="watch"/.test(html), '影视页签/页面已移除');
   assert.ok(!js.includes('/api/v1/play'), '前端不再接影视播放接口');
-  // 完整 APK 壳层：四个主板块与 MV 入口必须真的接上，不能只摆按钮
-  for (const id of ['view-mv', 'view-mine', 'bottomNav', 'mvModal']) assert.match(html, new RegExp(id));
+  for (const id of ['view-music', 'view-mv', 'view-mine', 'musicHome', 'mvMore', 'bottomNav', 'mvModal']) assert.match(html, new RegExp(id));
   assert.match(html, /data-tab="mv"/);
   assert.match(js, /api\/v1\/music\/mv\/(feed|search)/);
   assert.match(js, /function openMv/);
@@ -40,8 +43,24 @@ test('前端三件套存在且同源', () => {
   assert.match(html, /完整 MV 优先/);
 });
 
+test('我的页概览与 MV 聚合信息可核验', () => {
+  const html = fs.readFileSync(path.join(WEB, 'app.html'), 'utf8');
+  const js = APP_JS;
+  for (const id of ['mvMeta', 'mineRecentList', 'mineRecentMore', 'minePoolOk', 'mineModRun']) {
+    assert.match(html, new RegExp(`id="${id}"`), `缺 #${id}`);
+    assert.ok(js.includes(`#${id}`) || js.includes(`'${id}'`), `#${id} 没有脚本接线`);
+  }
+  assert.match(js, /function renderMvMeta/);
+  assert.match(js, /滚动自动加载/);
+  assert.match(js, /function loadMineStats/);
+  assert.match(js, /api\/v1\/pool/);
+  assert.match(js, /api\/v1\/modules/);
+  assert.match(js, /function decodeEntities/);
+  assert.match(html, /听歌/);
+});
+
 test('音乐榜单先分组，切组时二级 chip 跟着重建', () => {
-  const js = fs.readFileSync(path.join(WEB, 'app.js'), 'utf8');
+  const js = APP_JS;
   // 26 个榜单不能回到平铺；四个场景组必须存在。
   for (const name of ['热歌', '新歌', '风格', '地区']) {
     assert.ok(js.includes(`name: '${name}'`), `缺分组 ${name}`);
@@ -52,43 +71,29 @@ test('音乐榜单先分组，切组时二级 chip 跟着重建', () => {
   assert.match(js, /tabs\.classList\.toggle\('hidden'/);
 });
 
-test('阅读搜索有单源兜底与超时收口', () => {
-  const js = fs.readFileSync(path.join(WEB, 'app.js'), 'utf8');
-  const css = fs.readFileSync(path.join(WEB, 'app.css'), 'utf8');
-  // 单源无结果要能换源，不能只剩一句“没搜到”
-  assert.match(js, /readAltNow/);
-  assert.match(js, /readAlt/);
-  assert.match(js, /searchReadAlternates/);
-  // 换源结果必须按书名+作者去重，且卡片带来源
-  assert.match(js, /it\.title \|\| ''\) \+ '\|'/);
-  assert.match(js, /sourceName/);
-  // 接口要有超时，慢源不能把整页永久卡在“搜索中”
-  assert.match(js, /AbortController/);
-  assert.match(js, /timeoutMs/);
-  assert.match(css, /\.empty-act/);
+test('音乐首页覆盖推荐/歌单/新碟/歌手/风格/最近播放', () => {
+  const html = fs.readFileSync(path.join(WEB, 'app.html'), 'utf8');
+  const js = APP_JS;
+  assert.match(html, /data-mode="home"/);
+  assert.match(js, /getRecommendedSongs/);
+  assert.match(js, /getAlbumList2/);
+  assert.match(js, /getArtists/);
+  assert.match(js, /getGenres/);
+  assert.match(js, /\/api\/v1\/music\/recommend/);
+  assert.match(js, /function loadRecentPlays/);
+  assert.match(js, /function rememberPlay/);
+  assert.match(js, /function openMyFavorites/);
 });
 
-test('阅读器有章节目录抽屉与续读记录', () => {
+test('MV 首页与搜索都能自动加载下一页', () => {
   const html = fs.readFileSync(path.join(WEB, 'app.html'), 'utf8');
-  const js = fs.readFileSync(path.join(WEB, 'app.js'), 'utf8');
-  const css = fs.readFileSync(path.join(WEB, 'app.css'), 'utf8');
-  for (const id of ['rdTocBtn', 'rdTocMask', 'rdTocList', 'rdTocClose']) assert.match(html, new RegExp(id));
-  // 目录必须能从当前章打开、点一条就跳章，不能只是摆一个按钮
-  assert.match(js, /function openToc/);
-  assert.match(js, /rd-toc-item/);
-  assert.match(js, /openChapter\(Number\(b\.dataset\.i\)\)/);
-  // 续读要存书名 / 封面 / 章节，且点击后回到原章
-  assert.match(js, /wy-recent/);
-  assert.match(js, /function rememberRead/);
-  assert.match(js, /function recentHtml/);
-  assert.match(js, /openReadDetail\(\{ sourceId: r\.source/);
-  assert.match(css, /\.rd-toc-mask/);
-  assert.match(css, /\.recent-book/);
-  // 书架抽屉要有备份/恢复入口，且走服务端书架接口
-  assert.match(js, /spExport/);
-  assert.match(js, /spImport/);
-  assert.match(js, /\/api\/v1\/shelf\/export/);
-  assert.match(js, /\/api\/v1\/shelf\/import/);
+  const js = APP_JS;
+  assert.match(html, /id="mvMore"/);
+  assert.match(html, /id="mvMoreBtn"/);
+  assert.match(js, /function loadMoreMv/);
+  assert.match(js, /function maybeMvMore/);
+  assert.match(js, /hasMore/);
+  assert.match(js, /page: page/);
 });
 
 test('模块自带前端必须成对声明', () => {
@@ -104,13 +109,13 @@ test('模块自带前端必须成对声明', () => {
   }
 });
 
-test('管理台第一屏保留阅读 / 音乐前端入口', () => {
+test('管理台第一屏保留音乐前端入口且不再暴露阅读页', () => {
   const page = fs.readFileSync(path.join(ROOT, 'src/server/admin/page.html'), 'utf8');
   const core = fs.readFileSync(path.join(ROOT, 'src/server/admin/app/00-core.js'), 'utf8');
-  // 收口成「源 / 接入 / 系统」后，成品前端仍必须能从第一屏点进去，不能只留旧书签。
-  assert.match(page, /id="frontRead"[^>]*href="\/app\/"/);
+  // 阅读前端已移除，管理台不再放阅读入口；音乐/MV 仍必须能从第一屏点进去。
+  assert.ok(!/id="frontRead"/.test(page), '管理台不应再暴露阅读前端');
   assert.match(page, /id="frontMusic"[^>]*href="\/app\/#music"/);
-  assert.match(core, /#frontRead/);
+  assert.ok(!/#frontRead/.test(core), '管理台脚本不应再绑定阅读入口');
   assert.match(core, /#frontMusic/);
   // 带 #hash 的地址不能把 token 拼到 hash 后面，否则服务端收不到。
   assert.match(core, /var hash = ''/);

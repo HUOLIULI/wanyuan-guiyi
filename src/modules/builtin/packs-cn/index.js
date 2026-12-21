@@ -16,18 +16,29 @@ export default {
       for (const pack of mod.manifest.packs) {
         let files = [];
         try {
-          files = await fs.readdir(pack.path, { withFileTypes: true });
+          // 包里允许再分子目录（影视/常规 就是按 m3u8点播、python源、影视JS源 分层放的），
+          // 只读一层会把有源的包显示成 0。
+          const stack = [pack.path];
+          while (stack.length) {
+            const dir = stack.pop();
+            const rows = await fs.readdir(dir, { withFileTypes: true });
+            for (const it of rows) {
+              if (it.isDirectory()) {
+                if (it.name === 'node_modules' || it.name.startsWith('.')) continue;
+                stack.push(path.join(dir, it.name));
+              } else if (it.isFile()) {
+                files.push({ name: it.name, rel: path.relative(pack.path, path.join(dir, it.name)) });
+              }
+            }
+          }
         } catch (err) {
           items.push({ id: pack.id, label: pack.label, path: pack.path, auto: Boolean(pack.auto), count: 0, error: `目录不可读：${err.message}` });
           continue;
         }
         const byExt = {};
-        let count = 0;
         for (const it of files) {
-          if (!it.isFile()) continue;
-          const ext = path.extname(it.name).toLowerCase() || '(无)';
+          const ext = path.extname(it.rel).toLowerCase() || '(无)';
           byExt[ext] = (byExt[ext] || 0) + 1;
-          count += 1;
         }
         items.push({
           id: pack.id,
@@ -36,7 +47,7 @@ export default {
           kind: pack.kind,
           mediaType: pack.mediaType || '',
           auto: Boolean(pack.auto),
-          count,
+          count: files.length,
           byExt
         });
       }
