@@ -27,10 +27,10 @@ export async function handleSiteApi(ctx, target, query, baseUrl) {
  * DSPlayer / TVBox 配置（drpy-node 同结构）。
  * type=4 是 drpy-node 的固定值：纯 HTTP，不需要插件，壳子按 T4 参数发请求。
  */
-export function buildDsConfig({ registry, baseUrl, token = '', only = '', liveUrl = '', channel = '', group = '', exclude = null, parses = [] }) {
+export function buildDsConfig({ registry, baseUrl, token = '', only = '', liveUrl = '', channel = '', group = '', exclude = null, parses = [], modules = null, searchOff = null }) {
   // 兼容层不再维护第二套 sites 结构：T4 才是唯一协议，/api 只是同一批站点
   // 换一条 api 路径。这样 searchable/filterable/类型/[书] 标签不会两边漂移。
-  const t4 = buildT4Config({ registry, baseUrl, token, liveUrl, channel, group, exclude, parses });
+  const t4 = buildT4Config({ registry, baseUrl, token, liveUrl, channel, group, exclude, parses, modules, searchOff });
   const sites = t4.sites
     .filter((site) => !only || only === site.key || only === site.wanyuanId)
     .map((site) => ({

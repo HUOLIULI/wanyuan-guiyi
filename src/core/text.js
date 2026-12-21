@@ -181,6 +181,15 @@ export function fillTemplate(template = '', keyword = '测试', page = 1) {
     .replaceAll('{{page}}', String(page));
 }
 
+
+/** 搜索模板：同时兼容 Legado 的 {key}/{wd}/{word} 与双花括号写法。 */
+export function fillSearchTemplate(template = '', keyword = '测试', page = 1) {
+  const normalized = String(template || '')
+    .replace(/\{\{?\s*(?:key|wd|word)\s*\}?\}/gi, '{{key}}')
+    .replace(/\{\{?\s*page\s*\}?\}/gi, '{{page}}');
+  return fillTemplate(normalized, keyword, page);
+}
+
 /** sha1 十六进制摘要：去重指纹、技能库键共用。 */
 export function sha1(input = '') {
   return crypto.createHash('sha1').update(String(input)).digest('hex');

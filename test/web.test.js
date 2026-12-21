@@ -1,7 +1,7 @@
 /**
  * 万源前端的静态契约。
  *
- * 这页是浏览器里唯一的入口（阅读/音乐），坏了用户只会看到白屏，所以钉住：
+ * 这页是浏览器里唯一的入口（阅读/音乐/MV/我的），坏了用户只会看到白屏，所以钉住：
  *   1. 三个文件必须在，HTML 引用的路径和服务器挂载的一致
  *   2. 页面只依赖同源接口，不引 CDN（离线包必须能开）
  *   3. 模块自带前端（webAlias/webEntry）必须成对、且是绝对路径
@@ -27,9 +27,29 @@ test('前端三件套存在且同源', () => {
   for (const api of ['/api/v1/sources', '/api/v1/search', '/api/v1/detail', '/api/v1/content', '/m/music/rest/']) {
     assert.ok(js.includes(api), `前端没接 ${api}`);
   }
-  // 前端只做 Legado 阅读 + LX 音乐；影视入口与播放接口已主动移除，防止被误加回来
+  // 前端只做 Legado 阅读 + LX 音乐 + MV；影视入口与播放接口已主动移除，防止被误加回来
   assert.ok(!/id="view-watch"|data-tab="watch"/.test(html), '影视页签/页面已移除');
   assert.ok(!js.includes('/api/v1/play'), '前端不再接影视播放接口');
+  // 完整 APK 壳层：四个主板块与 MV 入口必须真的接上，不能只摆按钮
+  for (const id of ['view-mv', 'view-mine', 'bottomNav', 'mvModal']) assert.match(html, new RegExp(id));
+  assert.match(html, /data-tab="mv"/);
+  assert.match(js, /api\/v1\/music\/mv\/(feed|search)/);
+  assert.match(js, /function openMv/);
+  assert.match(js, /api\/v1\/music\/mv\/play/);
+  assert.match(js, /mv-badge/);
+  assert.match(html, /完整 MV 优先/);
+});
+
+test('音乐榜单先分组，切组时二级 chip 跟着重建', () => {
+  const js = fs.readFileSync(path.join(WEB, 'app.js'), 'utf8');
+  // 26 个榜单不能回到平铺；四个场景组必须存在。
+  for (const name of ['热歌', '新歌', '风格', '地区']) {
+    assert.ok(js.includes(`name: '${name}'`), `缺分组 ${name}`);
+  }
+  // 切一级组要按当前组重画二级 chip；只 toggle 选中态会把上一组的入口留在页面上。
+  assert.match(js, /boardsInGroup\(S\.music\.boards, S\.music\.group\)/);
+  assert.match(js, /tabs\.innerHTML = subBoards\.map/);
+  assert.match(js, /tabs\.classList\.toggle\('hidden'/);
 });
 
 test('阅读搜索有单源兜底与超时收口', () => {

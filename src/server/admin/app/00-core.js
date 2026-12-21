@@ -104,6 +104,14 @@
       init.headers['content-type'] = 'application/json';
       init.body = JSON.stringify(opts.body);
     }
+    var timer = null;
+    if (opts.timeout) {
+      var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+      if (ctrl) {
+        init.signal = ctrl.signal;
+        timer = setTimeout(function(){ ctrl.abort(); }, opts.timeout);
+      }
+    }
     return fetch(withToken(path), init).then(function(res){
       return res.text().then(function(text){
         var json = null;
@@ -117,7 +125,10 @@
         }
         return json.data;
       });
-    });
+    }).catch(function(err){
+      if (err && err.name === 'AbortError') throw new Error('请求超时，请稍后重试');
+      throw err;
+    }).finally(function(){ if (timer) clearTimeout(timer); });
   }
   function log(msg, detail){
     var body = $('#logBody');

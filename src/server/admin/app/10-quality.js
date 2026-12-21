@@ -79,6 +79,8 @@
       out.push(el('span', { class: 'ok', text: '播放 ok', title: q.playHost ? ('已取到媒体字节 · ' + q.playHost) : '已取到媒体字节' }));
     } else if (q.play === 0 && q.playStatus === 'needs-parse') {
       out.push(el('span', { class: 'warn', text: '播放需解析', title: q.playError || '拿到的是播放页，交给壳子/JX 解析，Node 侧未验到直链' }));
+    } else if (q.play === 0 && q.playStatus === 'needs-client') {
+      out.push(el('span', { class: 'warn', text: '需客户端', title: q.playError || '磁力/ed2k 链接，需要支持 BT 或对应协议的客户端' }));
     } else if (q.play === 0) {
       out.push(el('span', { class: 'bad', text: '播放失败', title: q.playError || ('播放探活：' + (q.playStatus || '失败')) }));
     } else if (q.ok && (e.mediaType === 'video' || e.mediaType === 'audio')) {
@@ -113,7 +115,7 @@
     if (mode === 'paging') return q.paging === 'dup' || q.paging === 'empty' || q.paging === 'nofetch' || q.paging === 'param';
     if (mode === 'search') return q.search === 0;
     if (mode === 'body') return q.body === 0;
-    if (mode === 'playfail') return q.play === 0;
+    if (mode === 'playfail') return q.play === 0 && q.playStatus !== 'needs-parse' && q.playStatus !== 'needs-client' && q.playStatus !== 'unprobed';
     if (mode === 'playok') return q.play === 1 || q.playOk > 0;
     // 「有详情没目录」只算能修的（rule）；站上本来就没目录的不该混进来
     if (mode === 'toc') return q.chapters === 0 && q.tocWhy !== 'site';

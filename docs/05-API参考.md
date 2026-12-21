@@ -232,7 +232,7 @@ curl "$S/play?source=demo-dr3&id=http%3A%2F%2Fcdn%2F1.m3u8&flag=DR3线路"
 | `GET /api/v1/shelf/export` | 导出 `{format:"wanyuan-shelf",version:1,exportedAt,items,progress}`，可直接保存为 JSON |
 | `POST /api/v1/shelf/import` | 导入备份；`mode:"merge"`（默认，按 `at` 取新）或 `"replace"`；校验 `format`，不匹配返回 400 |
 
-> `/health-report` 顶层额外带 `repairQueue`：按 `toc/content/detail/paging/site/env/empty` 把失败源分到下一步动作，最多各 50 条，供 AI 或批处理直接消费。
+> `/health-report` 顶层额外带 `repairQueue`：按 `toc/content/detail/search/paging/site/env/empty` 把失败源分到下一步动作，最多各 50 条，供 AI 或批处理直接消费。
 
 ## 4. 代理
 
@@ -534,3 +534,57 @@ curl -X POST 'http://127.0.0.1:7788/api/v1/ai/make' \
 ```
 
 `job.phase`：`idle / checking / downloading / verifying / extracting / ready / restarting / done / error`。`ready` 表示已下载校验完成、但当前运行方式没有自动重启入口；`restarting` 表示已交给独立替换进程。
+
+## 13. 音乐 MV（`/api/v1/music/mv`）
+
+MV 是聚合源，不是单一 iTunes 试看：
+
+1. **网易云完整 MV**：`/api/cloudsearch/pc?type=1004` 搜索，`/api/mv/detail?id=` 取 240/480/720/1080 的完整 MP4。
+2. **B站完整 MV**：搜索 HTML 卡片，`/x/web-interface/view` 取 `cid`，`/x/player/playurl?qn=80&fnval=1` 取完整 MP4；匿名权限下可能是 360P，登录态才稳定 720P/1080P。
+3. **iTunes 官方试看**：只有前两个源没有结果时兜底，约 30 秒，`preview=true`。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/music/mv/search?q=&limit=&country=` | 按歌手/歌名搜 MV；`limit` 默认 24，最大 50；三源并行，完整源优先 |
+| GET | `/music/mv/feed?limit=&country=` | 首屏 feed，多组种子并行后轮转去重 |
+| GET | `/music/mv/play?id=&quality=` | 现取现用完整播放地址；`id` 为 `netease-<id>` 或 `bili-<BV>` |
+
+返回体（完整源）：
+
+```jsonc
+{
+  "code": 0,
+  "data": {
+    "query": "周杰伦",
+    "songs": [{
+      "id": "bili-BV1PK4y1b7dt",
+      "title": "Mojito",
+      "artist": "周杰伦",
+      "cover": "https://i0.hdslb.com/...jpg",
+      "duration": 189,
+      "pageUrl": "https://www.bilibili.com/video/BV1PK4y1b7dt/",
+      "source": "B站",
+      "kind": "mv",
+      "mode": "play",
+      "playId": "BV1PK4y1b7dt",
+      "full": true,
+      "preview": false,
+      "quality": "720P"
+    }],
+    "sources": { "netease": 7, "bilibili": 9, "itunes": 0 }
+  }
+}
+```
+
+播放时前端先调 `/music/mv/play` 取 `url`，再套本机代理：
+
+```text
+/proxy?url=<encodeURIComponent(url)>&token=<token>
+```
+
+代理按目标域名补防盗链头：B站补 `User-Agent` + `Referer: https://www.bilibili.com/`，网易云补 `Referer`；两者都支持 `Range`。实测 `bytes=0-1023` 均返回 `206 Partial Content`：
+
+- 网易云《Lover》1080P：`content-range: bytes 0-1023/106599001`
+- B站《稻香》720P：`content-range: bytes 0-1023/35355325`
+
+`full=false / preview=true` 才是 iTunes 官方试看。B站条目是公开投稿，不能保证每条都是版权方官方账号；前端只标「完整」，不标「官方」。

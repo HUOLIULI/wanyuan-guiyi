@@ -55,5 +55,6 @@
     }
   ],
   "web": false,
-  "webEntry": ""
+  "webEntry": "",
+  "group": "music"
 }

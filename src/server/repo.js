@@ -274,6 +274,7 @@ export function registerRepo(router, ctx) {
       searchUrl: body.searchUrl || '',
       name: body.name || '',
       mediaType: body.mediaType || 'novel',
+      engine: body.engine || 'legado',
       keyword: body.keyword || '测试',
       register: body.register !== false,
       dryRun: Boolean(body.dryRun)
@@ -297,7 +298,8 @@ export function registerRepo(router, ctx) {
       fixLimit: body.fixLimit === undefined ? 10 : Number(body.fixLimit),
       keyword: body.keyword || '测试',
       dryRun: Boolean(body.dryRun),
-      concurrency: body.concurrency
+      concurrency: body.concurrency,
+      deep: Boolean(body.deep)
     });
   });
 

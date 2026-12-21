@@ -5,6 +5,7 @@
 import path from 'node:path';
 import { AppError, ErrorCode } from '../core/errors.js';
 import { generateSource, verifySource } from './generator.js';
+import { makeJsonRule } from './json-maker.js';
 import { fixSource, diagnoseSource } from './fixer.js';
 import { triageFailure } from './triage.js';
 import { classifySources } from './classify.js';
@@ -12,13 +13,19 @@ import { SkillBook } from './skills.js';
 import { aiSettings } from './provider.js';
 import { pMap, probeEntry } from '../repo/probe.js';
 import { RepairQueue } from './queue.js';
-import { classifyFailure } from '../core/quality.js';
+import { probeNeedsRepair, classifyFailure } from '../core/quality.js';
 
 // 只有「站点正常、规则取不到」的失败值得让 AI 重建。
 // auth/network/webview/empty 烧模型也修不动，进队只会把队列变成噪音。
-const AUTO_REPAIR = new Set(['toc', 'content', 'detail', 'script']);
-const REPAIR_PRIORITY = { toc: 'high', content: 'high', detail: 'high', script: 'normal' };
+const AUTO_REPAIR = new Set(['toc', 'content', 'detail', 'search', 'script']);
+const REPAIR_PRIORITY = { toc: 'high', content: 'high', detail: 'high', search: 'normal', script: 'normal' };
 const MAX_ATTEMPTS = 5;
+
+/** 批量修/队列/体检计划共用同一份可修引擎清单，避免三处各写一套。 */
+function isRepairable(entry = {}) {
+  const engine = String(entry.engine || '');
+  return engine.startsWith('legado') || engine === 'json-rule';
+}
 
 function backoffMs(attempts = 1) {
   const n = Math.max(1, Math.min(MAX_ATTEMPTS, Number(attempts) || 1));
@@ -66,8 +73,39 @@ export class AiService {
     };
   }
 
-  /** 造源：给站点地址，产出一份 Legado 书源并自检，可选直接入库。 */
-  async make({ url, searchUrl = '', name = '', mediaType = 'novel', keyword = '测试', register = true, dryRun = false } = {}) {
+  /** 造源：给站点地址，产出一份 Legado 书源或采集规则 JSON 并自检，可选直接入库。 */
+  async make({ url, searchUrl = '', name = '', mediaType = 'novel', engine = 'legado', keyword = '测试', register = true, dryRun = false } = {}) {
+    if (engine === 'json-rule' || engine === 'json') {
+      const made = await makeJsonRule({
+        url,
+        searchUrl,
+        name,
+        mediaType: mediaType === 'novel' ? 'video' : mediaType,
+        keyword,
+        config: this.config,
+        logger: this.logger
+      });
+      let entry = null;
+      if (made.ok && made.source && register && !dryRun) {
+        entry = await this.registry.register({
+          engine: 'json-rule',
+          mediaType: mediaType === 'novel' ? 'video' : mediaType,
+          raw: made.source,
+          origin: 'ai-make'
+        });
+        await this.registry.save();
+        this.gateway?.invalidate?.(entry.id);
+      }
+      return {
+        ok: Boolean(made.ok),
+        entry: entry && { id: entry.id, name: entry.name },
+        source: made.source,
+        report: made.report,
+        cause: made.cause,
+        reason: made.reason,
+        engine: 'json-rule'
+      };
+    }
     let source;
     let report;
     try {
@@ -144,7 +182,7 @@ export class AiService {
    *   2) 修：对挑出来的逐个重建规则并当场复验，站点本身挂了的只记一笔。
    * 分开是因为扫描便宜、修复贵：先扫 60 条只为挑出那 3 条坏的，没必要全修。
    */
-  async fixBatch({ board = '', engine = '', ids = null, limit = 60, fixLimit = 10, keyword = '测试', dryRun = false, concurrency = 4 } = {}) {
+  async fixBatch({ board = '', engine = '', ids = null, limit = 60, fixLimit = 10, keyword = '测试', dryRun = false, concurrency = 4, deep = false } = {}) {
     let list = this.registry.list();
     if (Array.isArray(ids) && ids.length) {
       const want = new Set(ids.map(String));
@@ -155,8 +193,8 @@ export class AiService {
       const { boardOf } = await import('../core/registry.js');
       list = list.filter((e) => boardOf(e.engine) === board);
     }
-    // 只处理 Legado：其余引擎的 fixSource 会直接抛「不支持」
-    list = list.filter((e) => String(e.engine || '').startsWith('legado')).slice(0, limit);
+    // Legado 与采集规则 JSON 都走 fixSource；其余引擎仍不在批量修复范围。
+    list = list.filter(isRepairable).slice(0, limit);
 
     const out = { scanned: list.length, broken: 0, fixed: 0, siteDown: 0, failed: 0, skipped: 0, rows: [] };
 
@@ -165,7 +203,7 @@ export class AiService {
       list,
       async (entry) => {
         try {
-          const probe = await probeEntry(entry, { config: this.config, keyword, logger: this.logger, deep: false });
+          const probe = await probeEntry(entry, { config: this.config, keyword, logger: this.logger, deep: Boolean(deep) });
           return { entry, probe };
         } catch (err) {
           return { entry, probe: { status: 'dead', stage: 'init', error: err.message, ms: 0, count: 0 } };
@@ -174,7 +212,7 @@ export class AiService {
       Math.max(1, Math.min(6, Number(concurrency) || 4))
     );
 
-    const bad = scans.filter((x) => !['alive', 'slow'].includes(x.probe.status));
+    const bad = scans.filter((x) => probeNeedsRepair(x.probe));
     out.skipped = scans.length - bad.length;
     out.broken = bad.length;
     if (bad.length && !dryRun) await this.queue.add(bad.map((x) => x.entry), { reason: '批量体检发现异常' });
@@ -274,7 +312,7 @@ export class AiService {
         skipped.disabled += 1;
         continue;
       }
-      if (!String(entry.engine || '').startsWith('legado')) {
+      if (!isRepairable(entry)) {
         skipped.notLegado += 1;
         continue;
       }
@@ -328,9 +366,9 @@ export class AiService {
         out.rows.push({ id: row.id, name: row.name, result: 'missing' });
         continue;
       }
-      if (!String(entry.engine || '').startsWith('legado')) {
+      if (!isRepairable(entry)) {
         out.skipped += 1;
-        if (!dryRun) await this.queue.patch(row.id, { status: 'skipped', note: '当前只自动修 Legado 源' });
+        if (!dryRun) await this.queue.patch(row.id, { status: 'skipped', note: '当前只自动修 Legado 与采集规则 JSON' });
         out.rows.push({ id: entry.id, name: entry.name, result: 'skipped' });
         continue;
       }
@@ -380,7 +418,16 @@ export class AiService {
           const probe = await probeEntry(this.registry.get(entry.id) || entry, {
             config: this.config, keyword, logger: this.logger, deep: true
           });
-          verified = ['alive', 'slow'].includes(probe.status);
+          // 只看 status=alive 会把“首页能出、目录/正文是空的”也算修好。
+          // 队列的 verified 必须和体检同口径：详情、目录、正文/播放至少都有证据。
+          const caps = probe.caps || {};
+          const deep = probe.detail || {};
+          const detailOk = !caps.detail || (deep.chapters > 0 || deep.tocChapters > 0 || deep.lines > 0);
+          // 目录必须由 toc 接口自己给出证据；详情顺带的 chapters 不能替代。
+          const tocOk = !caps.toc || deep.tocChapters > 0;
+          const contentOk = !caps.content || deep.contentLength > 0;
+          const playOk = !caps.play || Boolean(deep.playUrl);
+          verified = ['alive', 'slow'].includes(probe.status) && detailOk && tocOk && contentOk && playOk;
           if (!dryRun) {
             await this.queue.patch(row.id, {
               status: verified ? 'verified' : 'repaired',

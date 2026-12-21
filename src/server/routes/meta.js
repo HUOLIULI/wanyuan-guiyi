@@ -4,7 +4,7 @@ import path from 'node:path';
 import { parseQuery, baseUrlOf, readJsonBody } from '../http.js';
 import { ENGINE } from '../../core/registry.js';
 import { handleT4, buildT4Config } from '../t4.js';
-import { loadHealth, untrustedSourceIds } from '../health.js';
+import { loadHealth, untrustedSourceIds, catSearchMissingIds } from '../health.js';
 import { AppError, ErrorCode } from '../../core/errors.js';
 
 export function registerMetaRoutes(router, ctx) {
@@ -25,14 +25,17 @@ export function registerMetaRoutes(router, ctx) {
     return { cleared: 'all' };
   });
 
-  router.get('/api/v1/config/t4', async (req) =>
-    buildT4Config({
+  router.get('/api/v1/config/t4', async (req) => {
+    const healthRows = (await loadHealth(ctx).catch(() => null))?.sources || {};
+    return buildT4Config({
       registry,
       baseUrl: baseUrlOf(req, config),
       token: config.token,
-      parses: ctx.jx?.t4Parses({ baseUrl: baseUrlOf(req, config), token: config.token }) || []
-    })
-  );
+      parses: ctx.jx?.t4Parses({ baseUrl: baseUrlOf(req, config), token: config.token }) || [],
+      modules: ctx.modules,
+      searchOff: catSearchMissingIds(healthRows)
+    });
+  });
 
   router.get('/api/v1/t4/:key', async (req, url, params) => handleT4(ctx, params.key, parseQuery(url)));
 
@@ -98,8 +101,8 @@ export function registerMetaRoutes(router, ctx) {
     // 指标里单列 outlet，避免总览写「纯净 207」而实际 /t4.json 只有 189 条的口径打架。
     const exclude = await untrustedSourceIds(ctx).catch(() => new Set());
     const outlet = {
-      pure: buildT4Config({ registry, baseUrl: '', exclude, channel: 'pure' }).sites.length,
-      adult: buildT4Config({ registry, baseUrl: '', exclude, channel: 'adult' }).sites.length
+      pure: buildT4Config({ registry, baseUrl: '', exclude, channel: 'pure', modules: ctx.modules }).sites.length,
+      adult: buildT4Config({ registry, baseUrl: '', exclude, channel: 'adult', modules: ctx.modules }).sites.length
     };
     const configured = ctx.modules?.list?.() || [];
     const snapshot = {

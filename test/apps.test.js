@@ -99,3 +99,12 @@ test('模块桥：脚本里的根路径也改到前缀下，且不重复加前�
   assert.match(html, /name="viewport"/);
   assert.equal((rewriteModuleHtml(html, '/m/lx').match(/wy-mobile-shell/g) || []).length, 1);
 });
+
+test('增强应用按逻辑分组：短剧 / 音乐 / 播放，底层仍是独立模块', async () => {
+  const want = { jdd: 'drama', hongguo: 'drama', music: 'music', musicbox: 'music', danmu: 'playback' };
+  for (const [id, group] of Object.entries(want)) {
+    const dir = path.join(ROOT, 'apps', 'builtin', id);
+    const manifest = normalizeManifest(await buildAppManifest(dir), { dir, origin: 'builtin' });
+    assert.equal(manifest.group, group, `${id} 应归到 ${group}`);
+  }
+});

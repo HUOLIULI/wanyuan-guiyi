@@ -12,7 +12,10 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
+import { MODULE_GROUPS } from '../core/taxonomy.js';
+
 const ID_RE = /^[a-z][a-z0-9-]{1,31}$/;
+const GROUP_IDS = new Set(MODULE_GROUPS.map((g) => g.id));
 
 /** 目录名 → 合法模块 id：小写、字母开头、只留字母数字中划线。 */
 export function toAppId(name = '') {
@@ -96,7 +99,7 @@ export async function buildAppManifest(dir, opts = {}) {
     name: String(app.name || pkg?.description || pkg?.name || id),
     parent: 'suite',
     kind: 'service',
-    group: 'service',
+    group: GROUP_IDS.has(String(app.group || '')) ? String(app.group) : 'service',
     order: Number(app.order) || 500,
     version: String(app.version || pkg?.version || '1.0.0'),
     // app.json 优先；没写就吃 package.json 的 repository 字段

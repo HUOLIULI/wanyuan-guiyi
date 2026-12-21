@@ -621,12 +621,10 @@ export class ServiceModule extends BaseModule {
       await this.supervisor.stop({ silent: true });
       this.serviceStatus = 'stopped';
     }
-    for (const id of this.sourceIds) {
-      this.registry.remove(id);
-      this.gateway.invalidate(id);
-    }
+    // 停用不等于卸载：源记录保留，源池才能显示“模块离线”的可观察行；
+    // T4/DS 出口已经按 moduleOffline 过滤，不会把死地址导给壳子。
+    // 真正卸载走 cleanup()，那里会按 module 字段把源摘干净。
     this.sourceIds = [];
-    if (this.registry.persist) await this.registry.save();
   }
 
   /** WebSocket 升级：需要子服务已经在跑，否则回 503（与 HTTP 桥同口径）。 */

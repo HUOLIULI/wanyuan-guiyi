@@ -26,7 +26,8 @@
   function poolTextMatch(x){
     if (!poolState.q) return true;
     var q = poolState.q.toLowerCase();
-    return [x.name, x.id, x.engine, x.engineLabel, x.groupLabel, x.sourceGroup, x.subtitle]
+    return [x.name, x.id, x.engine, x.engineLabel, x.groupLabel, x.sourceGroup, x.subtitle,
+      x.module, x.moduleName, x.moduleStatusLabel, x.pack, x.packName, x.provider]
       .join(' ').toLowerCase().indexOf(q) >= 0;
   }
   function poolMatch(x){
@@ -633,13 +634,15 @@
       var credReady = x.loginReady || x.headerCredential;
       if (credReady) {
         var signed = !!(x.credential && (x.credential.hasToken || x.credential.hasHeaders));
+        var authNeed = x.failure === 'auth' || x.remedy === 'login';
+        var needLogin = x.loginReady || authNeed;
         var credBtn = el('button', {
           class: 'btn mini ' + (signed ? 'ghost' : ''),
           type: 'button',
-          text: signed ? (x.loginReady ? '已登录' : '已注入') : (x.loginReady ? '登录' : '凭证'),
+          text: signed ? (needLogin ? '已登录' : '已注入') : (needLogin ? '登录' : '凭证'),
           title: signed
             ? '已保存凭证，点开可更换或清除'
-            : x.loginReady ? '保存源站账号，自动换 token' : '粘贴 Cookie / Authorization，后续请求自动带上'
+            : needLogin ? '保存源站登录态 / Cookie，后续请求自动带上' : '粘贴 Cookie / Authorization，后续请求自动带上'
         });
         credBtn.addEventListener('click', function(){ openCredDialog(x); });
         acts.push(credBtn);
@@ -666,6 +669,9 @@
           el('div', { class: 'src-meta' }, [
             el('span', { class: 'tag src-engine', text: x.engineLabel || x.engine }),
             el('span', { class: 'tag src-board', text: boardLabel }),
+            // 来源模块/源包：一眼看出这条源是聚多多、红果还是某个源包，而不是散源。
+            x.moduleName ? el('span', { class: 'tag src-module' + (x.moduleOnline ? '' : ' src-offline'), text: x.moduleName + (x.moduleStatusLabel ? ' · ' + x.moduleStatusLabel : '') }) : null,
+            x.packName ? el('span', { class: 'tag src-pack', text: x.packName }) : null,
             // 分类本身已经写「圣人专区」时不再重复一个「圣人」标签；只有频道和分类确实分开时才补。
             x.channel === 'adult' && x.group !== 'adult' ? el('span', { class: 'tag src-channel', text: x.channelLabel || '圣人' }) : null,
             cat
@@ -699,6 +705,15 @@
     $('#credEmail').value = '';
     $('#credPassword').value = '';
     $('#credCookie').value = '';
+    var openRow = $('#credOpenRow');
+    var openLink = $('#credOpen');
+    if (!batch && one.loginPage && openRow && openLink) {
+      openLink.href = one.loginPage;
+      openRow.style.display = '';
+    } else if (openRow) {
+      openRow.style.display = 'none';
+      if (openLink) openLink.removeAttribute('href');
+    }
     var canPwd = !batch && !!one.passwordLogin;
     $('#credEmailField').style.display = canPwd ? '' : 'none';
     $('#credPasswordField').style.display = canPwd ? '' : 'none';
@@ -931,6 +946,8 @@
     tags.append(el('span', { class: 'tag src-engine', text: x.engineLabel || x.engine || '源' }));
     tags.append(el('span', { class: 'tag src-board', text: x.board === 'read' ? '阅读' : x.board === 'live' ? '直播' : '影视' }));
     if (x.kindLabel) tags.append(el('span', { class: 'tag', text: x.kindLabel }));
+    if (x.moduleName) tags.append(el('span', { class: 'tag src-module' + (x.moduleOnline ? '' : ' src-offline'), text: x.moduleName + (x.moduleStatusLabel ? ' · ' + x.moduleStatusLabel : '') }));
+    if (x.packName) tags.append(el('span', { class: 'tag src-pack', text: x.packName }));
     if (x.channel === 'adult') tags.append(el('span', { class: 'tag src-channel', text: '圣人' }));
     body.append(tags);
 
@@ -943,10 +960,11 @@
     var rows = el('div', { class: 'pd-rows' });
     [
       ['分类', [x.groupLabel, x.sourceGroup].filter(Boolean).join(' · ')],
+      ['来源', [x.moduleName, x.packName].filter(Boolean).join(' · ') + (x.moduleName && x.moduleStatusLabel ? ' · ' + x.moduleStatusLabel : '')],
       ['问题', x.failureLabel || ''],
       ['处理', x.remedyLabel || ''],
       ['体检', x.healthAt ? window.__wyFmtShortTime(x.healthAt) : '还没有跑过'],
-      ['凭证', (x.loginReady || x.headerCredential) ? (x.credential && (x.credential.hasToken || x.credential.hasHeaders) ? '已保存' : '未保存') : '']
+      ['登录', (x.loginReady || x.headerCredential) ? (x.credential && (x.credential.hasToken || x.credential.hasHeaders) ? '已保存' : '未保存') : '']
     ].forEach(function(pair){
       var row = poolDetailRow(pair[0], pair[1]);
       if (row) rows.append(row);
@@ -981,7 +999,8 @@
     var credReady = x.loginReady || x.headerCredential;
     if (credReady) {
       var signed = !!(x.credential && (x.credential.hasToken || x.credential.hasHeaders));
-      var credBtn = el('button', { class: 'btn ' + (signed ? 'ghost' : ''), type: 'button', text: signed ? (x.loginReady ? '已登录' : '已注入') : (x.loginReady ? '登录' : '凭证') });
+      var authNeed = x.failure === 'auth' || x.remedy === 'login';
+      var credBtn = el('button', { class: 'btn ' + (signed ? 'ghost' : ''), type: 'button', text: signed ? ((x.loginReady || authNeed) ? '已登录' : '已注入') : ((x.loginReady || authNeed) ? '登录' : '凭证') });
       credBtn.addEventListener('click', function(){ openCredDialog(x); });
       acts.append(credBtn);
     }

@@ -183,6 +183,37 @@ export function cleanText(value) {
   return stripHtml(value);
 }
 
+/** 从详情页的「年代：2026 地区：大陆 主演：甲/乙」里兜底取字段。 */
+export function extractLabeledMeta(html, label, { limit = 100 } = {}) {
+  const plain = stripHtml(html);
+  const aliases = {
+    年代: ['年代', '年份'],
+    年份: ['年代', '年份'],
+    地区: ['地区', '产地'],
+    类型: ['类型', '类别'],
+    演员: ['主演', '演员']
+  };
+  const names = aliases[label] || [label];
+  const charPattern = (one) => String(one).replace(/\s+/g, '').split('').map(escapeRe).join('\\s*');
+  const head = names.map(charPattern).join('|');
+  if (label === '年代' || label === '年份') {
+    const year = new RegExp(`(?:${head})(?:[：:]|\\s+)(\\d{4})`).exec(plain)?.[1];
+    if (year) return year;
+  }
+  const labels = [
+    '年代', '年份', '地区', '产地', '主演', '演员', '类型', '类别',
+    '导演', '语言', '更新时间', '豆瓣', '简介', '剧情'
+  ];
+  const stop = labels.map(charPattern).join('|');
+  const max = Math.max(1, Number(limit) || 100);
+  const withStop = new RegExp(
+    `(?:${head})(?:[：:]|\\s+)([\\s\\S]{1,${max}}?)(?=\\s*(?:${stop})(?:[：:]|\\s+))`
+  );
+  const withoutStop = new RegExp(`(?:${head})(?:[：:]|\\s+)([\\s\\S]{1,${max}})`);
+  const got = (withStop.exec(plain) || withoutStop.exec(plain))?.[1] || '';
+  return got.replace(/\s+/g, ' ').trim();
+}
+
 export function resolveUrl(base, value) {
   const raw = String(value || '').trim();
   if (!raw || /^(javascript|data):/i.test(raw)) return '';
@@ -197,6 +228,12 @@ export function parseHeaders(value) {
   const out = {};
   const text = String(value || '').trim();
   if (!text) return out;
+  if (/^(MOBILE_UA|PC_UA)$/i.test(text)) {
+    out['User-Agent'] = /^MOBILE_UA$/i.test(text)
+      ? 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36'
+      : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+    return out;
+  }
   // 采集规则只见过 `User-Agent$MOBILE_UA`，但保留多组以兼容用户自己加 Cookie
   for (const part of text.split(/[|#]/)) {
     const at = part.indexOf('$');
@@ -244,10 +281,11 @@ export function parseClasses(rule = {}) {
 /** 类型/地区/年份/排序 → makeHome.filters。只做首屏通用筛选，不硬猜每个分类的差异。 */
 export function parseFilters(rule = {}) {
   const groups = [
-    ['type', '类型', rule['类型'], rule['类型值']],
-    ['area', '地区', rule['地区'], rule['地区值']],
-    ['year', '年份', rule['年份'], rule['年份值']],
-    ['by', '排序', rule['排序'], rule['排序值']]
+    ['type', '类型', rule['筛选类型名称'] || rule['类型'], rule['筛选类型替换词'] || rule['类型值']],
+    ['area', '地区', rule['筛选地区名称'] || rule['地区'], rule['筛选地区替换词'] || rule['地区值']],
+    ['year', '年份', rule['筛选年份名称'] || rule['年份'], rule['筛选年份替换词'] || rule['年份值']],
+    ['lang', '语言', rule['筛选语言名称'] || rule['语言'], rule['筛选语言替换词'] || rule['语言值']],
+    ['by', '排序', rule['筛选排序名称'] || rule['排序'], rule['筛选排序替换词'] || rule['排序值']]
   ];
   const filters = [];
   for (const [id, name, rawNames, rawValues] of groups) {
@@ -330,6 +368,8 @@ export function normalizeRule(raw = {}) {
     };
     zh('规则名', '站名');
     zh('首页推荐链接', '主页url');
+    zh('分类起始页码', '起始页');
+    zh('是否开启获取首页数据', '首页');
     zh('网页编码格式', '编码');
     zh('首页列表数组规则', '首页容器');
     zh('首页片单列表数组规则', '首页数组');
@@ -360,8 +400,26 @@ export function normalizeRule(raw = {}) {
     zh('选集链接', '播放链接');
     zh('选集链接加前缀', '播放前缀');
     zh('选集链接加后缀', '播放后缀');
+    zh('POST请求数据', '搜索请求体');
+    // 中文规则把筛选写在「筛选X名称/替换词」里，统一成 parseFilters 认识的字段。
+    const filterMap = [
+      ['筛选类型名称', '类型', '筛选类型替换词', '类型值'],
+      ['筛选地区名称', '地区', '筛选地区替换词', '地区值'],
+      ['筛选年份名称', '年份', '筛选年份替换词', '年份值'],
+      ['筛选语言名称', '语言', '筛选语言替换词', '语言值'],
+      ['筛选排序名称', '排序', '筛选排序替换词', '排序值']
+    ];
+    for (const [nameKey, nameTo, valueKey, valueTo] of filterMap) {
+      if (raw[nameKey] && out[nameTo] === undefined) out[nameTo] = raw[nameKey];
+      if (raw[valueKey] && out[valueTo] === undefined) out[valueTo] = raw[valueKey];
+    }
     zh('是否反转选集序列', '倒序');
     zh('链接是否直接播放', '直接播放');
+    zh('简介详情', '简介');
+    zh('年代详情', '年份');
+    zh('地区详情', '地区');
+    zh('演员详情', '演员');
+    zh('类型详情', '影片类型');
     if (raw['请求头参数'] && !out['请求头']) {
       out['请求头'] = /\$/.test(raw['请求头参数']) ? raw['请求头参数'] : `User-Agent$${raw['请求头参数']}`;
     }
@@ -371,6 +429,8 @@ export function normalizeRule(raw = {}) {
         : `User-Agent$${raw['搜索请求头参数']}`;
     }
     out._jsoup = true;
+    if (out['首页'] === '否' || out['首页'] === '0') out['首页'] = '0';
+    else if (out['首页'] === '是' || out['首页'] === '1') out['首页'] = '1';
     if (out['倒序'] === '是') out['倒序'] = '1';
     if (out['倒序'] === '否') out['倒序'] = '0';
     return out;
@@ -407,8 +467,12 @@ export function normalizeRule(raw = {}) {
   copy('play_prefix', '解析');
   copy('play_header', '播放请求头');
   copy('proj_plot', '简介');
+  copy('proj_year', '年份');
+  copy('proj_area', '地区');
+  copy('proj_actor', '演员');
+  copy('proj_cate', '影片类型');
   out._jsoup = Boolean(raw.cat_is_jsoup === '1' || raw.sea_is_jsoup === '1' || raw.proj_is_jsoup === '1' || raw._jsoup);
-  if (raw.Headers && !out['请求头']) out['请求头'] = /\\$/.test(raw.Headers) ? raw.Headers : `User-Agent$${raw.Headers}`;
+  if (raw.Headers && !out['请求头']) out['请求头'] = /\$/.test(raw.Headers) ? raw.Headers : `User-Agent$${raw.Headers}`;
   if (raw.SHeaders && !out['搜索请求头']) out['搜索请求头'] = raw.SHeaders;
   if (raw.cat_prefix && !out['链接前缀']) out['链接前缀'] = raw.cat_prefix;
   if (raw.cat_suffix && !out['链接后缀']) out['链接后缀'] = raw.cat_suffix;
@@ -423,21 +487,34 @@ export function normalizeRule(raw = {}) {
 /** jsoup 规则：`selector&&attr` 或 `scope&&selector`。 */
 export function cssParts(rule) {
   const text = String(rule || '').trim();
-  if (!text) return { selector: '', attr: '', scope: '' };
-  if (/^text$/i.test(text)) return { selector: '', attr: 'Text', scope: '' };
+  if (!text) return { selector: '', attr: '', scope: '', index: 0 };
+  if (/^text$/i.test(text)) return { selector: '', attr: 'Text', scope: '', index: 0 };
   const parts = text.split('&&');
   const attrNames = /^(Text|text|Html|html|OuterHtml|outerHtml|src|href|alt|title|data-[\w-]+)$/;
-  if (parts.length === 2 && attrNames.test(parts[1].trim())) {
-    return { selector: parts[0].trim(), attr: parts[1].trim(), scope: '' };
+  if (parts.length >= 2 && attrNames.test(parts[parts.length - 1].trim())) {
+    const attr = parts[parts.length - 1].trim();
+    const scope = parts.length >= 3 ? parts[0].trim() : '';
+    const body = (parts.length >= 3 ? parts.slice(1, -1).join('&&') : parts[0]).trim();
+    const at = /^(.*?)(?:,(\d+))?$/.exec(body);
+    const selector = (at?.[1] || body).trim();
+    const index = Number(at?.[2] || 0);
+    return { selector, attr, scope, index };
   }
   if (parts.length === 2 && parts[0].trim() && parts[1].trim()) {
-    return { selector: parts[1].trim(), attr: '', scope: parts[0].trim() };
+    const at = /^(.*?)(?:,(\d+))?$/.exec(parts[1].trim());
+    return {
+      selector: (at?.[1] || parts[1]).trim(),
+      attr: '',
+      scope: parts[0].trim(),
+      index: Number(at?.[2] || 0)
+    };
   }
-  return { selector: text, attr: '', scope: '' };
+  const at = /^(.*?)(?:,(\d+))?$/.exec(text);
+  return { selector: (at?.[1] || text).trim(), attr: '', scope: '', index: Number(at?.[2] || 0) };
 }
 
 export function selectNodes(html, rule, { limit = 0 } = {}) {
-  const { selector, attr, scope } = cssParts(rule);
+  const { selector, attr, scope, index } = cssParts(rule);
   if (!selector && attr) {
     const $ = cheerio.load(String(html || ''), { decodeEntities: false });
     return [/^text$/i.test(attr) ? $.root().text().trim() : ''];
@@ -447,6 +524,7 @@ export function selectNodes(html, rule, { limit = 0 } = {}) {
   let nodes = [];
   try {
     nodes = scope ? $(scope).find(selector).toArray() : $(selector).toArray();
+    if (index > 0) nodes = nodes.slice(index - 1, index);
   } catch {
     return [];
   }

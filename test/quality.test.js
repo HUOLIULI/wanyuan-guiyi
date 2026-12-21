@@ -21,10 +21,12 @@ import {
   summarizeRepairPlan,
   healthScore,
   qualityOf,
+  probeNeedsRepair,
   qualityOfStatus,
   qualityLabel,
   qualityRank,
-  isTrustedQuality
+  isTrustedQuality,
+  playbackTrusted
 } from '../src/core/quality.js';
 import { buildT4Config, findEntryByKey, t4KeyOf } from '../src/server/t4.js';
 import { buildDsConfig } from '../src/server/site-api.js';
@@ -87,6 +89,15 @@ test('DS 聚合闸门：exclude 生效，但单源配置不受影响', () => {
 });
 
 
+test('播放证据：磁力/ed2k 是需客户端，不是 HTTP 坏源', () => {
+  const entry = { mediaType: 'video' };
+  assert.equal(playbackTrusted(entry, { playStatus: 'needs-client' }), true);
+  assert.equal(playbackTrusted(entry, { playStatus: 'needs-parse' }), true);
+  assert.equal(playbackTrusted(entry, { playStatus: 'needs-parse' }, { allowParse: false }), false);
+  assert.equal(playbackTrusted(entry, { playStatus: 'fail' }), false);
+  assert.equal(playbackTrusted({ mediaType: 'novel' }, null), true);
+});
+
 test('失败归因：凭证、网络、脚本、翻页和首屏空不能混成一个「异常」', () => {
   assert.equal(classifyFailure({ ok: false, error: '上游提示：缺少或错误的访问令牌' }), 'auth');
   assert.equal(classifyFailure({ ok: false, error: '超时 15000ms' }), 'network');
@@ -97,8 +108,25 @@ test('失败归因：凭证、网络、脚本、翻页和首屏空不能混成�
   assert.equal(classifyFailure({ ok: false, fail: ['paging'], paging: 'dup' }), 'paging_site');
   assert.equal(classifyFailure({ ok: false, fail: ['toc'], tocWhy: 'rule' }), 'toc');
   assert.equal(classifyFailure({ ok: false, items: 0, classes: 0 }), 'empty');
+  assert.equal(classifyFailure({ ok: true, searchError: '搜索页结构 0' }), 'search');
+  assert.equal(classifyFailure({ ok: true, searchError: '搜索规则解析失败' }), 'search');
+  // 搜索 0 条即使没有抛错，也要算搜索能力失败，不能静默通过
+  assert.equal(classifyFailure({ ok: true, items: 3, search: 0 }), 'search');
+  // 验证码/人机验证是站点限制，不能混进「修搜索规则」队列
+  assert.equal(classifyFailure({ ok: true, items: 3, search: 0, searchNote: '站内搜索需要验证码' }), 'site');
+  assert.equal(classifyFailure({ ok: true, items: 3, search: 0, siteNote: '源注释：站内搜索有 4 位图片验证码' }), 'site');
   assert.equal(classifyFailure({ ok: true, error: '忽略我' }), '');
   assert.equal(failureLabel('auth'), '需令牌/登录');
+  assert.equal(failureLabel('search'), '站内搜索失效');
+  assert.equal(failureLabel('site'), '站点限制');
+});
+
+test('体检：搜索 0 条是软失败，报告能看到但不会把源判死', () => {
+  const row = settleRow({ items: 5, classes: 1, search: 0, paging: 'ok', chapters: 2, body: 100 });
+  assert.equal(row.ok, true);
+  assert.equal(row.deepOk, false);
+  assert.ok(row.fail.includes('search'));
+  assert.ok(row.hardFail.includes('search') === false);
 });
 
 test('失败归因：汇总按数量倒序，且只算明确失败的行', () => {
@@ -121,6 +149,7 @@ test('处置分流：同样异常要落到不同工作队列', () => {
   assert.equal(dispositionOf('toc'), 'fix_rule');
   assert.equal(dispositionOf('content'), 'fix_rule');
   assert.equal(dispositionOf('detail'), 'fix_rule');
+  assert.equal(dispositionOf('search'), 'fix_rule');
   assert.equal(dispositionOf('network'), 'retry');
   assert.equal(dispositionOf('paging_site'), 'site');
   assert.equal(dispositionOf('empty'), 'review');
@@ -144,6 +173,17 @@ test('处置汇总：只算失败行，按工作优先级排序且数量守恒',
   assert.equal(out.find((x) => x.id === 'credential').count, 1);
   assert.equal(out.find((x) => x.id === 'retry').count, 1);
   assert.equal(out.find((x) => x.id === 'review').count, 1);
+});
+
+test('搜索失效：首页可用也要单独进修复组', () => {
+  const rows = {
+    a: { ok: true, items: 12, searchError: '搜索接口 500' },
+    b: { ok: true, items: 8, searchError: '' }
+  };
+  const groups = summarizeRepairGroups(rows);
+  assert.equal(groups.counts.search, 1);
+  assert.deepEqual(groups.groups.search, ['a']);
+  assert.equal(summarizeFailures(rows)[0].id, 'search');
 });
 
 test('凭证子类：已登录但失败、可登录、只能手填要分开', () => {
@@ -248,4 +288,12 @@ test('修复计划区分可 AI 修与只能人工处理', () => {
 test('影视源没有正文不算扣分：只按集数与已测项评分', () => {
   const video = healthScore({ mediaType: 'video', items: 20, classes: 1, search: 8, paging: 'ok', chapters: 24 });
   assert.equal(video, 100);
+});
+
+
+test('修源队列：搜索能力存在但回搜仍 0 条也要进队列', () => {
+  assert.equal(probeNeedsRepair({ status: 'alive', count: 12, searchCount: 0, caps: { search: true } }), true);
+  assert.equal(probeNeedsRepair({ status: 'alive', count: 12, searchCount: 3, caps: { search: true } }), false);
+  assert.equal(probeNeedsRepair({ status: 'alive', count: 12, searchCount: 0, caps: { search: false } }), false);
+  assert.equal(probeNeedsRepair({ status: 'dead', count: 0 }), true);
 });

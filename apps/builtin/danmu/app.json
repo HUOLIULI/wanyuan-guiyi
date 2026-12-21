@@ -52,5 +52,6 @@
       "path": "/api/v2/comment/{episodeId}",
       "desc": "取某一集的弹幕"
     }
-  ]
+  ],
+  "group": "playback"
 }

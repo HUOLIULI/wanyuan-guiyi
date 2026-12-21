@@ -93,7 +93,8 @@
     var url = $('#makeUrl').value.trim();
     if (!url) return toast('先填站点地址', true);
     busy(makeBtn, true); toast('探测中，约 10~40 秒');
-    api('/api/v1/ai/make', { method: 'POST', body: { url: url, keyword: $('#makeKw').value || '测试', register: true } })
+    var engine = ($('#makeEngine') && $('#makeEngine').value) || 'legado';
+    api('/api/v1/ai/make', { method: 'POST', body: { url: url, engine: engine, keyword: $('#makeKw').value || '测试', register: true } })
       .then(function(r){
         log('造源：' + url, r);
         var ok = r.ok && r.entry;

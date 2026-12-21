@@ -229,15 +229,19 @@
   // 照那个重建会把好源改坏
   $('#btnFixBatch').addEventListener('click', function(){
     var btn = this;
-    var mine = state.sources.filter(function(e){ return boardOf(e) === 'legado'; });
-    if (!mine.length) return toast('这个板块还没有源', true);
+    // 批量修后端同时支持 Legado 与采集规则 JSON；json-rule 在 boardOf 里归到 tvbox，
+    // 这里显式带上，否则规则源永远进不了批量修复。
+    var mine = state.sources.filter(function(e){
+      return boardOf(e) === 'legado' || e.engine === 'json-rule';
+    });
+    if (!mine.length) return toast('还没有可修的 Legado / 规则源', true);
     var scan = Math.min(mine.length, Number(prompt('先扫多少条？（逐条探活挑出坏的，扫 ' + mine.length + ' 条里的一部分）', String(Math.min(60, mine.length)))) || 0);
     if (!scan) return;
     var fix = Number(prompt('最多修几条？（每条都要重建规则并复验，建议 10）', '10')) || 0;
     if (!fix) return;
     busy(btn, true);
     toast('扫描中：' + scan + ' 条…');
-    api('/api/v1/ai/fix-batch', { method: 'POST', body: { board: 'legado', limit: scan, fixLimit: fix } })
+    api('/api/v1/ai/fix-batch', { method: 'POST', body: { limit: scan, fixLimit: fix, deep: Boolean($('#fixDeep') && $('#fixDeep').checked) } })
       .then(function(r){
         log('批量修', r);
         toast('扫 ' + r.scanned + ' 条，坏源 ' + r.broken + '：修好 ' + r.fixed + '，站点挂了 ' + r.siteDown + '，没修动 ' + r.failed);

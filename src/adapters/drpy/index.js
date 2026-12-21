@@ -12,6 +12,7 @@ import { parsePlayStrings, pickVod } from '../../core/vod.js';
 import { resolveUrl, stripTags } from '../../core/text.js';
 import { AppError, ErrorCode } from '../../core/errors.js';
 import { unpackScript } from '../../core/packed-script.js';
+import { playScheme } from '../../core/play-url.js';
 
 export class DrpyAdapter extends BaseAdapter {
   async init() {
@@ -324,7 +325,8 @@ export class DrpyAdapter extends BaseAdapter {
       }
     }
 
-    const url = /^https?:\/\//i.test(epId) ? epId : resolveUrl(this.host, epId);
+    // magnet/ed2k 是完整 URI，不能按相对路径拼到站点根上。
+    const url = playScheme(epId) !== 'http' ? epId : (/^https?:\/\//i.test(epId) ? epId : resolveUrl(this.host, epId));
     return makePlay({ url, parse: this.rule.play_parse ? 1 : 0, headers: this.requestHeaders(url) });
   }
 

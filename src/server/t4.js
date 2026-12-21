@@ -18,6 +18,8 @@ import { makePlay } from '../core/model.js';
 import { AppError, ErrorCode } from '../core/errors.js';
 import { sniffPlayable } from '../adapters/tvbox/sniff.js';
 import { resolvePlayPage } from '../core/playpage.js';
+import { moduleOffline, moduleInfoOf } from '../core/module-status.js';
+import { playScheme } from '../core/play-url.js';
 
 export const T4_ENGINE = 't4';
 
@@ -50,13 +52,16 @@ export function categoryOf(mediaType) {
   return MEDIA_CATEGORY[mediaType] || '影视';
 }
 
-export function buildT4Config({ registry, baseUrl, token = '', exclude = null, liveUrl = '', channel = '', group = '', parses = [] }) {
+export function buildT4Config({ registry, baseUrl, token = '', exclude = null, liveUrl = '', channel = '', group = '', parses = [], modules = null, searchOff = null }) {
   const sites = [];
   const used = new Set();
   // 按出口过滤：纯净出口永远不含圣人源；圣人出口只含圣人源
   for (const entry of registry.list({ enabled: true, channel, group: group || undefined })) {
-    if (exclude && exclude.has(entry.id)) continue; // 未测/失败/停用都进 exclude，不进默认配置
-    const caps = guessCapabilities(entry);
+    // 未测/失败/停用都进 exclude，不进默认配置
+    if (exclude && exclude.has(entry.id)) continue;
+    // 模块停了但源记录还在时，不能把 /m/<id>/ 的死地址继续导给壳子。
+    if (modules && entry.module && moduleOffline(modules, entry.module)) continue;
+    const caps = guessCapabilities(entry, searchOff);
     // 8 位 sha1 在几千个源时存在生日碰撞概率：撞了就逐步加长，保证不串源
     let key = '';
     for (let len = 8; len <= 20; len += 2) {
@@ -91,14 +96,27 @@ export function buildT4Config({ registry, baseUrl, token = '', exclude = null, l
   return { spider: '', sites, parses: Array.isArray(parses) ? parses : [], lives, wallpaper: '', flag: ['youku', 'qq', 'iqiyi', 'qiyi', 'letv', 'sohu', 'tudou', 'pptv', 'mgtv', 'wasu', 'bilibili'] };
 }
 
-function guessCapabilities(entry) {
-  if (entry.mediaType === 'video') return { search: true, category: true, home: true };
-  if (entry.engine === 'legado') {
-    const searchable = Boolean(entry.raw?.searchUrl);
-    // 没有 exploreUrl 也能靠「分类词 → 搜索」出内容
-    return { search: searchable, category: Boolean(entry.raw?.exploreUrl) || searchable, home: true };
-  }
-  return { search: true, category: true, home: true };
+function guessCapabilities(entry, searchOff = null) {
+  const caps = (() => {
+    if (entry.mediaType === 'video') {
+      // 猫源条目自带 searchable 标记（site.searchable === false）；以前这里固定 true，
+      // 把站方明确不支持搜索的源也导成了可搜索，壳子里点搜索永远是空。
+      return { search: entry.raw?.searchable !== false, category: true, home: true };
+    }
+    if (entry.engine === 'legado') {
+      const searchable = Boolean(entry.raw?.searchUrl);
+      // 没有 exploreUrl 也能靠「分类词 → 搜索」出内容
+      return { search: searchable, category: Boolean(entry.raw?.exploreUrl) || searchable, home: true };
+    }
+    // RSS 适配器只读列表，不执行 Legado 的 searchUrl JS；不要给壳子声明一个按下去必空的搜索能力。
+    if (entry.engine === 'legado-rss') {
+      return { search: false, category: true, home: true };
+    }
+    return { search: true, category: true, home: true };
+  })();
+  // 体检已经实测过「搜索 0 条 / 报错」的猫源，只关搜索，首页和分类照常可用。
+  if (searchOff && searchOff.has(entry.id)) caps.search = false;
+  return caps;
 }
 
 /** 只改「指向本机回环」的内部链接；上游自己的 localhost 地址不碰。 */
@@ -140,6 +158,10 @@ async function handleT4Inner(ctx, key, query, baseUrl = '') {
   const { registry, gateway } = ctx;
   const entry = findEntryByKey(registry, key);
   if (!entry) throw new AppError(ErrorCode.SOURCE_NOT_FOUND, `T4 源不存在：${key}`, 404);
+  if (entry.module && moduleOffline(ctx.modules, entry.module)) {
+    const mod = moduleInfoOf(ctx.modules, entry.module);
+    throw new AppError(ErrorCode.SOURCE_DISABLED, `来源模块未运行：${mod.name}（${mod.statusLabel}）`, 503);
+  }
   // 圣人源即便被猜到 key，出口没开也不给数据：闸门必须落在数据出口上，不能只藏配置
   if (entry.channel === 'adult' && ctx.channels && !ctx.channels.isOpen('adult')) {
     throw new AppError(ErrorCode.FORBIDDEN, `圣人出口未启用：${ctx.channels.state.adult.reason || ''}`, 403);
@@ -229,7 +251,8 @@ function splitPlayTarget(raw) {
   const i = s.indexOf('$');
   if (i < 0) return s;
   const tail = s.slice(i + 1);
-  return /^https?:\/\//i.test(tail) ? tail : s;
+  // 磁力/ed2k/thunder 也是播放地址，只是不是 HTTP；不能因为不是 http 就退回整串。
+  return playScheme(tail) !== 'http' ? tail : s;
 }
 
 /**
@@ -300,6 +323,13 @@ export async function playResponse(ctx, sourceId, params, entry, baseUrl = '') {
   let playUrl = play.url || '';
   let playParse = Number(play.parse) || 0;
   const headers = { ...(play.headers || {}) };
+
+  // 磁力/ed2k 不是 HTTP 流：原样交给壳子，别再做播放页嗅探或 JX 解析。
+  // 服务端不做 BT 下载/转码，能力边界明确标在 protocol 上。
+  const protocol = playScheme(playUrl);
+  if (protocol !== 'http') {
+    return { parse: 0, url: playUrl, header: {}, flag, protocol };
+  }
 
   // 出口层兜底：适配器没解析、地址又不像媒体流（无 .m3u8/.mp4 后缀）的，在这里再试一次
   // 抠播放页里的直链。抠到就直接播（少一跳），抠不到才交给壳子的解析器。
@@ -458,7 +488,10 @@ export async function detailVod(ctx, detail, entry, baseUrl, key, { sniff = snif
 
   // 每条线路嗅探第一集就够（结果有 5 分钟缓存），判错也只错一条线路
   const kinds = await Promise.all(
-    lines.map((l) => (l.episodes[0]?.url ? sniff(l.episodes[0].url) : Promise.resolve('unknown')))
+    lines.map((l) => {
+      const first = l.episodes[0]?.url || '';
+      return playScheme(first) !== 'http' ? Promise.resolve('client') : (first ? sniff(first) : Promise.resolve('unknown'));
+    })
   );
   if (!kinds.includes('page')) return vod;
 

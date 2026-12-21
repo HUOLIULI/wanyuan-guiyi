@@ -26,6 +26,11 @@ export const MODULE_GROUPS = [
   { id: 'core', label: '内核', order: 10, desc: '拆不掉的部分：套件本体、源管理双出口' },
   { id: 'sources', label: '内容源', order: 20, desc: '按分类组织的源包' },
   { id: 'service', label: '增强服务', order: 30, desc: '独立子进程，通过 /m/<id>/ 接入' },
+  // 下面三组只是「逻辑归组」：页面收成短剧/音乐/播放三块，
+  // 底层仍保留独立模块和各自的上游仓库，不能为了少几张卡把进程硬并了。
+  { id: 'drama', label: '短剧增强', order: 31, desc: '聚多多与红果网关，按主用/兜底分工' },
+  { id: 'music', label: '音乐增强', order: 32, desc: 'LX 曲库与多平台音乐解析，前端统一入口' },
+  { id: 'playback', label: '播放增强', order: 33, desc: '弹幕等旁路能力，挂了不影响主播放' },
   { id: 'plugin', label: '设备插件', order: 40, desc: '架构相关，只在对应设备上可用' },
   { id: 'adult', label: '圣人专区', short: '圣人', order: 90, desc: '默认关闭，出口独立' }
 ];

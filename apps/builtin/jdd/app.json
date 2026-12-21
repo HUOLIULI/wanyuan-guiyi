@@ -109,5 +109,6 @@
       "desc": "运行状态与模式"
     }
   ],
-  "rewriteUrls": true
+  "rewriteUrls": true,
+  "group": "drama"
 }

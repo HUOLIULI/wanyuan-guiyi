@@ -9,6 +9,7 @@
 import { hostLabel } from '../core/http.js';
 import { AppError, ErrorCode } from '../core/errors.js';
 import { probeEntry } from '../repo/probe.js';
+import { isJsonRule, normalizeRule } from '../adapters/json-rule/rules.js';
 import { generateSource, verifySource } from './generator.js';
 import { chatJsonResult, aiSettings, AI_SYSTEM_PROMPT } from './provider.js';
 import { triageFailure, Cause } from './triage.js';
@@ -21,11 +22,21 @@ export async function diagnoseSource(entry, { config = {}, keyword = '测试', l
   const failing = [];
   if (probe.status !== 'alive' && probe.status !== 'slow') {
     failing.push(probe.stage === 'init' ? 'init' : 'search');
-  } else if (probe.detail) {
+  } else {
     const caps = probe.caps || {};
-    if (caps.detail && !(probe.detail.chapters > 0 || probe.detail.lines > 0)) failing.push('detail');
-    if (caps.content && probe.detail.chapters > 0 && !probe.detail.contentLength) failing.push('content');
-    if (caps.play && probe.detail.lines > 0 && !probe.detail.playUrl) failing.push('play');
+    // 搜索接口报错，或首页有内容但搜索回搜仍 0 条：都算搜索能力没恢复。
+    // 不能用单个关键词 0 条直接判定，probeEntry 已用首页真实标题回搜过一次。
+    if (caps.search && (probe.searchError || (Number(probe.count) > 0 && !Number(probe.searchCount)))) {
+      failing.push('search');
+    }
+    if (probe.detail) {
+      if (caps.detail && !(probe.detail.chapters > 0 || probe.detail.lines > 0)) failing.push('detail');
+      // 详情有目录不等于 ruleToc 可用：目录可能是详情顺带返回的，
+      // 真正点“目录”走的是 ruleToc。这里必须把单独的 toc 结果算进去。
+      if (caps.toc && !(probe.detail.tocChapters > 0)) failing.push('toc');
+      if (caps.content && (probe.detail.chapters > 0 || probe.detail.tocChapters > 0) && !probe.detail.contentLength) failing.push('content');
+      if (caps.play && probe.detail.lines > 0 && !probe.detail.playUrl) failing.push('play');
+    }
   }
   return { ...probe, failing };
 }
@@ -34,6 +45,143 @@ export async function diagnoseSource(entry, { config = {}, keyword = '测试', l
  * 修一个源。
  * @param {object} opts {entry, registry, gateway, skills, config, keyword, dryRun, logger, client}
  */
+const JSON_RULE_SYSTEM_PROMPT = `你是影视采集规则 JSON（海阔/香雅情）修复器。只输出 JSON，不要 Markdown，不要解释。
+规则常见的三类写法：
+1) 中文切片：站名/主页url/数组/标题/链接/播放数组/播放列表，值里用 A&&B、*、[替换:甲*乙]、[不包含:词]。
+2) 英文 jsoup：title/class_url/cat_arr_rule/cat_title/cat_url/sea_*/tab_*/epi_*，值是 selector&&attr 或 scope&&selector。
+3) 中文 jsoup：规则名/分类链接/分类列表数组规则/线路列表数组规则/播放列表数组规则/选集列表数组规则。
+只根据给出的当前规则和真实 HTML 样本修改，不编造站点字段。保持原有键名和写法；只输出完整规则对象，不要省略原有可用字段。
+输入里的 sampleHtml 是首页/失败页样本，detailSampleHtml 是详情页样本，searchSampleHtml 是搜索页样本；修线路/选集时优先对照 detailSampleHtml，修搜索时优先对照 searchSampleHtml。`;
+
+/** AI 可能返回 {rule:{...}} / {source:{...}}，统一取出规则对象。 */
+function unwrapJsonRule(data) {
+  if (!data || typeof data !== 'object') return null;
+  if (data.rule && typeof data.rule === 'object') return data.rule;
+  if (data.source && typeof data.source === 'object') return data.source;
+  return data;
+}
+
+/** 合并 AI 返回的 JSON 规则补丁；保留原规则里 AI 没提到的字段。 */
+export function mergeJsonRule(base = {}, patch = {}) {
+  const raw = unwrapJsonRule(patch) || {};
+  const left = normalizeRule(base || {});
+  const right = normalizeRule(raw || {});
+  const out = { ...left, ...right };
+  if (left._jsoup && right._jsoup === undefined) out._jsoup = true;
+  return out;
+}
+
+/** 规则源修复后的验收口径：至少能出列表；原失败在详情/播放时，对应能力也必须真的恢复。 */
+export function jsonRuleProbePasses(probe = {}, before = {}) {
+  if (!['alive', 'slow'].includes(probe.status) || !(Number(probe.count) > 0)) return false;
+  const failing = Array.isArray(before.failing) ? before.failing : [];
+  if (failing.includes('search') && !(Number(probe.searchCount) > 0)) return false;
+  if (failing.includes('detail') && !((probe.detail?.chapters || 0) > 0 || (probe.detail?.lines || 0) > 0)) return false;
+  if (failing.includes('play') && !probe.detail?.playUrl) return false;
+  return true;
+}
+
+/**
+ * 修一条 json-rule：把当前规则、失败阶段、真实 HTML 交给模型，
+ * 每轮都用 probeEntry 真跑一遍；只有真的恢复才写回，不拿“模型说修好了”当结果。
+ */
+async function fixJsonRule({ entry, before, triage, registry, gateway, config = {}, keyword = '测试', dryRun = false, logger = null } = {}) {
+  const raw = normalizeRule(entry?.raw || {});
+  if (!isJsonRule(raw)) {
+    return { ok: false, changed: false, cause: Cause.SOURCE, reason: '不是可识别的采集规则 JSON', before, triage, patch: null };
+  }
+  const settings = aiSettings(config);
+  if (!settings.enabled) {
+    return { ok: false, changed: false, cause: Cause.SOURCE, reason: 'AI 未配置，无法修采集规则 JSON', before, triage, patch: null };
+  }
+  const sample = String(before?.htmlSample || triage?.htmlSample || '').slice(0, 4000);
+  const detailSample = String(before?.detailHtml || triage?.detailHtml || '').slice(0, 4000);
+  const searchSample = String(before?.searchHtml || triage?.searchHtml || '').slice(0, 4000);
+  if (!sample && !detailSample && !searchSample) {
+    return { ok: false, changed: false, cause: Cause.SOURCE, reason: '没有拿到失败页面的 HTML 样本，不能盲改规则', before, triage, patch: null };
+  }
+
+  let current = raw;
+  let lastProbe = before;
+  let lastError = '';
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const payload = {
+      current,
+      failing: before?.failing || [],
+      searchUrl: before?.searchUrl || '',
+      stage: before?.stage || '',
+      error: before?.error || '',
+      sampleHtml: sample,
+      detailSampleHtml: detailSample,
+      searchSampleHtml: searchSample,
+      attempt,
+      lastFailure: {
+        status: lastProbe?.status || '',
+        stage: lastProbe?.stage || '',
+        error: lastProbe?.error || lastError || '',
+        detail: lastProbe?.detail || null
+      }
+    };
+    const result = await chatJsonResult(
+      [
+        { role: 'system', content: JSON_RULE_SYSTEM_PROMPT },
+        {
+          role: 'user',
+          content: `请修复这份采集规则 JSON。只输出完整规则对象，不要输出 Markdown。输入：\n${JSON.stringify(payload)}\n`
+        }
+      ],
+      { config }
+    );
+    if (!result.data) {
+      lastError = result.error || '模型未返回有效 JSON';
+      continue;
+    }
+    const candidate = mergeJsonRule(current, result.data);
+    if (!isJsonRule(candidate)) {
+      lastError = '模型返回的对象不是可识别的采集规则 JSON';
+      continue;
+    }
+    const probe = await probeEntry(
+      { ...entry, engine: 'json-rule', raw: candidate },
+      { config, keyword, deep: true, logger }
+    );
+    if (jsonRuleProbePasses(probe, before)) {
+      const changed = JSON.stringify(candidate) !== JSON.stringify(raw);
+      if (!dryRun && registry) {
+        await registry.register({ ...entry, raw: candidate, origin: entry.origin || 'ai-fix' });
+        gateway?.invalidate?.(entry.id);
+      }
+      return {
+        ok: true,
+        changed,
+        usedAI: true,
+        aiAttempts: attempt,
+        aiError: '',
+        cause: Cause.SOURCE,
+        reason: changed ? `采集规则 JSON 修复成功（第 ${attempt} 轮）` : '原规则重新验证通过',
+        before,
+        after: probe,
+        patch: changed ? candidate : null,
+        source: candidate
+      };
+    }
+    lastProbe = probe;
+    lastError = probe.error || `验证未通过：${probe.status}/${probe.stage}`;
+  }
+
+  return {
+    ok: false,
+    changed: false,
+    usedAI: true,
+    aiError: lastError,
+    cause: Cause.SOURCE,
+    reason: `采集规则 JSON 修复未通过：${lastError || '验证失败'}`,
+    before,
+    after: lastProbe,
+    patch: null
+  };
+}
+
 export async function fixSource({
   entry,
   registry = null,
@@ -47,8 +195,8 @@ export async function fixSource({
 } = {}) {
   if (!entry) throw new AppError(ErrorCode.BAD_REQUEST, '缺少源', 400);
   const engine = String(entry.engine || '');
-  if (!engine.startsWith('legado')) {
-    throw new AppError(ErrorCode.UNSUPPORTED, `当前只支持修复 Legado 书源/订阅源，收到 ${engine || '未知引擎'}`, 400);
+  if (!engine.startsWith('legado') && engine !== 'json-rule') {
+    throw new AppError(ErrorCode.UNSUPPORTED, `当前只支持修复 Legado 书源/订阅源与采集规则 JSON，收到 ${engine || '未知引擎'}`, 400);
   }
 
   const raw = entry.raw || {};
@@ -68,6 +216,11 @@ export async function fixSource({
     logger
   });
   if (!before.htmlSample && triage.htmlSample) before.htmlSample = triage.htmlSample;
+  if (!before.detailHtml && triage.detailHtml) before.detailHtml = triage.detailHtml;
+  if (!before.searchHtml && triage.searchHtml) before.searchHtml = triage.searchHtml;
+  if (!before.searchUrl && triage.searchUrl) before.searchUrl = triage.searchUrl;
+  if (!before.searchHtml && triage.searchHtml) before.searchHtml = triage.searchHtml;
+  if (!before.searchUrl && triage.searchUrl) before.searchUrl = triage.searchUrl;
   if (triage.cause === Cause.SITE) {
     logger?.warn?.('站点侧故障，跳过重建', { id: entry.id, note: triage.note });
     return {
@@ -81,6 +234,10 @@ export async function fixSource({
     };
   }
 
+  if (engine === 'json-rule') {
+    return fixJsonRule({ entry, before, triage, registry, gateway, config, keyword, dryRun, logger });
+  }
+
   const siteUrl = raw.bookSourceUrl || raw.rssSourceUrl || entry.url || entry.file || '';
   if (!siteUrl) throw new AppError(ErrorCode.BAD_REQUEST, '源缺少站点地址，无法重建', 400);
 
@@ -89,7 +246,7 @@ export async function fixSource({
   try {
     rebuilt = await generateSource({
       url: siteUrl,
-      searchUrl: usableSearchUrl(raw.searchUrl) ? raw.searchUrl : '',
+      searchUrl: usableSearchUrl(triage.searchUrl) ? triage.searchUrl : usableSearchUrl(raw.searchUrl) ? raw.searchUrl : '',
       name: raw.bookSourceName || entry.name || '',
       mediaType: entry.mediaType || 'novel',
       keyword,
@@ -106,6 +263,9 @@ export async function fixSource({
   }
 
   let merged = mergeRules(raw, rebuilt.source);
+  // 搜索路径迁移时，triage 已经验证过新入口能出列表；原 searchUrl 虽然“格式可用”，
+  // 但实际 404。这里必须让迁移入口覆盖旧值，否则重建规则还是拿旧 404 地址去验。
+  if (triage.searchUrl) merged.searchUrl = triage.searchUrl;
   let verify = await verifySource(merged, { keyword });
 
   // 启发式仍不过，交给 LLM 兜底：最多两轮，第二轮带上第一轮失败原因和步骤，
@@ -284,6 +444,8 @@ export async function aiPatch(rules, { before, rebuilt, config, attempt = 1, fee
     current: pickRules(rules),
     reference: pickRules(rebuilt),
     sampleHtml: String(before.htmlSample || '').slice(0, 3000),
+    searchSampleHtml: String(before.searchHtml || '').slice(0, 3000),
+    searchUrl: String(before.searchUrl || '').slice(0, 500),
     attempt,
     lastFailure: feedback
   };

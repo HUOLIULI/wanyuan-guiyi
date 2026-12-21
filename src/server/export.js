@@ -16,7 +16,7 @@
  *   - ?channel=adult / ?channel=all 必须圣人出口已开，否则 403
  */
 import { AppError, ErrorCode } from '../core/errors.js';
-import { loadHealth, untrustedSourceIds } from './health.js';
+import { loadHealth, untrustedSourceIds, catSearchMissingIds } from './health.js';
 import { buildT4Config } from './t4.js';
 import { buildDsConfig } from './site-api.js';
 import { boardOf } from '../core/registry.js';
@@ -78,7 +78,9 @@ export function exportTvbox(ctx, opts = {}) {
     baseUrl: opts.baseUrl || '',
     token: opts.token || '',
     liveUrl: opts.liveUrl || '',
-    parses: ctx.jx?.t4Parses({ baseUrl: opts.baseUrl || '', token: opts.token || '' }) || []
+    parses: ctx.jx?.t4Parses({ baseUrl: opts.baseUrl || '', token: opts.token || '' }) || [],
+    modules: ctx.modules,
+    searchOff: opts.searchOff || null
   });
 }
 
@@ -89,7 +91,9 @@ export function exportT4(ctx, opts = {}) {
     baseUrl: opts.baseUrl || '',
     token: opts.token || '',
     liveUrl: opts.liveUrl || '',
-    parses: ctx.jx?.t4Parses({ baseUrl: opts.baseUrl || '', token: opts.token || '' }) || []
+    parses: ctx.jx?.t4Parses({ baseUrl: opts.baseUrl || '', token: opts.token || '' }) || [],
+    modules: ctx.modules,
+    searchOff: opts.searchOff || null
   });
 }
 
@@ -170,9 +174,13 @@ export async function exportOptions(ctx, q, { baseUrl = '', forcedChannel = '' }
   const play = String(q.get('play') || '').toLowerCase();
   const requirePlay = play === '1' ? true : play === '0' ? false : Boolean(ctx.config?.quality?.requirePlayForVideo);
   const allowParse = ctx.config?.quality?.allowNeedsParse !== false;
-  // 只有 only=ok 才需要读体检明细；trusted 直接要 untrusted 集合。
-  const health = only === 'ok' ? (await loadHealth(ctx).catch(() => null))?.sources || null : null;
-  const exclude = quality === 'all' && !requirePlay ? null : await untrustedSourceIds(ctx, { requirePlay, allowParse });
+  // 体检明细一次读出，同时给 only=ok 和猫源搜索闸门用，避免每个导出读两遍。
+  const healthData = await loadHealth(ctx).catch(() => null);
+  const healthRows = healthData?.sources || {};
+  const searchOff = catSearchMissingIds(healthRows);
+  const exclude = quality === 'all' && !requirePlay
+    ? null
+    : await untrustedSourceIds(ctx, { requirePlay, allowParse, rows: healthRows });
   return {
     board: String(q.get('board') || ''),
     group: String(q.get('group') || ''),
@@ -180,7 +188,8 @@ export async function exportOptions(ctx, q, { baseUrl = '', forcedChannel = '' }
     only,
     includeDisabled,
     channel: rawChannel,
-    health,
+    health: only === 'ok' ? healthRows : null,
+    searchOff,
     exclude,
     requirePlay,
     allowParse,

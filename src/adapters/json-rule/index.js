@@ -11,6 +11,7 @@ import { mergeHeaders } from '../../core/headers.js';
 import { decodeBuffer } from '../../core/http.js';
 import { resolvePlayPage } from '../../core/playpage.js';
 import { sniffPlayable } from '../tvbox/sniff.js';
+import { playScheme } from '../../core/play-url.js';
 import { AppError, ErrorCode } from '../../core/errors.js';
 import {
   isJsonRule,
@@ -25,6 +26,7 @@ import {
   extractFirstVariant,
   extractOne,
   extractField,
+  extractLabeledMeta,
   cleanText,
   parseHeaders,
   buildCategoryUrl,
@@ -94,8 +96,34 @@ export class JsonRuleAdapter extends BaseAdapter {
   #joinLink(prefix, link, suffix) {
     const raw = String(link || '').trim();
     if (!raw) return '';
-    if (/^https?:\/\//i.test(raw)) return raw;
+    if (/^(?:https?:)?\/\//i.test(raw)) return raw;
     return `${prefix || ''}${raw}${suffix || ''}`;
+  }
+
+  /** 列表链接的前后缀：分类/首页/搜索各有一套字段。 */
+  #itemLink(link, { search = false, home = false } = {}) {
+    const prefix = search
+      ? this.rule['搜索前缀'] || ''
+      : home
+        ? this.rule['首页前缀'] || this.rule['链接前缀'] || ''
+        : this.rule['链接前缀'] || '';
+    const suffix = search
+      ? this.rule['搜索后缀'] || ''
+      : home
+        ? this.rule['首页后缀'] || this.rule['链接后缀'] || ''
+        : this.rule['链接后缀'] || '';
+    return this.#joinLink(prefix, link, suffix);
+  }
+
+  /** 某个字段既可能是 jsoup 选择器，也可能是切片规则，按源类型兜底。 */
+  #field(text, ...rules) {
+    for (const rule of rules) {
+      if (!rule) continue;
+      const bySelector = this.rule._jsoup ? selectOne(text, rule) : '';
+      const got = bySelector || extractField(text, rule);
+      if (got) return cleanText(got);
+    }
+    return '';
   }
 
   #itemsJsoup(html, { mode = 'list' } = {}) {
@@ -126,8 +154,7 @@ export class JsonRuleAdapter extends BaseAdapter {
       const link = selectOne(chunk, linkRule || '');
       if (!title || !link) continue;
       const prefix = (search && this.rule['搜索前缀']) || this.rule['链接前缀'] || '';
-      const suffix = (search && this.rule['搜索后缀']) || this.rule['链接后缀'] || '';
-      const href = resolveUrl(this.base, this.#joinLink(prefix, link, suffix));
+      const href = resolveUrl(this.base, this.#itemLink(link, { search, home }));
       if (!href) continue;
       const coverRule = search ? this.rule['搜索图片'] : home ? this.rule['首页图片'] : this.rule['图片'];
       const cover =
@@ -152,6 +179,7 @@ export class JsonRuleAdapter extends BaseAdapter {
   #items(html, { mode = 'list' } = {}) {
     if (this.rule._jsoup) return this.#itemsJsoup(html, { mode });
     const search = mode === 'search';
+    const home = mode === 'home';
     const pre = this.#slice(html, search ? this.rule['搜索二次截取'] : this.rule['二次截取']);
     const arrayRule = (search && this.rule['搜索数组']) || this.rule['数组'];
     if (!arrayRule) return [];
@@ -169,7 +197,7 @@ export class JsonRuleAdapter extends BaseAdapter {
         this.rule['链接']
       );
       if (!title || !link) continue;
-      const href = resolveUrl(this.base, link);
+      const href = resolveUrl(this.base, this.#itemLink(link, { search, home }));
       if (!href) continue;
       const cover = extractField(
         chunk,
@@ -189,6 +217,65 @@ export class JsonRuleAdapter extends BaseAdapter {
           cover: resolveUrl(this.base, cover),
           remarks,
           lastChapter: remarks,
+          extra: { page: href }
+        })
+      );
+    }
+    return out;
+  }
+
+  #pageCount(items, page, template) {
+    const hasPageToken = /\{(?:catePg|cstePg|pg|page|SearchPg|searchPg)\}/i.test(String(template || ''));
+    return items.length && hasPageToken ? (Number(page) || 1) + 1 : Number(page) || 1;
+  }
+
+
+  /** 有些源搜索模式为 0：接口直接返回 JSON，列表在指定数组里，不是 HTML。 */
+  #searchJson(text) {
+    let data = null;
+    try {
+      data = parseJsonRuleText(text);
+    } catch {
+      return [];
+    }
+    if (!data || typeof data !== 'object') return [];
+    const pickPath = (obj, path) => {
+      let cur = obj;
+      for (const key of String(path || '').split(/[.\[\]]+/).filter(Boolean)) {
+        if (cur == null) return null;
+        cur = Array.isArray(cur) && /^\d+$/.test(key) ? cur[Number(key)] : cur[key];
+      }
+      return cur;
+    };
+    const path = this.rule['搜索数组'] || this.rule['sea_arr_rule'] || 'list';
+    let list = Array.isArray(data) ? data : pickPath(data, path);
+    if (!Array.isArray(list)) list = data.list || data.data?.list || data.data || data.result;
+    if (!Array.isArray(list)) return [];
+    const titleField = this.rule['搜索标题'] || this.rule['sea_title'] || 'title';
+    const linkField = this.rule['搜索链接'] || this.rule['sea_url'] || 'url';
+    const picField = this.rule['搜索图片'] || this.rule['sea_pic'] || 'pic';
+    const remarkField = this.rule['搜索副标题'] || this.rule['sea_desc'] || 'desc';
+    const field = (item, rule) => {
+      if (!item || typeof item !== 'object') return '';
+      const key = String(rule || '').includes('&&') ? String(rule).split('&&').pop() : String(rule || '');
+      const got = key ? item[key] : '';
+      return got == null ? '' : cleanText(String(got));
+    };
+    const out = [];
+    for (const item of list.slice(0, 100)) {
+      const title = field(item, titleField);
+      const link = field(item, linkField);
+      if (!title || !link) continue;
+      const href = resolveUrl(this.base, this.#itemLink(link, { search: true }));
+      if (!href) continue;
+      out.push(
+        makeMedia({
+          id: href,
+          sourceId: this.id,
+          title,
+          cover: resolveUrl(this.base, field(item, picField) || ''),
+          remarks: field(item, remarkField),
+          lastChapter: field(item, remarkField),
           extra: { page: href }
         })
       );
@@ -218,8 +305,15 @@ export class JsonRuleAdapter extends BaseAdapter {
   async category({ id = '', page = 1, filters = {} } = {}) {
     const url = buildCategoryUrl(this.rule, { id, page, filters });
     if (!url) throw this.unsupported('category');
-    const { text } = await this.#fetch(resolveUrl(this.base, url));
-    return makeList({ items: this.#items(text), page: Number(page) || 1, pageCount: Number(page) || 1 });
+    const { text, url: finalUrl } = await this.#fetch(resolveUrl(this.base, url));
+    const items = this.#items(text);
+    return makeList({
+      items,
+      page: Number(page) || 1,
+      pageCount: this.#pageCount(items, page, this.rule['分类url']),
+      rawLen: Buffer.byteLength(text || ''),
+      url: finalUrl
+    });
   }
 
   async search({ keyword = '', page = 1 } = {}) {
@@ -238,11 +332,20 @@ export class JsonRuleAdapter extends BaseAdapter {
         ? fillTemplate(template, { wd: keyword, word: keyword, key: keyword, pg: page, page })
         : new URLSearchParams({ wd: keyword, searchword: keyword, page: String(page), pg: String(page) }).toString();
     }
-    const { text } = await this.#fetch(url, { method: postMark || mode === '2' ? 'POST' : 'GET', body, headers });
+    const { text, url: finalUrl } = await this.#fetch(url, {
+      method: postMark || mode === '2' ? 'POST' : 'GET',
+      body,
+      headers
+    });
+    let items = this.#items(text, { mode: 'search' });
+    const jsonMode = String(this.rule['搜索截取模式'] ?? this.rule['search_mode'] ?? '1') === '0';
+    if (!items.length && (jsonMode || /^\s*[\[{]/.test(text))) items = this.#searchJson(text);
     return makeList({
-      items: this.#items(text, { mode: 'search' }),
+      items,
       page: Number(page) || 1,
-      pageCount: Number(page) || 1
+      pageCount: this.#pageCount(items, page, this.rule['搜索url']),
+      rawLen: Buffer.byteLength(text || ''),
+      url: finalUrl
     });
   }
 
@@ -255,7 +358,10 @@ export class JsonRuleAdapter extends BaseAdapter {
         const name = selectOne(chunk, this.rule['播放标题'] || 'a&&Text');
         const link = selectOne(chunk, this.rule['播放链接'] || 'a&&href');
         if (!link) continue;
-        const url = resolveUrl(pageUrl, this.#joinLink(this.rule['播放前缀'] || '', link, this.rule['播放后缀'] || ''));
+        const url = resolveUrl(
+          pageUrl,
+          this.#joinLink(this.rule['播放前缀'] || '', link, this.rule['播放后缀'] || '')
+        );
         if (!url) continue;
         episodes.push({ name: cleanText(name) || `第${episodes.length + 1}集`, url });
       }
@@ -277,7 +383,10 @@ export class JsonRuleAdapter extends BaseAdapter {
         const name = extractField(chunk, this.rule['播放标题'], '>&&<');
         const link = extractField(chunk, this.rule['播放链接'], this.rule['链接']);
         if (!link) continue;
-        const url = resolveUrl(pageUrl, link);
+        const url = resolveUrl(
+          pageUrl,
+          this.#joinLink(this.rule['播放前缀'] || '', link, this.rule['播放后缀'] || '')
+        );
         if (!url) continue;
         episodes.push({ name: name || `第${episodes.length + 1}集`, url });
       }
@@ -304,6 +413,32 @@ export class JsonRuleAdapter extends BaseAdapter {
       out.push({ name: cleanText(title) || `第${out.length + 1}集`, url });
     }
     return out;
+  }
+
+  #detailMeta(text) {
+    const pick = (rule) => this.#field(text, rule);
+    const cleanMeta = (value) =>
+      cleanText(value)
+        .replace(/^(主演|导演|类型|地区|年代|简介)[：:]\s*/, '')
+        .replace(/[\/|◉]+$/, '')
+        .trim();
+    const tagsText =
+      cleanMeta(extractLabeledMeta(text, '类型')) || cleanMeta(pick(this.rule['影片类型']));
+    const tagList = tagsText
+      .split(/[\/|,，、]/)
+      .map((one) => one.trim())
+      .filter(Boolean);
+    return {
+      intro: cleanMeta(pick(this.rule['简介'])) || cleanMeta(extractLabeledMeta(text, '简介', { limit: 500 })),
+      year:
+        cleanMeta(pick(this.rule['年份'])) ||
+        cleanMeta(pick(this.rule['影片年代'])) ||
+        cleanMeta(extractLabeledMeta(text, '年代')) ||
+        cleanMeta(extractLabeledMeta(text, '年份')),
+      area: cleanMeta(pick(this.rule['地区'])) || cleanMeta(pick(this.rule['影片地区'])) || cleanMeta(extractLabeledMeta(text, '地区')),
+      author: cleanMeta(pick(this.rule['演员'])) || cleanMeta(extractLabeledMeta(text, '主演')),
+      tags: tagList
+    };
   }
 
   async detail({ url = '' } = {}) {
@@ -338,35 +473,50 @@ export class JsonRuleAdapter extends BaseAdapter {
       throw new AppError(ErrorCode.PARSE_ERROR, `采集规则没有解析出播放线路：${this.title}`, 502);
     }
     const rawTitle =
-      extractField(text, 'property="og:title" content="&&"', 'name="title" content="&&"') ||
-      extractField(text, '<title>&&</title>') ||
+      this.#field(text, 'property="og:title" content="&&"', 'name="title" content="&&"') ||
+      this.#field(text, '<h1>&&</h1>', 'h1&&Text') ||
+      this.#field(text, '<title>&&</title>') ||
       this.title;
     const title =
       cleanText(String(rawTitle).split(/[_|｜]|详情介绍|在线观看/)[0]) || this.title;
     const cover =
-      extractField(text, 'property="og:image" content="&&"', 'name="og:image" content="&&"') ||
+      this.#field(text, 'property="og:image" content="&&"', 'name="og:image" content="&&"') ||
       (this.rule._jsoup ? selectOne(text, '#dede_content img&&src') : '');
-    const intro = extractField(text, this.rule['简介'], 'class="desc">&&</');
+    const meta = this.#detailMeta(text);
+    const intro = meta.intro || this.#field(text, 'class="desc">&&</');
     return makeDetail({
       id: pageUrl,
       sourceId: this.id,
       title,
       cover: resolveUrl(pageUrl, cover),
       intro: cleanText(intro),
+      year: /^\d{4}$/.test(meta.year) ? meta.year : '',
+      area: meta.area,
+      author: meta.author === '未知' ? '' : meta.author,
+      tags: meta.tags,
       lines
     });
   }
 
   async play({ id, flag } = {}) {
     if (!id) throw new AppError(ErrorCode.BAD_REQUEST, '缺少播放地址', 400);
+    if (playScheme(id) !== 'http') return makePlay({ url: String(id), parse: 0, headers: {} });
     const pageUrl = resolveUrl(this.base, id);
     if (!pageUrl) throw new AppError(ErrorCode.BAD_REQUEST, '播放地址不合法', 400);
+    const playHeaders = mergeHeaders(
+      this.requestHeaders(pageUrl),
+      parseHeaders(this.rule['播放请求头'])
+    );
 
     if (this.rule['跳转播放链接']) {
       const { text } = await this.#fetch(pageUrl);
-      const direct = extractField(text, this.rule['跳转播放链接']);
-      if (direct && /^https?:\/\//i.test(direct)) {
-        return makePlay({ url: direct, parse: 0, headers: this.requestHeaders(pageUrl), format: flag || '' });
+      // 有的播放页把地址放在「播放二次截取」范围里，先缩范围再取，避免命中页面别处的同名变量。
+      const scoped = this.#slice(text, this.rule['播放二次截取']);
+      const rawDirect = this.#field(scoped, this.rule['跳转播放链接']);
+      const direct = resolveUrl(pageUrl, rawDirect);
+      if (direct && direct !== pageUrl) {
+        const mediaLike = /\.(?:m3u8|mp4|flv|m4a|mp3|ts|mkv)(?:[?#]|$)/i.test(direct);
+        return makePlay({ url: direct, parse: mediaLike ? 0 : 1, headers: playHeaders, format: flag || '' });
       }
     }
 
@@ -374,7 +524,7 @@ export class JsonRuleAdapter extends BaseAdapter {
     if (kind === 'page' || kind === 'unknown') {
       const direct = await resolvePlayPage(pageUrl, { client: this.client });
       if (direct && direct !== pageUrl) {
-        return makePlay({ url: direct, parse: 0, headers: this.requestHeaders(pageUrl), format: flag || '' });
+        return makePlay({ url: direct, parse: 0, headers: playHeaders, format: flag || '' });
       }
     }
     const parseUrl = String(this.rule['解析'] || '').trim();
@@ -382,14 +532,14 @@ export class JsonRuleAdapter extends BaseAdapter {
       return makePlay({
         url: /^https?:\/\//i.test(parseUrl) ? parseUrl + pageUrl : pageUrl,
         parse: 1,
-        headers: this.requestHeaders(pageUrl),
+        headers: playHeaders,
         format: flag || ''
       });
     }
     return makePlay({
       url: pageUrl,
       parse: kind === 'page' || kind === 'unknown' ? 1 : 0,
-      headers: this.requestHeaders(pageUrl),
+      headers: playHeaders,
       format: flag || ''
     });
   }

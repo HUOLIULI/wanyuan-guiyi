@@ -15,6 +15,7 @@ import {
 import { makeMedia, makeList, makeDetail, makeContent, MediaType } from '../../core/model.js';
 import { cleanTitle, extractImages, stripTags, sanitizeHtml } from '../../core/text.js';
 import { resolveUrl as baseResolveUrl } from '../../core/text.js';
+import { parseSearchRequest, fillSearchRequest, encodeSearchKeyword } from './search-request.js';
 
 /** 预热用的分类词：跳过「全部 / 最新 / 完本」这种搜不出东西的泛词。 */
 const GENERIC_CLASS = /^(全部|最新|最近更新|完本|完结|全本|排行|推荐)$/;
@@ -50,6 +51,13 @@ export function parseDataState(url) {
   } catch {
     return null;
   }
+}
+
+const PSEUDO_HREF = /^\s*(?:javascript:|#|void\(|about:)/i;
+
+/** 目录里的导航项常写成 javascript:history.go(-1)，不能当章节地址交给壳子。 */
+export function isPseudoHref(href) {
+  return PSEUDO_HREF.test(String(href || ''));
 }
 
 export function stripUrlOptions(href) {
@@ -515,24 +523,49 @@ export class LegadoAdapter extends BaseAdapter {
   async search({ keyword = '', page = 1, quick } = {}) {
     if (!this.src.searchUrl) throw this.unsupported('search');
     const pageNo = Math.max(1, Number(page) || 1);
-    const encoded = encodeURIComponent(keyword);
     this.engine.setContext({ page: pageNo, key: keyword });
-    let url = await this.engine.evalTemplate(this.src.searchUrl, {
-      key: encoded,
+    // searchUrl 可以是普通 URL，也可以带 Legado 的请求选项：
+    //   https://a.com/search,{"method":"POST","body":"s={{key}}","charset":"utf-8"}
+    // 先拆选项再求值 URL，否则选项会被当成路径、POST 搜索会被错误地发成 GET。
+    let request = parseSearchRequest(this.src.searchUrl);
+    if (/^\s*(<js>|@js:)/i.test(String(this.src.searchUrl))) {
+      const evaluated = await this.engine.getString(String(this.src.searchUrl), '');
+      request = parseSearchRequest(evaluated);
+    }
+    request.url = await this.engine.evalTemplate(request.url, {
+      key: encodeSearchKeyword(keyword, request.charset),
       keyword,
       page: pageNo
     });
-    // searchUrl 允许整段是 <js>（返回真实搜索地址），有些源就是这么写的
-    if (/^\s*(<js>|@js:)/i.test(String(url))) {
-      url = await this.engine.getString(String(url), '');
+    request = fillSearchRequest(request, { keyword, page: pageNo });
+    const url = resolveUrl(this.src.bookSourceUrl, request.url);
+    const headers = {
+      ...(this.src.header || {}),
+      ...(request.headers || {})
+    };
+    // Legado 的 POST 搜索绝大多数是表单；源没写 Content-Type 时补一个默认值。
+    if (request.method === 'POST' && request.body && !Object.keys(headers).some((k) => /^content-type$/i.test(k))) {
+      headers['Content-Type'] = 'application/x-www-form-urlencoded';
     }
-    url = resolveUrl(this.src.bookSourceUrl, url);
+    // 很多站会把旧域名 301 到新域名。HttpClient 按浏览器语义会把
+    // 301/302 的 POST 改成 GET，搜索表单于是变成空页（实测猫扑：
+    // m.bookmaopu.com 301 到 m.aofengzw.com，POST body 被丢掉，搜索 0 条）。
+    // 搜索请求单独按 manual 跟一次：只对 POST 的 301/302/307/308 用原 body 重发。
+    const send = async (target) => {
+      if (request.method !== 'POST') return this.client.get(target, { headers });
+      let res = await this.client.post(target, request.body, { headers, redirect: 'manual' });
+      if ([301, 302, 307, 308].includes(res.status) && res.headers?.location) {
+        const next = baseResolveUrl(target, res.headers.location);
+        if (next && next !== target) {
+          res = await this.client.post(next, request.body, { headers });
+        }
+      }
+      return res;
+    };
     // 必须是 let：下面空页重试成功时要把 res 换成第二次的响应。
     // 写成 const 会在「重试恰好救回来了」这一刻抛 Assignment to constant variable，
     // 反而是能修好的那批全变成报错进熔断（v0.11.9 埋的雷，v0.11.10 才发现）
-    let res = await this.client.get(url, {
-      headers: quick ? { ...this.src.header } : undefined
-    });
+    let res = await send(url);
     let items = await this.#parseList(res.text, this.src.ruleSearch, res.url);
     // 反爬会回一张 1KB 左右的空页：同一个站连着搜第二个词就变成 0 条，
     // 换个词再搜还是 0（实测红叶书斋：先搜「斗罗」5 条，紧接着搜「剑来」0 条）。
@@ -541,7 +574,7 @@ export class LegadoAdapter extends BaseAdapter {
       await new Promise((r) => setTimeout(r, 800));
       this.client?.jar?.clear?.(url);
       const retryUrl = url + (url.includes('?') ? '&' : '?') + '_=' + Date.now();
-      const retry = await this.client.get(retryUrl, { headers: this.src.header }).catch(() => null);
+      const retry = await send(retryUrl).catch(() => null);
       if (retry?.text) {
         const items2 = await this.#parseList(retry.text, this.src.ruleSearch, retry.url);
         if (items2.length) {
@@ -732,8 +765,14 @@ export class LegadoAdapter extends BaseAdapter {
         const jsonHref = jsonField(ref, ['url', 'href', 'chapterUrl', 'link', 'path']);
         const title = (await engine.getString(rules.chapterName, ref, url)) || jsonTitle || refText(ref);
         let href = await engine.getString(rules.chapterUrl, ref, url);
+        if (isPseudoHref(href)) href = '';
         if (!href) href = jsonHref;
+        if (isPseudoHref(href)) href = '';
         if (!href) href = refAttr(ref, 'href', url);
+        if (isPseudoHref(href)) href = '';
+        // 有些站把真实地址藏在 data-href / data-url，href 只放一个 JS 导航。
+        if (!href) href = refAttr(ref, 'data-href', url) || refAttr(ref, 'data-url', url);
+        if (isPseudoHref(href)) href = '';
         // 章节地址也可能是模板：`...api?bvid={$.bvid}&cid={$.cid}`
         if (href && shouldFillUrlTemplate(href)) href = await fillUrlTemplate(engine, href, ref, url);
         const isVolume = rules.isVolume ? Boolean(await engine.getString(rules.isVolume, ref, url)) : false;

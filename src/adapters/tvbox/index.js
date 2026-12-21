@@ -14,6 +14,7 @@ import { parseXml, parseXmlClasses, parseXmlVideos, parseXmlPageInfo } from './x
 import { parsePlayStrings, stripHtml } from '../../core/vod.js';
 import { sniffPlayable } from './sniff.js';
 import { tvboxErrorMessage } from './errors.js';
+import { playScheme } from '../../core/play-url.js';
 
 export class TvBoxAdapter extends BaseAdapter {
   async init() {
@@ -164,6 +165,8 @@ export class TvBoxAdapter extends BaseAdapter {
 
   async play({ id, flag } = {}) {
     if (!id) throw new AppError(ErrorCode.BAD_REQUEST, '缺少播放 id', 400);
+    // 磁力/ed2k 是完整 URI，原样透传；拿去做 HTTP 嗅探只会误判成播放页。
+    if (playScheme(id) !== 'http') return makePlay({ url: String(id), parse: 0, headers: {} });
     // 详情页已把每一集的真实地址放进 id；这里把线路信息一并返回给壳子
     const url = resolveUrl(this.api, id);
     // 地址是网页（站点自己的播放页）就让壳子走解析器，否则当直链播——判错过就是黑屏。

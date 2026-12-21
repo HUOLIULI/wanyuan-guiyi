@@ -18,6 +18,7 @@ export function registerQueryRoutes(router, ctx) {
     const q = parseQuery(url);
     return gateway.discover({
       limit: Number(q.limit) || 14,
+      page: Number(q.page || q.pg) || 1,
       refresh: String(q.refresh || '') === '1'
     });
   });

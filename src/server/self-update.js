@@ -171,6 +171,22 @@ export class SelfUpdateManager {
   }
 
   async #release() {
+    try {
+      return await this.#releaseApi();
+    } catch (err) {
+      // GitHub API 对匿名 IP 的限额很低，云主机经常 403。Release 的 atom 页
+      // 不受 API 限额影响，至少能把“有没有新版本、包叫什么”查出来；
+      // 没有 API 的 sha256 digest 时只允许检查，apply 仍会被校验闸门拦下。
+      if (!/GitHub API (403|429)|rate limit|API rate limit/i.test(String(err.message || ''))) throw err;
+      const fallback = await this.#releasePublic().catch((err2) => {
+        throw new Error(`${err.message}；公开 Release 页兜底也失败：${err2.message}`);
+      });
+      this.logger?.warn?.('GitHub API 限流，改用公开 Release 页兜底', { tag: fallback.tag });
+      return fallback;
+    }
+  }
+
+  async #releaseApi() {
     const url = `https://api.github.com/repos/${this.repo.owner}/${this.repo.repo}/releases/latest`;
     const headers = {
       Accept: 'application/vnd.github+json',
@@ -197,6 +213,37 @@ export class SelfUpdateManager {
     return { data, tag, assets: Array.isArray(data.assets) ? data.assets : [] };
   }
 
+  /**
+   * 公开仓 Release 页兜底：`/releases/latest` 只跳到“最新正式版”，
+   * 不会像 atom 那样把预发布分支（v3.7.9）当成最新。
+   */
+  async #releasePublic() {
+    const latestPage = `https://github.com/${this.repo.owner}/${this.repo.repo}/releases/latest`;
+    const res = await this.#fetch(latestPage, {
+      headers: { Accept: 'text/html', 'User-Agent': 'wanyuan-self-update' },
+      signal: AbortSignal.timeout(25_000),
+      redirect: 'follow'
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const finalUrl = String(res.url || '');
+    const tag = cleanVersion(finalUrl.match(/\/releases\/tag\/([^/?#]+)/)?.[1] || '');
+    if (!tag) throw new Error('Release 页没有跳到版本标签');
+    const flavor = this.state.flavor || (await this.detectFlavor());
+    const assetName = `wanyuan-${tag}-${flavor}.zip`;
+    const htmlUrl = `https://github.com/${this.repo.owner}/${this.repo.repo}/releases/tag/v${tag}`;
+    return {
+      data: { tag_name: `v${tag}`, name: `v${tag}`, html_url: htmlUrl, published_at: '', body: '' },
+      tag,
+      assets: [{
+        name: assetName,
+        size: 0,
+        digest: '',
+        browser_download_url: `https://github.com/${this.repo.owner}/${this.repo.repo}/releases/download/v${tag}/${assetName}`
+      }],
+      fallback: 'public'
+    };
+  }
+
   async #selectAsset(assets, version) {
     const flavor = this.state.flavor || (await this.detectFlavor());
     // 安装形态决定包：绿色包不接受无源包，避免一次更新把内置源悄悄清空。
@@ -215,7 +262,7 @@ export class SelfUpdateManager {
     const activeJob = this.state.job?.phase && !['done', 'error', 'idle'].includes(this.state.job.phase) ? this.state.job : null;
     this.state.job = activeJob;
     try {
-      const { data, tag, assets } = await this.#release();
+      const { data, tag, assets, fallback } = await this.#release();
       const { asset, flavor } = await this.#selectAsset(assets, tag);
       const latest = {
         version: tag,
@@ -226,6 +273,8 @@ export class SelfUpdateManager {
         size: Number(asset.size) || 0,
         sizeText: fmtBytes(asset.size),
         digest: String(asset.digest || ''),
+        digestMissing: !String(asset.digest || '').startsWith('sha256:'),
+        source: fallback || 'api',
         url: asset.browser_download_url || asset.url,
         publishedAt: data.published_at || '',
         htmlUrl: data.html_url || `https://github.com/${this.repo.owner}/${this.repo.repo}/releases/tag/${data.tag_name || tag}`,

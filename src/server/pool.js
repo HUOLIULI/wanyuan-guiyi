@@ -12,7 +12,8 @@
 import { readJsonBody, baseUrlOf, withToken, parseQuery } from './http.js';
 import { AppError, ErrorCode } from '../core/errors.js';
 import { boardOf } from '../core/registry.js';
-import { CATEGORIES, categoryFromMedia, categoryLabel, categoryShort } from '../core/taxonomy.js';
+import { CATEGORIES, categoryFromMedia, categoryLabel, categoryShort, packLabel } from '../core/taxonomy.js';
+import { moduleInfoOf } from '../core/module-status.js';
 import { bulkPatch, normalizeBulkPatch } from './bulk.js';
 import { loadHealth } from './health.js';
 import { CredentialStore, canUseHeaderCredentials } from '../core/credentials.js';
@@ -110,6 +111,25 @@ function itemCommon(item) {
   };
 }
 
+/** 源登录入口：只暴露 http(s) 页面，legado 的 loginUrl 可能是 JS 代码，不能当链接。 */
+export function loginPageOf(entry) {
+  const raw = entry?.raw && typeof entry.raw === 'object' ? entry.raw : {};
+  const base = String(raw.bookSourceUrl || raw.rssSourceUrl || raw.sourceUrl || raw.link || raw.homepage || '');
+  for (const candidate of [raw.loginUrl, raw.loginPage]) {
+    const value = String(candidate || '').trim();
+    if (!value) continue;
+    if (/^https?:\/\//i.test(value)) return value;
+    if (value.startsWith('/') && /^https?:\/\//i.test(base)) {
+      try {
+        return new URL(value, base).href;
+      } catch {
+        /* 非法相对地址，继续找 */
+      }
+    }
+  }
+  return /^https?:\/\//i.test(base) ? base : '';
+}
+
 function sortItems(a, b) {
   const rank = { bad: 0, untested: 1, warn: 2, ok: 3, off: 4 };
   return (rank[a.status] ?? 9) - (rank[b.status] ?? 9) || String(a.name).localeCompare(String(b.name), 'zh');
@@ -130,7 +150,10 @@ export async function buildPool(ctx) {
     const row = healthRows[entry.id];
     const kind = kindOf(entry);
     const board = boardKey(entry);
-    const failure = row && row.ok === false ? classifyFailure(row) : '';
+    // search 0 条以前因为 ok=true 被跳过，源池只显示绿标，像是没体检过。
+    // 搜索能力和整条源是否死亡要分开：有内容但搜索 0 条，也要把原因挂出来。
+    const searchMiss = Boolean(row && Number(row.items) > 0 && Number(row.search) === 0);
+    const failure = row && (row.ok === false || row.searchError || searchMiss) ? classifyFailure(row) : '';
     const disposition = failure ? dispositionOf(failure) : '';
     const credential = credentials[entry.id] || null;
     const hasCredential = Boolean(credential?.hasToken || credential?.hasHeaders);
@@ -139,6 +162,7 @@ export async function buildPool(ctx) {
     const remedy = failure === 'auth'
       ? authRemedy({ loginReady: Boolean(entry.raw?.loginUrl), hasCredential })
       : '';
+    const mod = moduleInfoOf(ctx.modules, entry.module);
     items.push(
       itemCommon({
         key: `reg:${entry.id}`,
@@ -155,6 +179,17 @@ export async function buildPool(ctx) {
         aiClass: entry.aiClass || null,
         engine: entry.engine,
         engineLabel: ENGINE_LABEL[entry.engine] || entry.engine,
+        // 来源身份：模块、源包、运行状态都透给池子，页面才能按“聚多多/源包”找源。
+        module: mod.id,
+        moduleName: mod.name,
+        moduleStatus: mod.status,
+        moduleStatusLabel: mod.statusLabel,
+        moduleOnline: mod.online,
+        moduleEnabled: mod.enabled,
+        pack: entry.pack || '',
+        // 子服务自己登记的源把模块 id 写在 pack 上；别在行里再重复一个「jdd」标签。
+        packName: entry.pack && entry.pack !== entry.module ? packLabel(entry.pack) : '',
+        provider: entry.module || entry.pack || 'manual',
         enabled: entry.enabled !== false,
         status: statusOf(entry, row),
         quality: qualityOf(entry, row),
@@ -174,6 +209,7 @@ export async function buildPool(ctx) {
         playError: row?.playError || '',
         sourceGroup: entry.userGroup || '',
         loginReady: Boolean(entry.raw?.loginUrl),
+        loginPage: loginPageOf(entry),
         passwordLogin: Boolean(entry.raw?.loginUrl && supportsPasswordLogin(entry.raw)),
         headerCredential: canUseHeaderCredentials(entry.engine),
         credential,
@@ -271,7 +307,10 @@ export async function buildPool(ctx) {
     registryPureUntrusted: items.filter((x) => x.scope === 'reg' && x.channel === 'pure' && !isTrustedQuality(x.quality)).length,
     playTested: items.filter((x) => x.scope === 'reg' && x.play !== undefined).length,
     playOk: items.filter((x) => x.scope === 'reg' && (x.playOk > 0 || x.play === 1)).length,
-    playFail: items.filter((x) => x.scope === 'reg' && x.play === 0).length,
+    playFail: items.filter((x) => x.scope === 'reg' && x.play === 0 && !['needs-parse', 'needs-client', 'unprobed'].includes(x.playStatus)).length,
+    playParse: items.filter((x) => x.scope === 'reg' && x.playStatus === 'needs-parse').length,
+    playClient: items.filter((x) => x.scope === 'reg' && x.playStatus === 'needs-client').length,
+    playUnprobed: items.filter((x) => x.scope === 'reg' && x.playStatus === 'unprobed').length,
     live: items.filter((x) => x.scope === 'live').length,
     cat: items.filter((x) => x.scope === 'cat').length,
     // 与 T4 默认闸门口径一致：纯净频道 + 启用 + 有正向体检证据。

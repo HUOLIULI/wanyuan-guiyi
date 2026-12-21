@@ -10,7 +10,7 @@ import { registerRepo } from './repo.js';
 import { categoryIdOf } from '../core/taxonomy.js';
 import { handleT4, findEntryByKey } from './t4.js';
 import { registerPool } from './pool.js';
-import { registerHealth, untrustedSourceIds } from './health.js';
+import { registerHealth, untrustedSourceIds, loadHealth, catSearchMissingIds } from './health.js';
 import { registerIptv, handleTv } from './iptv.js';
 import { registerSubs } from './subs.js';
 import { registerCat, handleCat } from './catvod.js';
@@ -25,10 +25,11 @@ import { handleExport, buildT4ForRequest } from './export.js';
 import { registerShells } from './shells.js';
 import { registerTaxonomy } from './taxonomy.js';
 import { registerMusic } from './music.js';
+import { registerMusicMv } from './music-mv.js';
 import { buildDsConfig, buildSingleConfig, handleSiteApi } from './site-api.js';
 import { handleCms } from './cms.js';
 import { handleJddCms, handleJddPlay } from './routes/jdd.js';
-import { handleHgCms, handleHgPlay } from './routes/hongguo.js';
+import { handleHgCms, handleHgPlay, hgRiskStatus } from './routes/hongguo.js';
 import { registerJx, handleJxParse } from './routes/jx.js';
 import { registerShelf } from './routes/shelf.js';
 import { renderIndex } from './admin.js';
@@ -71,6 +72,7 @@ export function createServer(ctx) {
   registerShells(router, ctx);
   registerTaxonomy(router, ctx);
   registerMusic(router, ctx);
+  registerMusicMv(router);
   registerJx(router, ctx);
   registerShelf(router, ctx);
   // 模块自己声明的原生路由（/api/v1/modules/<id>/...）。模块在启动时就全部登记，
@@ -320,6 +322,7 @@ export function createServer(ctx) {
         const name = decodeURIComponent(jsonFile[1]).replace(/\.json$/i, '');
         const base = baseUrlOf(req, config);
         const aggregate = name === 'all' || name === 'config' || name === 'index' || name === 'pure' || name === 'adult';
+        const healthRows = (await loadHealth(ctx).catch(() => null))?.sources || {};
         const opts = {
           registry: ctx.registry,
           baseUrl: base,
@@ -328,8 +331,13 @@ export function createServer(ctx) {
           channel: outletChannel,
           group: categoryIdOf(url.searchParams.get('cat')),
           parses: ctx.jx?.t4Parses({ baseUrl: base, token: config.token }) || [],
+          modules: ctx.modules,
           // 聚合配置与 T4 同步默认闸门；单源配置不排除，否则用户点名单条会拿到空配置。
-          exclude: aggregate && url.searchParams.get('quality') !== 'all' ? await untrustedSourceIds(ctx) : null
+          exclude: aggregate && url.searchParams.get('quality') !== 'all'
+            ? await untrustedSourceIds(ctx, { rows: healthRows })
+            : null,
+          // 体检实测搜索 0 条的猫源：只关 searchable，不挡首页/分类。
+          searchOff: catSearchMissingIds(healthRows)
         };
         logger?.info('配置拉取', { path: pathname, ua: req.headers['user-agent'] || '' });
         const data = aggregate ? buildDsConfig(opts) : buildSingleConfig(opts, name);
@@ -424,6 +432,9 @@ export function createServer(ctx) {
       if (isRead && pathname === '/hg/cms') {
         const data = await handleHgCms(ctx, url, req);
         return sendJson(res, 200, data);
+      }
+      if (isRead && pathname === '/hg/risk') {
+        return sendJson(res, 200, { code: 0, msg: 'ok', data: await hgRiskStatus(ctx) });
       }
       if (isRead && pathname === '/hg/play') {
         return await handleHgPlay(ctx, url, req, res);
@@ -590,6 +601,23 @@ async function acquireImageSlot(host) {
 }
 
 /**
+ * 媒体 CDN 的防盗链头：B 站 CDN 同时校验 UA + Referer，只带一个会 403。
+ * 只按已知 CDN 域名补，不把任意请求伪装成别的站点。
+ */
+function mediaHeadersFor(target, headers = {}) {
+  let host = '';
+  try { host = new URL(target).hostname.toLowerCase(); } catch { return headers; }
+  const base = {};
+  if (/(^|\.)bilivideo\.com$|(^|\.)hdslb\.com$/.test(host)) {
+    base['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+    base.Referer = 'https://www.bilibili.com/';
+  } else if (/(^|\.)vod\.126\.net$/.test(host)) {
+    base.Referer = 'https://music.163.com/';
+  }
+  return { ...base, ...headers };
+}
+
+/**
  * 媒体代理：图片走缓冲（可缓存），HLS 播放列表改写其中的相对地址，
  * 视频走流式（支持 Range 拖动）。
  */
@@ -637,7 +665,7 @@ async function proxyRequest(ctx, req, res, url, { prefix = '/proxy', tail = '', 
     return res.end(out);
   }
 
-  const isMedia = /\.(mp4|flv|mkv|ts|mov|mp3|m4a|aac|webm)(\?|$)/i.test(target) || q.stream === '1';
+  const isMedia = /\.(mp4|m4v|flv|mkv|ts|mov|mp3|m4a|aac|webm)(\?|$)/i.test(target) || q.stream === '1';
 
   if (!isMedia) {
     // 图片给 6 秒：封面图床连不上时别让壳子干等 20 秒（松子漫画的图床就常年超时）。
@@ -661,9 +689,10 @@ async function proxyRequest(ctx, req, res, url, { prefix = '/proxy', tail = '', 
 
   // 流式转发：保留 Range / Content-Range，壳子才能秒开和拖动
   // 注意不能用 redirect:'follow'，否则 302 到内网地址会绕过上面的内网校验（SSRF）
+  const mediaHeaders = mediaHeadersFor(target, headers);
   const upstream = await fetchMediaChecked(target, {
     method: req.method === 'HEAD' ? 'HEAD' : 'GET',
-    headers: { ...headers, ...(req.headers.range ? { Range: req.headers.range } : {}) }
+    headers: { ...mediaHeaders, ...(req.headers.range ? { Range: req.headers.range } : {}) }
   });
   const outHeaders = {
     ...corsHeaders(),

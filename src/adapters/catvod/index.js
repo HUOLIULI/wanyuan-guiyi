@@ -16,6 +16,46 @@ import { AppError, ErrorCode } from '../../core/errors.js';
 import { parsePlayStrings, stripHtml } from '../../core/vod.js';
 import { getCatHosts } from '../../catvod/host.js';
 import { resolveUrl } from '../../core/text.js';
+import { playScheme } from '../../core/play-url.js';
+
+/**
+ * 猫源播放字段常见两种形态：
+ *   https://.../a.m3u8
+ *   1080P,http://.../a.mp4,720P,http://.../b.mp4
+ * 旧代码把第二种整串当 URL，探活直接判「没有 http(s) 播放地址」。
+ * 这里只取第一条真实地址，画质列表交给壳子/前端自己选。
+ */
+export function pickCatPlayUrl(value) {
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const hit = pickCatPlayUrl(item);
+      if (hit) return hit;
+    }
+    return '';
+  }
+  if (value && typeof value === 'object') {
+    return pickCatPlayUrl(value.url ?? value.playUrl ?? value.play_url ?? value.src);
+  }
+  const raw = String(value ?? '').trim();
+  if (!raw) return '';
+  // 纯直链优先；如果整串里夹着画质列表（`,720P,`），继续拆
+  if (playScheme(raw) !== 'http') return raw;
+  if (/^https?:\/\//i.test(raw) && !/,\s*\d{3,4}P\s*,/i.test(raw)) return raw;
+  for (const line of raw.split(/\r?\n/)) {
+    const text = line.trim();
+    if (!text) continue;
+    if (playScheme(text) !== 'http') return text;
+    if (/^https?:\/\//i.test(text) && !/,\s*\d{3,4}P\s*,/i.test(text)) return text;
+    for (const part of text.split(',')) {
+      const p = part.trim();
+      if (playScheme(p) !== 'http') return p;
+      if (/^https?:\/\//i.test(p)) return p;
+    }
+    const hit = text.match(/https?:\/\/[^\s]+/i);
+    if (hit) return hit[0];
+  }
+  return '';
+}
 
 export class CatVodAdapter extends BaseAdapter {
   /** 播放地址是 token 不是直链，必须由本服务换链 */
@@ -36,7 +76,17 @@ export class CatVodAdapter extends BaseAdapter {
   }
 
   capabilities() {
-    return { home: true, category: true, search: true, detail: true, toc: false, content: false, play: true };
+    // 猫源清单里 site.searchable === false 表示站方明确没有搜索入口；
+    // 以前固定 true，会把这类源声明成可搜索，壳子点进去永远空白。
+    return {
+      home: true,
+      category: true,
+      search: this.source.raw?.searchable !== false,
+      detail: true,
+      toc: false,
+      content: false,
+      play: true
+    };
   }
 
   get hosts() {
@@ -116,7 +166,14 @@ export class CatVodAdapter extends BaseAdapter {
       try {
         const found = await client.search({ keyword: title, page: 1 });
         const list = found.list || [];
-        const exact = list.find((x) => String(x.vod_name ?? x.name ?? '').includes(title)) || list[0];
+        // 只接受片名确实对得上的结果。猫源搜索会夹带专题/网盘/配置入口，
+        // 旧代码把 list[0] 当结果，会把《观影|4K》的详情解析成「夸克网盘」，
+        // 然后报「详情里没有播放目标」，看起来像源坏，实际是搜错了条目。
+        const norm = (x) => String(x || '').replace(/\s+/g, '').toLowerCase();
+        const want = norm(title);
+        const exact =
+          list.find((x) => norm(x.vod_name ?? x.name ?? '') === want) ||
+          list.find((x) => norm(x.vod_name ?? x.name ?? '').includes(want) || want.includes(norm(x.vod_name ?? x.name ?? '')));
         const foundId = exact ? String(exact.vod_id ?? exact.id ?? '') : '';
         if (foundId && foundId !== original && foundId !== alt) data = await fetchDetail(foundId);
       } catch (err) {
@@ -142,9 +199,10 @@ export class CatVodAdapter extends BaseAdapter {
 
   async play({ id, flag } = {}) {
     if (!id) throw new AppError(ErrorCode.BAD_REQUEST, '缺少播放 id', 400);
+    if (playScheme(id) !== 'http') return makePlay({ url: String(id), parse: 0, headers: {} });
     const client = await this.#client();
     const data = await client.play({ id, flag });
-    const url = String(data.url || '');
+    const url = pickCatPlayUrl(data.url ?? data.playUrl ?? data.play_url ?? data.urlList);
     if (!url) throw new AppError(ErrorCode.UPSTREAM_HTTP, '猫源未返回播放地址', 502);
     const headers = {};
     const h = data.header || data.headers;

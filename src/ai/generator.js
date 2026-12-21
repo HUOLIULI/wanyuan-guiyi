@@ -1,4 +1,5 @@
-import { fillTemplate } from '../core/text.js';
+import { resolveUrl } from '../core/text.js';
+import { parseSearchRequest, fillSearchRequest } from '../adapters/legado/search-request.js';
 /**
  * 造源：给一个站点地址，自动探测结构并产出一份可用的 Legado 书源，再自检验证。
  *
@@ -13,7 +14,7 @@ import { analyzeList, analyzeDetail, analyzeContent, detectSearchForm, guessSear
 /**
  * @param {object} opts
  * @param {string} opts.url 站点首页或任意入口页
- * @param {string} [opts.searchUrl] 已知搜索地址模板（可含 {{key}}）
+ * @param {string} [opts.searchUrl] 已知搜索地址模板（可含 {key} 或 {{key}}）
  * @param {string} [opts.name]
  * @param {string} [opts.keyword] 用于探测的关键词
  * @param {boolean} [opts.verify] 是否跑真实链路自检（默认 true）
@@ -40,7 +41,7 @@ export async function generateSource({
   // 2) 找一个能出列表的搜索入口：显式指定 → 技能库学到的 → 页面表单 → 常见路径
   const learned = skills?.best?.({ kind: 'source', host: hostLabel(baseUrl) });
   const learnedTemplate =
-    learned?.patch?.searchUrl && /\{\{\s*key\s*\}\}/.test(learned.patch.searchUrl)
+    learned?.patch?.searchUrl && /\{\{?\s*(?:key|wd|word)\s*\}?\}/i.test(learned.patch.searchUrl)
       ? String(learned.patch.searchUrl).trim()
       : '';
   const templates = searchUrl ? [searchUrl] : [];
@@ -53,17 +54,20 @@ export async function generateSource({
 
   let picked = null;
   for (const template of templates.slice(0, 8)) {
-    const target = fillTemplate(template, keyword);
+    const request = fillSearchRequest(parseSearchRequest(template), { keyword, page: 1 });
+    const target = resolveUrl(baseUrl, request.url);
     try {
-      const res = await http.get(target);
+      const res = request.method === 'POST'
+        ? await http.post(target, request.body, { headers: request.headers })
+        : await http.get(target, { headers: request.headers });
       const groups = analyzeList(res.text, res.url).filter((g) => g.count >= 2 && g.sample?.title);
-      attempts.push({ template, url: target, groups: groups.length, sample: groups[0]?.sample?.title || '' });
+      attempts.push({ template, url: target, method: request.method, groups: groups.length, sample: groups[0]?.sample?.title || '' });
       if (groups.length) {
         picked = { template, res, group: groups[0], groups };
         break;
       }
     } catch (err) {
-      attempts.push({ template, url: target, error: err.message });
+      attempts.push({ template, url: target, method: request.method, error: err.message });
     }
   }
   if (!picked) {
@@ -255,11 +259,20 @@ export async function verifySource(raw, { keyword = '测试' } = {}) {
     steps.toc = detail.chapters?.length || 0;
     if (!steps.detail) return { ok: false, steps, reason: '详情/目录为空' };
 
+    // 详情接口给的 chapters 可能是“顺手带的”，真正目录接口仍可能是坏的。
+    // 单独打一次 toc，修复结果才算真通过，不能拿详情列表冒充目录。
+    if (!steps.toc) {
+      const toc = await adapter.toc({ id: searched.items[0].id, book: detail }).catch(() => null);
+      steps.toc = toc?.chapters?.length || 0;
+    }
+    if (!steps.toc) return { ok: false, steps, reason: '目录接口为空' };
+
     if (detail.chapters?.[0]) {
       const content = await adapter.content({ id: detail.chapters[0].url });
       steps.content = (content.text || '').length;
     }
-    return { ok: steps.search > 0 && steps.detail > 0 && steps.content > 0, steps };
+    if (!steps.content) return { ok: false, steps, reason: '正文为空' };
+    return { ok: steps.search > 0 && steps.detail > 0 && steps.toc > 0 && steps.content > 0, steps };
   } catch (err) {
     steps.error = err.message;
     return { ok: false, steps, reason: err.message };

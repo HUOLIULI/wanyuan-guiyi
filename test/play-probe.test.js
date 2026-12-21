@@ -57,6 +57,25 @@ test('播放探活：HTML 播放页不算播放成功', async () => {
   assert.equal(r.status, 'needs-parse');
 });
 
+test('播放探活：DASH 清单归到需要壳子解析，不冒充坏源', async () => {
+  const fake = async (url) => ({ status: 200, bytes: 500, text: '<MPD></MPD>', contentType: 'application/dash+xml; charset=utf-8', url });
+  const r = await probePlayback({ type: 'video', url: 'https://cdn.example.com/a/manifest.mpd' }, { fetch: fake });
+  assert.equal(r.ok, false);
+  assert.equal(r.status, 'needs-parse');
+  assert.match(r.error, /DASH/);
+});
+
+test('播放探活：磁力链接归到需客户端，不发 HTTP 探测', async () => {
+  let called = false;
+  const fake = async () => { called = true; throw new Error('不应该请求磁力链接'); };
+  const r = await probePlayback({ type: 'video', url: 'magnet:?xt=urn:btih:abc&dn=test' }, { fetch: fake });
+  assert.equal(called, false);
+  assert.equal(r.ok, false);
+  assert.equal(r.status, 'needs-client');
+  assert.equal(r.kind, 'magnet');
+  assert.match(r.error, /BT/);
+});
+
 test('播放探活：m3u8 没有片段不冒充可用', async () => {
   const fake = async (url) => ({ status: 200, bytes: 12, text: '#EXTM3U\n', contentType: 'application/vnd.apple.mpegurl', url });
   const r = await probePlayback({ type: 'video', url: 'https://cdn.example.com/a/index.m3u8' }, { fetch: fake });

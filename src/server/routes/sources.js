@@ -10,6 +10,7 @@ import { PreviewPlanStore } from '../../core/intake/plan-store.js';
 import { loadHealth, diagSource, recordHealthProbe } from '../health.js';
 import { pMap } from '../../repo/probe.js';
 import { bulkPatch } from '../bulk.js';
+import { loginPageOf } from '../pool.js';
 import { repairContent, repairToc, rollbackRepair } from '../../repair/toc.js';
 import { t4KeyOf } from '../t4.js';
 import { qualityLabel, qualityOf } from '../../core/quality.js';
@@ -272,6 +273,7 @@ export function registerSourceRoutes(router, ctx) {
       name: entry.name,
       engine: entry.engine,
       loginReady: Boolean(entry.raw && entry.raw.loginUrl),
+      loginPage: loginPageOf(entry),
       passwordLogin: Boolean(entry.raw && supportsPasswordLogin(entry.raw)),
       hasCookie: Boolean(entry.raw && /qttoken=/i.test(String(entry.raw.header || ''))),
       credential: store.meta(entry.id)

@@ -1,4 +1,3 @@
-import { fillTemplate } from '../core/text.js';
 /**
  * 故障归因：先判断「站点是不是好的」，再决定要不要动规则。
  *
@@ -7,8 +6,9 @@ import { fillTemplate } from '../core/text.js';
  *   source  站点正常但我们的规则取不到东西（选择器失配、JS 规则报错、搜索地址错）——触发修源。
  *   unknown 证据不足（超时、网络抖动、需要登录），保守不动，报告里写清楚。
  */
-import { HttpClient } from '../core/http.js';
-import { analyzeList } from './detect.js';
+import { HttpClient, resolveUrl } from '../core/http.js';
+import { parseSearchRequest, fillSearchRequest } from '../adapters/legado/search-request.js';
+import { analyzeList, detectSearchForm, guessSearchUrls } from './detect.js';
 
 export const Cause = {
   SITE: 'site',
@@ -73,10 +73,14 @@ export async function triageFailure({ entry, probe = {}, failing = null, keyword
   const add = (check, verdict, detail) => evidence.push({ check, verdict, detail: String(detail ?? '').slice(0, 240) });
   // 给 AI 修源留一份真实首页 DOM；没有它，模型只能猜选择器，补丁质量很差。
   let homeHtml = '';
-  const close = (cause, note, ev, failingList) => {
+  let detailHtml = '';
+  let searchHtml = '';
+  const close = (cause, note, ev, failingList, extra = {}) => {
     const out = finish(cause, note, ev, failingList);
     if (homeHtml) out.htmlSample = homeHtml;
-    return out;
+    if (detailHtml) out.detailHtml = detailHtml;
+    if (searchHtml) out.searchHtml = searchHtml;
+    return Object.assign(out, extra);
   };
 
   const baseUrl = raw.bookSourceUrl || raw.rssSourceUrl || entry?.url || entry?.file || '';
@@ -115,7 +119,8 @@ export async function triageFailure({ entry, probe = {}, failing = null, keyword
   // 2) 搜索坏点：站内搜索是否还能出结果
   if (bad.includes('search') || bad.includes('init')) {
     const verdict = await checkSearch({ http, raw, baseUrl, home, keyword, add, logger });
-    if (verdict) return close(verdict.cause, verdict.note, evidence, bad);
+    if (verdict?.html) searchHtml = verdict.html;
+    if (verdict) return close(verdict.cause, verdict.note, evidence, bad, verdict.searchUrl ? { searchUrl: verdict.searchUrl } : {});
   }
 
   // 3) 详情/目录/正文坏点：详情页是不是真页面
@@ -126,6 +131,7 @@ export async function triageFailure({ entry, probe = {}, failing = null, keyword
       return close(Cause.UNKNOWN, '没有样本页，无法判断是站点还是规则的问题', evidence, bad);
     }
     const verdict = await checkDetail({ http, sampleId, add, probe });
+    if (verdict?.html) detailHtml = verdict.html;
     if (verdict) return close(verdict.cause, verdict.note, evidence, bad);
   }
 
@@ -138,6 +144,39 @@ export async function triageFailure({ entry, probe = {}, failing = null, keyword
     return close(Cause.UNKNOWN, '站点响应过慢导致超时，暂不动规则', evidence, bad);
   }
   return close(Cause.SOURCE, '站点可正常访问，判定为规则失配', evidence, bad);
+}
+
+/** 搜索路径迁移时，用首页表单和常见路径找新的列表入口。 */
+async function discoverSearch({ http, home, baseUrl, word, skip = '', add }) {
+  const templates = [];
+  const form = detectSearchForm(home.text, baseUrl);
+  if (form?.template) {
+    // 首页表单可能是 POST：只拿 action 去 GET 会得到空页，必须连 body 一起试。
+    const withBody = form.method === 'POST' && form.param
+      ? `${form.template},${JSON.stringify({ method: 'POST', body: `${form.param}={{key}}` })}`
+      : form.template;
+    templates.push(withBody);
+  }
+  templates.push(...guessSearchUrls(baseUrl));
+  const seen = new Set();
+  for (const template of templates) {
+    if (!template || template === skip || seen.has(template)) continue;
+    seen.add(template);
+    const request = fillSearchRequest(parseSearchRequest(template), { keyword: word, page: 1 });
+    const target = resolveUrl(baseUrl, request.url);
+    if (!target) continue;
+    try {
+      const res = request.method === 'POST'
+        ? await http.post(target, request.body, { headers: request.headers })
+        : await http.get(target, { headers: request.headers });
+      const groups = analyzeList(res.text, res.url).filter((g) => g.count >= 2 && g.sample?.title);
+      add('search.fallback', groups.length ? 'list' : 'no-list', `${target} · ${request.method} · 结构 ${groups.length}`);
+      if (groups.length) return { html: String(res.text || '').slice(0, 4000), searchUrl: template };
+    } catch {
+      /* 试下一个常见入口 */
+    }
+  }
+  return '';
 }
 
 /** 站内搜索体检：用「首页上真实存在的一本书」去搜，能搜到就说明站点没问题。 */
@@ -158,18 +197,36 @@ async function checkSearch({ http, raw, baseUrl, home, keyword, add, logger }) {
   if (keyword && !probeWords.includes(keyword)) probeWords.push(keyword);
 
   for (const word of probeWords) {
-    const target = fillTemplate(template, word);
+    const request = fillSearchRequest(parseSearchRequest(template), { keyword: word, page: 1 });
+    const target = resolveUrl(baseUrl, request.url);
     try {
-      const res = await http.get(target);
+      const res = request.method === 'POST'
+        ? await http.post(target, request.body, { headers: request.headers })
+        : await http.get(target, { headers: request.headers });
       const groups = analyzeList(res.text, res.url).filter((g) => g.count >= 2 && g.sample?.title);
       const anchors = countContentAnchors(res.text);
       add('search.page', groups.length ? 'list' : 'no-list', `${word} → ${res.status} · 结构 ${groups.length} · 锚点 ${anchors}`);
       if (groups.length) {
-        return { cause: Cause.SOURCE, note: `站点搜索「${word}」能返回结果，是源规则取不到` };
+        return { cause: Cause.SOURCE, note: `站点搜索「${word}」能返回结果，是源规则取不到`, html: String(res.text || '').slice(0, 4000), searchUrl: template };
       }
       if (!res.ok) {
-        if (res.status === 404 || res.status === 410) return { cause: Cause.SITE, note: `站点搜索路径返回 ${res.status}，接口已不存在` };
+        if (res.status === 404 || res.status === 410) {
+          // 老源写死的搜索路径可能已迁移；先试试首页表单和常见路径。
+          // 找到能出列表的新入口就交回修源，而不是直接判站点死刑。
+          const found = await discoverSearch({ http, home, baseUrl, word, skip: template, add });
+          if (found) {
+            return { cause: Cause.SOURCE, note: `原搜索路径返回 ${res.status}，但新入口能出结果，属于源规则失配`, html: found.html, searchUrl: found.searchUrl };
+          }
+          return { cause: Cause.SITE, note: `站点搜索路径返回 ${res.status}，接口已不存在` };
+        }
         return { cause: Cause.SITE, note: `站点搜索返回 ${res.status}` };
+      }
+      if (!groups.length) {
+        // 旧搜索地址可能被 302 到首页/空壳，HTTP 仍是 200；用首页表单和常见路径再找一次。
+        const found = await discoverSearch({ http, home, baseUrl, word, skip: template, add });
+        if (found) {
+          return { cause: Cause.SOURCE, note: '原搜索地址能打开但没有列表，新入口能出结果，属于源规则失配', html: found.html, searchUrl: found.searchUrl };
+        }
       }
       if (looksLikeEmptyPage(res.text)) return { cause: Cause.SITE, note: '站点搜索页几乎是空白页' };
       if (/没有找到|无结果|未找到|暂无(相关|内容)|no\s+results?/i.test(res.text)) {
@@ -193,14 +250,15 @@ async function checkDetail({ http, sampleId, add, probe }) {
     const anchors = countContentAnchors(res.text);
     const chapterish = (String(res.text).match(/第\s*[0-9零一二三四五六七八九十百千]+\s*[章节回卷集]/g) || []).length;
     add('detail.page', res.ok ? 'ok' : 'http-error', `${res.status} · 锚点 ${anchors} · 章节标题 ${chapterish}`);
+    const html = String(res.text || '').slice(0, 4000);
     if (!res.ok) {
       if ([404, 410].includes(res.status)) return { cause: Cause.SITE, note: `详情页返回 ${res.status}，内容已下架或路径变更` };
       return { cause: Cause.SITE, note: `详情页返回 ${res.status}` };
     }
     if (looksLikeEmptyPage(res.text)) return { cause: Cause.SITE, note: '详情页是空白页' };
-    if (anchors >= 3 || chapterish >= 2) return { cause: Cause.SOURCE, note: '详情页内容正常，是规则没取到章节' };
-    if (probe.detail?.error) return { cause: Cause.SOURCE, note: `详情页正常，规则执行报错：${probe.detail.error.slice(0, 80)}` };
-    return { cause: Cause.UNKNOWN, note: '详情页能打开但没有章节特征，可能是 JS 渲染站' };
+    if (anchors >= 3 || chapterish >= 2) return { cause: Cause.SOURCE, note: '详情页内容正常，是规则没取到章节', html };
+    if (probe.detail?.error) return { cause: Cause.SOURCE, note: `详情页正常，规则执行报错：${probe.detail.error.slice(0, 80)}`, html };
+    return { cause: Cause.UNKNOWN, note: '详情页能打开但没有章节特征，可能是 JS 渲染站', html };
   } catch (err) {
     add('detail.page', 'error', err.message);
     if (/ENOTFOUND|ECONNREFUSED|CERT/i.test(`${networkCode(err)} ${err.message}`)) return { cause: Cause.SITE, note: '详情域名不可达' };

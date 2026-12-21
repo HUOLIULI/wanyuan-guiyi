@@ -549,17 +549,23 @@ export class Gateway {
    * 发现页：不靠用户先搜，直接从口碑源的首屏/首分类拼一组书架。
    * 只做聚合与去重，不新增抓取规则；单源失败/超时只是少一格，不影响整页。
    */
-  async discover({ limit = 14, refresh = false } = {}) {
-    const key = `discover:${Number(limit) || 14}`;
+  async discover({ limit = 14, page = 1, refresh = false } = {}) {
+    const pageSize = Math.max(1, Math.min(48, Number(limit) || 14));
+    const pageNo = Math.max(1, Number(page) || 1);
+    const key = `discover:${pageSize}`;
     const hit = this.discoverCache.get(key);
-    if (!refresh && hit && Date.now() - hit.at < 10 * 60_000) return hit.data;
+    if (!refresh && hit && Date.now() - hit.at < 10 * 60_000) {
+      return pageDiscover(hit.data, pageNo, pageSize);
+    }
 
     const started = Date.now();
     const entries = this.registry
       .list({ enabled: true, channel: 'pure' })
       .filter((e) => ['novel', 'comic', 'audio'].includes(e.mediaType));
     const picked = pickDiscoverSources(entries);
-    const per = Math.max(6, Math.min(24, Number(limit) || 14));
+    // 每个口碑源多取一些首屏条目，发现页才能在客户端连续翻页；
+    // 仍然只发一次首页请求，不额外抓站。
+    const per = Math.max(24, pageSize * 3);
 
     const rows = await pMap(picked, async (entry) => {
       try {
@@ -636,7 +642,7 @@ export class Gateway {
     };
     this.discoverCache.set(key, { at: Date.now(), data });
     while (this.discoverCache.size > 8) this.discoverCache.delete(this.discoverCache.keys().next().value);
-    return data;
+    return pageDiscover(data, pageNo, pageSize);
   }
 
   /**
@@ -813,6 +819,30 @@ const DISCOVER_PICKS = [
   { type: 'comic', want: 2, names: ['动漫屋', '豆包漫画', '松子漫画', '免耽漫画', '爱奇艺漫画'] },
   { type: 'audio', want: 2, names: ['哔哩哔哩听书', '275听书', '随身评书', '第一故事', '蜻蜓FM'] }
 ];
+
+/** 把完整发现页数据切成前端需要的一页；featured 只在第一页展示，避免翻页重复。 */
+function pageDiscover(data, page, size) {
+  const n = Math.max(1, Number(page) || 1);
+  const per = Math.max(1, Number(size) || 14);
+  const start = (n - 1) * per;
+  const all = Array.isArray(data.sections) ? data.sections : [];
+  const sections = all.map((s) => ({
+    ...s,
+    items: (s.items || []).slice(start, start + per),
+    total: (s.items || []).length
+  })).filter((s) => s.items.length);
+  const hasMore = all.some((s) => (s.items || []).length > n * per);
+  return {
+    ...data,
+    page: n,
+    pageSize: per,
+    sections,
+    featured: n === 1 ? data.featured : null,
+    hasMore,
+    total: all.reduce((sum, s) => sum + (s.items || []).length, 0),
+    stats: { ...(data.stats || {}), page: n }
+  };
+}
 
 // 首屏主推：优先有封面、标题像小说/漫画、不是散文诗论的条目。
 // 觅涯这类站首屏混着散文和评论，直接取第一条会把「试论……」推上 C 位。

@@ -101,7 +101,7 @@ export function healthScore(row) {
   // 会让所有正常影视源永远拿不到高分。按 mediaType 只算真正测过的项。
   if (row.mediaType !== 'video') add(25, row.body > 0 ? 1 : row.unsupported === 'webjs' ? 0.4 : 0);
   if (row.playStatus !== undefined || row.play !== undefined) {
-    add(15, row.playOk > 0 || row.play === true ? 1 : row.playStatus === 'needs-parse' ? 0.55 : 0);
+    add(15, row.playOk > 0 || row.play === true ? 1 : row.playStatus === 'needs-parse' ? 0.55 : row.playStatus === 'needs-client' ? 0.45 : 0);
   }
   return max ? Math.round((score / max) * 100) : 0;
 }
@@ -125,7 +125,9 @@ export function playbackTrusted(entry, row, { allowParse = true } = {}) {
   if (!entry || !['video', 'audio'].includes(String(entry.mediaType || ''))) return true;
   if (!row) return false;
   if (Number(row.playOk) > 0 || row.play === true) return true;
-  return Boolean(allowParse && row.playStatus === 'needs-parse');
+  // needs-parse：拿到播放页等壳子/JX；needs-client：磁力/ed2k，等支持对应协议的客户端。
+  // 两者都不是 HTTP 直链，但源本身有可用播放地址，不能按坏源整条踢掉。
+  return Boolean(allowParse && (row.playStatus === 'needs-parse' || row.playStatus === 'needs-client'));
 }
 
 export { hasContent };
@@ -141,6 +143,7 @@ export const FAILURE = {
   auth: { label: '需令牌/登录', tone: 'warn', action: '补凭证或登录源站' },
   webview: { label: '需 WebView', tone: 'warn', action: '改用支持 WebView 的壳子' },
   network: { label: '站点/网络异常', tone: 'bad', action: '重试或检查站点状态' },
+  site: { label: '站点限制', tone: 'muted', action: '站点侧限制，自动修复不适用，保留观察或换源' },
   script: { label: '脚本/规则错误', tone: 'warn', action: '修脚本或解析规则' },
   toc: { label: '目录解析失败', tone: 'warn', action: '修目录规则' },
   paging_param: { label: '翻页参数未生效', tone: 'warn', action: '修分页参数' },
@@ -148,6 +151,7 @@ export const FAILURE = {
   content: { label: '正文解析失败', tone: 'warn', action: '修正文规则' },
   empty: { label: '首屏无内容', tone: 'bad', action: '站点可能已空或改版' },
   detail: { label: '详情解析失败', tone: 'warn', action: '修详情规则' },
+  search: { label: '站内搜索失效', tone: 'warn', action: '修搜索规则或补搜索入口' },
   unknown: { label: '未归类', tone: 'muted', action: '看原始错误再判断' },
   other: { label: '直播/猫源异常', tone: 'muted', action: '看直播或猫源探活日志' }
 };
@@ -182,11 +186,13 @@ const FAILURE_DISPOSITION = {
   auth: 'credential',
   webview: 'capability',
   network: 'retry',
+  site: 'site',
   script: 'fix_rule',
   toc: 'fix_rule',
   paging_param: 'fix_rule',
   content: 'fix_rule',
   detail: 'fix_rule',
+  search: 'fix_rule',
   paging_site: 'site',
   empty: 'review',
   unknown: 'review',
@@ -236,6 +242,9 @@ function failureText(row) {
     row?.stage,
     Array.isArray(row?.fail) ? row.fail.join(' ') : row?.fail,
     row?.bodyNote,
+    row?.searchError,
+    row?.searchNote,
+    row?.siteNote,
     row?.tocWhy,
     row?.paging
   ].filter(Boolean).join(' ');
@@ -248,15 +257,23 @@ export function classifyFailure(row) {
   // 但报告要能看到它，所以这里也接受 deepFail/fail 里明确列出的失败步骤。
   const rawFail = Array.isArray(row.deepFail) && row.deepFail.length ? row.deepFail : row.fail;
   const fail = Array.isArray(rawFail) ? rawFail.filter(Boolean) : [];
-  if (row.ok !== false && !fail.length) return '';
+  // 搜索 0 条也是失败证据：以前 ok=true 且没有 error 时直接返回空串，
+  // 报告上只剩一个「搜不到」，看起来像没体检，实际是搜索能力坏了。
+  const searchMiss = Number(row.items) > 0 && Number(row.search) === 0;
+  if (row.ok !== false && !fail.length && !row.searchError && !searchMiss) return '';
   const text = failureText(row);
 
   // 能力边界优先：这类源不是“坏了”，是 Node 侧永远跑不了。
   if (row.needsWebview || row.unsupported === 'webjs' || /webjs|webview/i.test(text)) return 'webview';
+  // 验证码/人机验证是站点侧限制，修规则修不好，必须单独报出来，不能混进 search 队列。
+  if (/验证码|captcha|challenge|人机验证|滑块|访问验证|cf-challenge/i.test(text)) return 'site';
   // 凭证问题在错误文本里非常明确；先归到这一类，别把人引去修解析规则。
   if (/令牌|token|unauthor|401|403|登录|cookie|认证|鉴权|凭证|会员|vip/i.test(text)) return 'auth';
   // 站点/网络：超时、5xx、连接被关、非法 URL 都属于“不是解析规则能救”的。
   if (/超时|timeout|timed?\s*out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|503|502|504|429|closed|请求失败|上游请求失败|上游返回非 JSON|非法 URL|DNS/i.test(text)) return 'network';
+  // 搜索失败是独立能力：站点首页可开、搜索接口报错时，不该被后面的“规则”关键词吞掉。
+  if (row.searchError && row.ok !== false) return 'search';
+  if (fail.includes('search') || searchMiss) return 'search';
   // 脚本/规则：Python 执行失败、drpy 脚本异常、变量未定义、JSON 解析失败。
   if (/Python 源执行失败|脚本无法执行|is not defined|SyntaxError|JSONDecodeError|TypeError|AttributeError|未找到html_match|规则/i.test(text)) return 'script';
   if (fail.includes('toc') || row.tocWhy === 'rule') return 'toc';
@@ -270,6 +287,17 @@ export function classifyFailure(row) {
   if (row.status === 'empty') return 'empty';
   if (row.status === 'dead') return 'network';
   return 'unknown';
+}
+
+/**
+ * 探活结果是否需要进修复队列。
+ * 搜索能力存在但回搜仍 0 条，和 status 非 alive 一样算坏点；
+ * 不用单个关键词 0 条判定，probeEntry 已经用首页真实标题回搜过。
+ */
+export function probeNeedsRepair(probe = {}) {
+  if (!['alive', 'slow'].includes(probe.status)) return true;
+  if (probe.searchError) return true;
+  return Boolean(probe.caps?.search && Number(probe.count) > 0 && !Number(probe.searchCount));
 }
 
 /** 体检报告用：把失败行聚合成「原因 → 数量」，按数量倒序。 */
@@ -290,7 +318,9 @@ export function summarizeFailures(rows) {
 export function summarizeDispositions(rows) {
   const counts = {};
   for (const row of Object.values(rows || {})) {
-    if (!row || row.ok !== false) continue;
+    const fail = Array.isArray(row?.fail) ? row.fail : [];
+    const searchMiss = Number(row?.items) > 0 && Number(row?.search) === 0;
+    if (!row || (row.ok !== false && !row.searchError && !fail.includes('search') && !searchMiss)) continue;
     const id = dispositionOf(classifyFailure(row) || 'unknown');
     counts[id] = (counts[id] || 0) + 1;
   }
@@ -303,9 +333,11 @@ const REPAIR_GROUP = {
   toc: 'toc',
   content: 'content',
   detail: 'detail',
+  search: 'search',
   script: 'script',
   auth: 'auth',
   network: 'network',
+  site: 'site',
   webview: 'webview',
   empty: 'empty',
   paging_site: 'paging',
@@ -320,7 +352,7 @@ const REPAIR_GROUP = {
  * 运维需要的是「哪几条能按目录结构修、哪几条只能换源」，而不是只有数量。
  */
 export function summarizeRepairGroups(rows, { limit = 50 } = {}) {
-  const groups = { toc: [], content: [], detail: [], script: [], auth: [], network: [], webview: [], empty: [], paging: [], other: [] };
+  const groups = { toc: [], content: [], detail: [], search: [], script: [], auth: [], network: [], site: [], webview: [], empty: [], paging: [], other: [] };
   const counts = {};
   const cap = Math.max(1, Math.min(500, Number(limit) || 50));
   for (const [id, row] of Object.entries(rows || {})) {
@@ -341,10 +373,12 @@ const REPAIR_META = {
   toc: { label: '目录', action: '修目录规则', autoFixable: true, priority: 'high', mode: 'ai' },
   content: { label: '正文', action: '修正文规则', autoFixable: true, priority: 'high', mode: 'ai' },
   detail: { label: '详情', action: '修详情规则', autoFixable: true, priority: 'high', mode: 'ai' },
+  search: { label: '搜索', action: '修搜索规则/入口', autoFixable: true, priority: 'normal', mode: 'ai' },
   script: { label: '脚本', action: '修脚本/解析规则', autoFixable: true, priority: 'normal', mode: 'ai' },
   paging: { label: '翻页', action: '修分页参数或换源', autoFixable: false, priority: 'low', mode: 'dedicated' },
   auth: { label: '凭证', action: '补令牌/登录源站', autoFixable: false, priority: 'normal', mode: 'manual' },
   network: { label: '站点/网络', action: '等待站点恢复或换源', autoFixable: false, priority: 'low', mode: 'manual' },
+  site: { label: '站点限制', action: '验证码/人机验证，自动修复不适用，保留观察或换源', autoFixable: false, priority: 'low', mode: 'manual' },
   webview: { label: '需 WebView', action: '换支持 WebView 的壳子', autoFixable: false, priority: 'low', mode: 'manual' },
   empty: { label: '首屏空', action: '确认站点是否改版/关站', autoFixable: false, priority: 'normal', mode: 'manual' },
   other: { label: '未归类', action: '看证据再判断', autoFixable: false, priority: 'low', mode: 'manual' }

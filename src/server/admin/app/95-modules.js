@@ -327,6 +327,130 @@
     ]);
   }
 
+  /** 抖音扫码登录：管理台里扫一次，短剧网关自己落 Cookie，T4 客户端立刻可用。
+   *  不用去翻上游“手机遥控”页，也不用从浏览器手抄 Cookie。 */
+  function openDouyinLogin(onDone){
+    var old = document.querySelector('dialog.dy-modal');
+    if (old) old.remove();
+    var dlg = el('dialog', { class: 'dy-modal', 'aria-label': '抖音扫码登录' });
+    dlg.innerHTML = '<div class="dy-head">' +
+      '<div><span class="dy-kicker">DOUYIN LOGIN</span><b>抖音扫码登录</b><span>扫一次，短剧搜索和播放共用这份登录态</span></div>' +
+      '<button class="btn mini ghost" type="button" data-dy="close">关闭</button></div>' +
+      '<div class="dy-body">' +
+      '<div class="dy-qrbox"><img alt="抖音登录二维码" data-dy="qr"><span class="dy-qrload" data-dy="load">正在启动浏览器，生成二维码…</span></div>' +
+      '<div class="dy-state" data-dy="state">准备中</div>' +
+      '<p class="dy-help">打开抖音 App → 左上角「扫一扫」→ 确认登录。若抖音要求身份验证，弹窗会自动换成刷脸验证码；登录态只保存在本机短剧网关，不上传第三方。</p>' +
+      '<div class="dy-acts"><button class="btn mini" type="button" data-dy="refresh">刷新二维码</button>' +
+      '<button class="btn mini ghost" type="button" data-dy="manual">手动导入 Cookie</button></div>' +
+      '<div class="dy-manual" data-dy="manualbox" hidden>' +
+      '<textarea data-dy="raw" spellcheck="false" placeholder="粘贴 Cookie-Editor JSON、Cookie 字符串，或浏览器 Copy as cURL"></textarea>' +
+      '<div class="dy-acts"><button class="btn mini primary" type="button" data-dy="import">导入</button>' +
+      '<span class="muted">只在自动扫码不可用时使用</span></div></div></div>';
+    document.body.append(dlg);
+    var q = function(sel){ return dlg.querySelector(sel); };
+    var img = q('[data-dy="qr"]');
+    var load = q('[data-dy="load"]');
+    var state = q('[data-dy="state"]');
+    var manualBox = q('[data-dy="manualbox"]');
+    var stopped = false;
+    var timer = null;
+    function setState(text, tone){
+      state.textContent = text;
+      state.className = 'dy-state' + (tone ? ' ' + tone : '');
+    }
+    function showQr(src){
+      if (!src) return;
+      img.src = src;
+      img.classList.add('on');
+      load.hidden = true;
+    }
+    function showManual(msg){
+      manualBox.hidden = false;
+      if (msg) setState(msg, 'warn');
+    }
+    function finish(account){
+      if (stopped) return;
+      stopped = true;
+      if (timer) clearTimeout(timer);
+      setState(account ? ('已登录：' + account) : '登录成功，短剧源已可用', 'ok');
+      toast('抖音已登录，短剧搜索已恢复');
+      if (typeof onDone === 'function') onDone(account || '');
+      setTimeout(function(){ try { dlg.close(); } catch (e) { dlg.remove(); } }, 900);
+    }
+    function stop(){
+      stopped = true;
+      if (timer) clearTimeout(timer);
+      api('/api/v1/douyin/login/stop', { method: 'POST', body: {} }).catch(function(){});
+    }
+    function close(){
+      stop();
+      try { dlg.close(); } catch (e) { dlg.remove(); }
+    }
+    function poll(){
+      if (stopped) return;
+      api('/api/v1/douyin/login/status').then(function(d){
+        if (stopped) return;
+        if (!d) throw new Error('登录状态为空');
+        if (d.status === 'success') return finish(d.account);
+        if (d.status === 'expired' || d.status === 'idle') {
+          setState(d.status === 'expired' ? '二维码已过期，点「刷新二维码」再来一次' : '登录会话已结束', 'warn');
+          return;
+        }
+        if (d.status === 'verify') {
+          // 抖音对新设备会加一道身份验证；直接把刷脸码换上来，用户不用回管理台找入口。
+          if (d.verifyQr) showQr(d.verifyQr);
+          setState(d.message || '抖音要求身份验证，请扫这张完成验证', 'warn');
+          timer = setTimeout(poll, 1800);
+          return;
+        }
+        if (d.qr) showQr(d.qr);
+        setState(d.status === 'importing' ? '已扫码，正在写入网关…' : '等待扫码 · 二维码 10 分钟内有效', 'wait');
+        timer = setTimeout(poll, 1800);
+      }).catch(function(err){
+        if (stopped) return;
+        setState(err.message || '读取登录状态失败', 'bad');
+        timer = setTimeout(poll, 3000);
+      });
+    }
+    function start(){
+      if (timer) clearTimeout(timer);
+      stopped = false;
+      img.classList.remove('on');
+      img.removeAttribute('src');
+      load.hidden = false;
+      setState('正在启动浏览器，生成二维码…', 'wait');
+      api('/api/v1/douyin/login/start', { method: 'POST', body: {}, timeout: 40000 }).then(function(d){
+        if (!d) throw new Error('登录接口没有返回');
+        if (d.status === 'success') return finish(d.account);
+        if (!d.qr) throw new Error('没有生成二维码');
+        showQr(d.qr);
+        setState('等待扫码 · 二维码 10 分钟内有效', 'wait');
+        timer = setTimeout(poll, 1200);
+      }).catch(function(err){
+        var msg = err.message || '自动扫码不可用';
+        // 扫码失败不再只留一行红字：直接把手动导入展开，用户永远有退路。
+        showManual(/chromium|浏览器|WebSocket/i.test(msg) ? '这台设备不能自动扫码，改用手动导入 Cookie' : msg);
+      });
+    }
+    dlg.addEventListener('close', function(){ stop(); dlg.remove(); });
+    dlg.addEventListener('click', function(e){ if (e.target === dlg) close(); });
+    q('[data-dy="close"]').onclick = close;
+    q('[data-dy="refresh"]').onclick = function(){ start(); };
+    q('[data-dy="manual"]').onclick = function(){ manualBox.hidden = !manualBox.hidden; };
+    q('[data-dy="import"]').onclick = function(){
+      var raw = q('[data-dy="raw"]').value.trim();
+      if (!raw) { setState('先粘贴 Cookie 或 cURL', 'warn'); return; }
+      setState('正在导入…', 'wait');
+      api('/api/v1/douyin/login/import', { method: 'POST', body: { data: raw } }).then(function(d){
+        if (!d || d.signedIn === false) throw new Error('网关没有接受这份 Cookie');
+        finish(d.account || '');
+      }).catch(function(err){ setState(err.message || '导入失败', 'bad'); });
+    };
+    if (typeof dlg.showModal === 'function') dlg.showModal();
+    else dlg.setAttribute('open', '');
+    start();
+  }
+
   function modRow(m){
     var actions = el('div', { class: 'modacts' });
     var more = [];
@@ -347,6 +471,14 @@
       }
     }
     if ((m.kind === 'service' || m.kind === 'binary') && m.installed && isLive(m)) {
+      if (m.id === 'hongguo') {
+        actions.append(el('button', {
+          class: 'btn mini primary',
+          text: '抖音登录',
+          title: '扫码后自动把 Cookie 写进短剧网关，T4 客户端即可搜索抖音短剧',
+          onclick: function(){ openDouyinLogin(); }
+        }));
+      }
       // 有 webEntry 的项目（聚多多 / 曲库 / 短剧网关）直接打开它自己的网页；
       // 音乐两个模块只作为后端 provider，按钮统一回万源音乐前端，不再弹原版页面。
       var entry = m.webEntry || '';

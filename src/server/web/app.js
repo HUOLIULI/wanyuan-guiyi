@@ -18,16 +18,21 @@
     sources: [],
     read: {
       source: '', items: [], detail: null, chapter: -1, mode: 'discover',
-      discover: null, discoverAt: 0, readingType: '', pages: 0, restoring: 0,
+      discover: null, discoverAt: 0, discoverPage: 0, discoverHasMore: false, discoverLoading: false,
+      readingType: '', pages: 0, restoring: 0,
       browse: { source: '', classId: '', className: '', page: 1, items: [], classes: [], hasMore: false, loading: false },
       search: { q: '', page: 1, source: '', items: [], hasMore: false }
     },
     music: {
       queue: [], index: -1, songs: [], mode: 'board', boards: [], boardId: '', boardName: '', query: '', ready: false,
-      boardPage: 1, boardPageSize: 30, searchAll: [], searchPage: 1, searchPageSize: 24, searchQ: '',
+      boardPage: 1, boardPageSize: 30, searchAll: [], searchQ: '',
+      searchBoxPage: 1, searchBoxHasMore: false, searchMoreLoading: false,
       recs: [], recsAt: 0, recLoading: false, recActive: '', recName: '',
-      sourcePref: 'auto', lyric: null, lyricOn: false, lyricKey: '', lyricAt: 0, localFavs: []
-    }
+      sourcePref: 'auto', lyric: null, lyricOn: false, lyricKey: '', lyricAt: 0, localFavs: [],
+      group: '', pendingLove: false
+    },
+    mv: { songs: [], q: '', loading: false, active: '', seq: 0 },
+    mine: { pinged: false }
   };
 
   function esc(v) {
@@ -245,6 +250,11 @@
     return u.toString();
   }
 
+  /** MV 的 m4v 也要走本机流式代理：壳子会丢 Referer，且需要 Range 才能拖动。 */
+  function proxyMedia(url) {
+    return proxyImg(url);
+  }
+
   /** 封面直连图床：不占本机 6 个连接，避免首屏封面把 API 请求堵在队列里。
    *  图床要求 Referer 时浏览器不带 Referer，反而更容易过防盗链。 */
   function coverFallback(label) {
@@ -418,7 +428,11 @@
       });
       S.read.browse.classes = classes;
       S.read.browse.items = items;
-      S.read.browse.hasMore = items.length >= 12 || (Number(d.pageCount) || 0) > page;
+      // 首页接口不支持 page：以前只要首页有 12 条就显示「下一页」，
+      // 点过去仍请求 /home，结果原样重复。只有分类页才按 page/pageCount 翻页。
+      S.read.browse.hasMore = classId
+        ? (items.length >= 12 || (Number(d.pageCount) || 0) > page)
+        : false;
       S.read.browse.loading = false;
       renderBrowse(meta);
     }).catch(function (e) {
@@ -577,25 +591,103 @@
       '</div>';
   }
 
-  function loadDiscover(force) {
-    if (!force && S.read.discover && Date.now() - S.read.discoverAt < 10 * 60_000) {
+  function loadDiscover(force, page) {
+    page = Math.max(1, Number(page) || 1);
+    // 第一页命中十分钟缓存时直接复用；已翻到的页数要保留，不能把 state 重置成 1。
+    if (page === 1 && !force && S.read.discover && Date.now() - S.read.discoverAt < 10 * 60_000) {
+      if (!S.read.discoverPage) S.read.discoverPage = 1;
+      S.read.discoverHasMore = Boolean(S.read.discover.hasMore);
       renderDiscover(S.read.discover);
+      setTimeout(maybeDiscoverMore, 80);
       return;
     }
-    $('#readBody').innerHTML = discoverSkeleton();
-    api('/api/v1/discover', { limit: 12, refresh: force ? '1' : undefined }, 30000)
+    if (S.read.discoverLoading) return;
+    S.read.discoverLoading = true;
+    var body = $('#readBody');
+    if (page === 1) {
+      S.read.discover = null;
+      S.read.discoverPage = 0;
+      S.read.discoverHasMore = false;
+      body.innerHTML = discoverSkeleton();
+    } else {
+      var more = $('#discoverMore');
+      if (more) more.innerHTML = '<span class="discover-more-note">正在加载第 ' + page + ' 页…</span>';
+    }
+    api('/api/v1/discover', { limit: 12, page: page, refresh: force ? '1' : undefined }, 30000)
       .then(function (d) {
-        S.read.discover = d || {};
+        d = d || {};
+        S.read.discoverLoading = false;
+        if (page === 1) {
+          S.read.discover = d;
+          S.read.discoverPage = 1;
+        } else {
+          S.read.discover = mergeDiscover(S.read.discover, d);
+          S.read.discoverPage = page;
+        }
+        S.read.discoverHasMore = Boolean(d.hasMore);
         S.read.discoverAt = Date.now();
-        renderDiscover(S.read.discover);
+        renderDiscover(S.read.discover, page > 1 ? body.scrollTop : 0);
+        setTimeout(maybeDiscoverMore, 80);
       })
       .catch(function (e) {
-        $('#readBody').innerHTML = viewEmpty('书架暂时没拼出来',
-          '<span class="err">' + esc(e.message) + '</span><br>可以先用搜索，书源还在线。', 'read',
-          '<button class="btn primary" id="discoverSearch">去搜索</button>');
-        var b = $('#discoverSearch');
-        if (b) b.onclick = function () { setReadMode('search', { render: false }); $('#readQ').focus(); };
+        S.read.discoverLoading = false;
+        if (page === 1) {
+          $('#readBody').innerHTML = viewEmpty('书架暂时没拼出来',
+            '<span class="err">' + esc(e.message) + '</span><br>可以先用搜索，书源还在线。', 'read',
+            '<button class="btn primary" id="discoverSearch">去搜索</button>');
+          var b = $('#discoverSearch');
+          if (b) b.onclick = function () { setReadMode('search', { render: false }); $('#readQ').focus(); };
+          return;
+        }
+        var more = $('#discoverMore');
+        if (more) {
+          more.innerHTML = '<button class="btn sm" id="discoverMoreRetry" type="button">第 ' + page + ' 页加载失败，重试</button>';
+          var retry = $('#discoverMoreRetry');
+          if (retry) retry.onclick = function () { loadDiscover(false, page); };
+        }
+        toast('下一页加载失败：' + (e.message || '网络错误'));
       });
+  }
+
+  /** 自动翻页时把新一页按 section 合并，不重复追加同一本书。 */
+  function mergeDiscover(old, next) {
+    if (!old || !old.sections) return next || old;
+    var sections = old.sections.map(function (s) {
+      return Object.assign({}, s, { items: (s.items || []).slice() });
+    });
+    (next && next.sections || []).forEach(function (ns) {
+      var hit = sections.filter(function (s) { return String(s.id) === String(ns.id); })[0];
+      if (!hit) {
+        sections.push(Object.assign({}, ns, { items: (ns.items || []).slice() }));
+        return;
+      }
+      var seen = {};
+      hit.items.forEach(function (it) { seen[(it.title || '') + '|' + (it.author || '')] = 1; });
+      (ns.items || []).forEach(function (it) {
+        var k = (it.title || '') + '|' + (it.author || '');
+        if (!seen[k]) { seen[k] = 1; hit.items.push(it); }
+      });
+      hit.sub = ns.sub || hit.sub;
+      hit.total = ns.total;
+    });
+    return Object.assign({}, old, next || {}, { sections: sections, featured: old.featured || (next && next.featured) });
+  }
+
+  function maybeDiscoverMore() {
+    if (S.read.mode !== 'discover' || S.read.discoverLoading || !S.read.discoverHasMore) return;
+    var body = $('#readBody');
+    if (!body) return;
+    // 距离底部 320px 内就预加载下一页；内容不足一屏时也会自动补下一页。
+    if (body.scrollHeight - body.scrollTop - body.clientHeight > 320) return;
+    loadDiscover(false, (S.read.discoverPage || 1) + 1);
+  }
+
+  function maybeMusicMore() {
+    if (S.music.mode !== 'search' || S.music.searchMoreLoading || !S.music.searchBoxHasMore) return;
+    var body = $('.music-body');
+    if (!body) return;
+    if (body.scrollHeight - body.scrollTop - body.clientHeight > 320) return;
+    loadMoreMusicSearch();
   }
 
   function discoverBook(it, kind, i) {
@@ -607,8 +699,9 @@
       '<b>' + esc(it.title) + '</b><span>' + esc(sub) + '</span></div>';
   }
 
-  function renderDiscover(d) {
+  function renderDiscover(d, keepScroll) {
     d = d || {};
+    var keepTop = Number(keepScroll) || 0;
     var sections = (d.sections || []).filter(function (s) { return s.items && s.items.length; });
     var f = d.featured;
     var rec = recentHtml();
@@ -620,7 +713,9 @@
       return;
     }
     var stats = d.stats || {};
-    var metaText = (stats.ok ? stats.ok + ' 个源在线 · ' : '') + (stats.items ? stats.items + ' 本可读' : '');
+    var pageNo = Number(d.page) || 1;
+    var metaText = (stats.ok ? stats.ok + ' 个源在线 · ' : '') + (stats.items ? stats.items + ' 本可读' : '') +
+      (pageNo > 1 ? ' · 第 ' + pageNo + ' 页' : '');
     var html = '<div class="discover">' +
       '<div class="discover-head"><div><span class="eyebrow">DISCOVER</span><h1>今天读点什么</h1>' +
       '<p>小说、漫画、听书，一次从口碑源里捞上来。</p></div><div class="d-meta">' +
@@ -645,7 +740,13 @@
         s.items.map(function (it, i) { return discoverBook(it, kind, i); }).join('') + '</div></section>';
     });
     html += '<div class="discover-foot"><span class="d-note">内容来自已启用的纯净源，封面走本机代理；源站维护时换一批即可。</span>' +
-      '<button class="btn sm" id="discoverSearch">直接搜索</button></div></div>';
+      '<button class="btn sm" id="discoverSearch">直接搜索</button></div>';
+    if (d.hasMore) {
+      html += '<div class="discover-more" id="discoverMore"><button class="btn sm" id="discoverMoreBtn" type="button">加载更多</button></div>';
+    } else if (pageNo > 1) {
+      html += '<div class="discover-more" id="discoverMore"><span class="discover-more-note">已经到底了</span></div>';
+    }
+    html += '</div>';
     $('#readBody').innerHTML = html;
 
     var body = $('#readBody');
@@ -663,6 +764,8 @@
     if (rf) rf.onclick = function () { loadDiscover(true); };
     var ds = $('#discoverSearch');
     if (ds) ds.onclick = function () { setReadMode('search', { render: false }); $('#readQ').focus(); };
+    var mb = $('#discoverMoreBtn');
+    if (mb) mb.onclick = function () { loadDiscover(false, pageNo + 1); };
     body.onclick = function (e) {
       if (e.target.closest('[data-recent-clear]')) {
         try { localStorage.removeItem('wy-recent'); } catch (_) {}
@@ -683,6 +786,7 @@
       var sec = sections.filter(function (s) { return String(s.id) === id; })[0];
       if (sec && sec.items[Number(book.dataset.i)]) openReadDetail(sec.items[Number(book.dataset.i)]);
     };
+    if (keepTop) body.scrollTop = keepTop;
   }
 
   function renderReadSearch() {
@@ -728,7 +832,14 @@
           S.read.search.hasMore = d.hasMore === undefined ? items.length >= 24 : Boolean(d.hasMore);
         }
         S.read.items = S.read.search.items;
-        if (!S.read.items.length) return readEmpty(q);
+        if (!S.read.items.length) {
+          // 抖音短剧不是“没内容”，而是上游要求登录态；把原因说清楚，别让用户以为源坏了
+          var why = '';
+          if (/hongguo|抖音短剧/i.test(source)) {
+            why = '这个源要先导入抖音登录 Cookie：打开「手机扫码助手」扫码，再回来搜索。首页不需要登录，所以能看但搜不到。';
+          }
+          return readEmpty(q, why);
+        }
         renderReadSearch();
       })
       .catch(function (e) {
@@ -782,6 +893,16 @@
         S.read.detail = d;
         S.read.chapter = -1;
         var chapters = d.chapters || [];
+        var sourceId = d.sourceId || S.read.source;
+        // 同一本书上次读到哪一章：详情页默认把主按钮变成「继续第 N 章」，
+        // 但不自动跳进去，用户仍然可以先看简介/目录。
+        var last = recentList().filter(function (x) { return x.key === sourceId + '|' + d.id; })[0];
+        var resumeAt = last && Number(last.chapter) >= 0
+          ? Math.min(Number(last.chapter), Math.max(0, chapters.length - 1))
+          : -1;
+        var startAt = (at !== undefined && at !== null && Number(at) >= 0)
+          ? Math.min(Number(at), Math.max(0, chapters.length - 1))
+          : resumeAt;
         // 聚合搜索合并过同作品时，详情页直接给一个换源入口；每个源带自己的条目 ID
         var alts = (item.sources || []).filter(function (x) { return x && x.id && x.itemId; });
         var switchHtml = alts.length > 1 ? '<select class="src-pick" id="rdSwitch" aria-label="换源打开">' +
@@ -800,7 +921,8 @@
           '<h2>' + esc(d.title || item.title) + '</h2>' +
           '<div class="sub">' + esc(metaText || '作者/状态未标注') + '</div>' +
           '<div class="detail-actions">' +
-          '<button class="btn primary" id="rdStart" type="button">' + (chapters.length ? '开始阅读' : '直接打开') + '</button>' +
+          '<button class="btn primary" id="rdStart" type="button">' +
+          (chapters.length ? (startAt > 0 ? '继续第 ' + (startAt + 1) + ' 章' : (last ? '继续阅读' : '开始阅读')) : '直接打开') + '</button>' +
           '<button class="btn sm" id="rdAddShelf" type="button">加入书架</button>' + switchHtml +
           '<button class="btn sm ds-only hidden" id="rdDsShelf" type="button">DSPlayer 书架</button>' +
           '</div></div></div>' +
@@ -810,7 +932,7 @@
               return '<button class="ep" data-i="' + i + '"><i>' + String(i + 1).padStart(2, '0') + '</i><span>' + esc(c.title || ('第 ' + (i + 1) + ' 章')) + '</span></button>';
             }).join('') + '</div>' : '') +
           '</div>';
-        $('#rdStart').onclick = function () { openChapter(0); };
+        $('#rdStart').onclick = function () { openChapter(startAt >= 0 ? startAt : 0); };
         var sw = $('#rdSwitch');
         if (sw) sw.onchange = function () {
           var opt = sw.options[sw.selectedIndex];
@@ -1010,27 +1132,46 @@
     document.body.style.overflow = '';
   }
 
+  function renderTocList(chapters, query) {
+    var list = $('#rdTocList');
+    if (!list) return;
+    var kw = String(query || '').trim().toLowerCase();
+    var rows = chapters.map(function (c, i) {
+      return { c: c, i: i, title: c.title || ('第 ' + (i + 1) + ' 章') };
+    }).filter(function (x) { return !kw || x.title.toLowerCase().indexOf(kw) >= 0; });
+    var n = $('#rdTocN');
+    if (n) n.textContent = chapters.length ? (kw ? '匹配 ' + rows.length + ' 章' : chapters.length + ' 章') : '暂无目录';
+    if (!chapters.length) {
+      list.innerHTML = '<div class="rd-toc-empty">这条源没有目录，直接用底部按钮翻页。</div>';
+      return;
+    }
+    if (!rows.length) {
+      list.innerHTML = '<div class="rd-toc-empty">没有匹配的章节，换个关键词试试。</div>';
+      return;
+    }
+    list.innerHTML = rows.map(function (x) {
+      return '<button class="rd-toc-item' + (x.i === S.read.chapter ? ' on' : '') + '" type="button" data-i="' + x.i + '">' +
+        '<i>' + (x.i + 1) + '</i><span>' + esc(x.title) + '</span></button>';
+    }).join('');
+    list.onclick = function (e) {
+      var b = e.target.closest('.rd-toc-item');
+      if (!b) return;
+      closeToc();
+      openChapter(Number(b.dataset.i));
+    };
+  }
+
   function openToc() {
     var mask = $('#rdTocMask');
     var list = $('#rdTocList');
+    var q = $('#rdTocQ');
     if (!mask || !list) return;
     var chapters = (S.read.detail && S.read.detail.chapters) || [];
-    var n = $('#rdTocN');
-    if (n) n.textContent = chapters.length ? chapters.length + ' 章' : '暂无目录';
-    if (!chapters.length) {
-      list.innerHTML = '<div class="rd-toc-empty">这条源没有目录，直接用底部按钮翻页。</div>';
-    } else {
-      list.innerHTML = chapters.map(function (c, i) {
-        return '<button class="rd-toc-item' + (i === S.read.chapter ? ' on' : '') + '" type="button" data-i="' + i + '">' +
-          '<i>' + (i + 1) + '</i><span>' + esc(c.title || ('第 ' + (i + 1) + ' 章')) + '</span></button>';
-      }).join('');
-      list.onclick = function (e) {
-        var b = e.target.closest('.rd-toc-item');
-        if (!b) return;
-        closeToc();
-        openChapter(Number(b.dataset.i));
-      };
+    if (q) {
+      q.value = '';
+      q.oninput = function () { renderTocList(chapters, q.value); };
     }
+    renderTocList(chapters, '');
     mask.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
     var cur = list.querySelector('.rd-toc-item.on');
@@ -1299,6 +1440,13 @@
   function favKey(s) {    return String((s && s.provider) || 'lx') + '|' + String((s && s.id) || '');
   }
 
+  // musicbox 的曲目 id 是 box_<平台>_<原始ID>，上游歌词接口只认原始 ID。
+  // 新搜索结果有 boxId；旧收藏可能没有，按前缀还原一次，避免旧数据继续查不到。
+  function boxRawId(s) {
+    if (s && s.boxId) return String(s.boxId);
+    return String((s && s.id) || '').replace(/^box_[a-z0-9]+_/, '');
+  }
+
   function loadLocalFavs() {
     try {
       var list = JSON.parse(localStorage.getItem('wy-music-fav') || '[]');
@@ -1421,6 +1569,10 @@
     });
   }
 
+  function localBoard() {
+    return { id: 'local-love', name: '我的喜爱', local: true };
+  }
+
   function loadBoards() {
     if (S.music.boards.length) { renderBoard(); return; }
     $('#musicBoard').innerHTML = '<div class="board-empty"><b>正在取榜单…</b><span>从同步曲库读取公开榜单</span></div>';
@@ -1430,40 +1582,108 @@
       var mine = raw.filter(function (p) { return String(p.id || '') === 'love'; });
       var boards = raw.filter(function (p) { return String(p.id || '').indexOf('lb_') === 0; });
       S.music.boards = mine.concat(boards);
+      // 本机收藏始终保留入口：LX 没有 love 歌单时，多平台收藏也不该消失。
+      if (!mine.length) S.music.boards = [localBoard()].concat(S.music.boards);
       loadRecommend();
-      if (!boards.length) {
-        $('#musicBoard').innerHTML = '<div class="board-empty"><b>榜单还没开</b><span>曲库公开榜单开关没打开，仍可直接搜歌。</span>' +
-          '<div style="margin-top:14px"><button class="btn primary" id="boardToSearch">去搜索</button></div></div>';
-        var b = $('#boardToSearch');
-        if (b) b.onclick = function () { setMusicMode('search'); $('#musicQ').focus(); };
-        return;
-      }
+      // 曲库没有公开榜单时，至少把本机收藏作为「我的喜爱」摆出来；
+      // 只有 love 歌单、没有 lb_ 榜单时也不能误报「榜单还没开」。
+      if (!S.music.boards.length) S.music.boards = [localBoard()];
       renderBoard();
     }).catch(function (e) {
+      // 同步曲库离线不等于音乐前端不可用：本机收藏仍应能打开和播放。
+      if (loadLocalFavs().length) {
+        S.music.boards = [localBoard()];
+        loadRecommend();
+        renderBoard();
+        $('#musicTip').textContent = '同步曲库未就绪 · 本机收藏可用';
+        return;
+      }
       $('#musicBoard').innerHTML = '<div class="board-empty"><b>榜单读取失败</b><span class="err">' + esc(e.message) + '</span>' +
-        '<div style="margin-top:14px"><button class="btn" id="boardRetry">重试</button></div></div>';
+        '<div style="margin-top:14px"><button class="btn" id="boardRetry">重试</button>' +
+        '<button class="btn" id="boardToSearch" type="button">去搜索</button></div></div>';
       var b = $('#boardRetry');
       if (b) b.onclick = function () { S.music.boards = []; loadBoards(); };
+      var s = $('#boardToSearch');
+      if (s) s.onclick = function () { setMusicMode('search'); $('#musicQ').focus(); };
     });
+  }
+
+  var BOARD_GROUPS = [
+    { id: 'hot', name: '热歌', match: /热歌|流行指数|飙升|抖快|K歌/ },
+    { id: 'new', name: '新歌', match: /新歌|原创|校园|综艺/ },
+    { id: 'style', name: '风格', match: /说唱|电音|网络|国风|动漫|游戏|有声|影视|DJ/ },
+    { id: 'region', name: '地区', match: /内地|欧美|香港|韩国|日本|台湾/ }
+  ];
+
+  /** 26 个 LX 榜单不再平铺成 26 个 tab：按「热歌 / 新歌 / 风格 / 地区」四组收口，
+   *  组内再出二级 chip。用户先选场景，再选细分榜，首屏只看到 5 个入口。 */
+  function boardGroupOf(board) {
+    if (!board) return 'hot';
+    if (board.local || board.id === 'love') return 'love';
+    var label = boardLabel(board.name);
+    var hit = BOARD_GROUPS.filter(function (g) { return g.match.test(label); })[0];
+    return hit ? hit.id : 'style';
+  }
+
+  function boardsInGroup(boards, group) {
+    return (boards || []).filter(function (b) { return boardGroupOf(b) === group; });
+  }
+
+  function loveBoardOf(boards) {
+    return (boards || []).filter(function (b) { return boardGroupOf(b) === 'love'; })[0] || localBoard();
   }
 
   function renderBoard() {
     var boards = S.music.boards;
     if (!boards.length) return;
-    var hot = boards.filter(function (b) { return /热歌榜/.test(boardLabel(b.name)); })[0] || boards[0];
-    var active = boards.some(function (b) { return b.id === S.music.boardId; }) ? S.music.boardId : hot.id;
-    var activeBoard = boards.filter(function (b) { return b.id === active; })[0] || hot;
+    var realBoards = boards.filter(function (b) { return boardGroupOf(b) !== 'love'; });
+    var groups = BOARD_GROUPS.map(function (g) {
+      return { id: g.id, name: g.name, count: boardsInGroup(realBoards, g.id).length };
+    }).filter(function (g) { return g.count; });
+    var love = loveBoardOf(boards);
+    var loveCount = loadLocalFavs().length;
+
+    if (S.music.pendingLove) {
+      S.music.pendingLove = false;
+      S.music.boardId = love.id;
+    }
+    var activeBoard = boards.filter(function (b) { return b.id === S.music.boardId; })[0];
+    if (!activeBoard) {
+      activeBoard = boardsInGroup(realBoards, 'hot')[0] || realBoards[0] || love;
+    }
+    var activeGroup = boardGroupOf(activeBoard);
+    S.music.group = activeGroup;
+    var subBoards = activeGroup === 'love' ? [] : boardsInGroup(realBoards, activeGroup);
     var today = new Date();
     var date = today.getFullYear() + '.' + String(today.getMonth() + 1).padStart(2, '0') + '.' + String(today.getDate()).padStart(2, '0');
+
     $('#musicBoard').innerHTML =
       '<div class="board-head"><div class="board-head-main"><span class="eyebrow">CHARTS / DAILY</span><h1>音乐榜单</h1>' +
       '<p id="boardSub">' + esc(boardDisplay(activeBoard)) + ' · 实时热歌</p></div>' +
-      '<div class="board-head-side"><div class="board-date">' + date + ' · ' + boards.length + ' 个歌单</div>' +
+      '<div class="board-head-side"><div class="board-date">' + date + ' · ' + groups.length + ' 组 / ' + boards.length + ' 榜</div>' +
       '<button class="btn sm primary" id="boardPlayAll" type="button">' + ICONS.play + '<span>播放全部</span></button></div></div>' +
       '<div id="recRow" class="rec-shelf"></div>' +
-      '<div class="board-tabs" id="boardTabs">' + boards.map(function (b) {
-        return '<button class="board-tab' + (b.id === active ? ' on' : '') + '" data-bid="' + esc(b.id) + '">' + esc(boardDisplay(b)) + '</button>';
-      }).join('') + '</div><div id="boardBody"></div>';
+      '<div class="board-groups" id="boardGroups">' + groups.map(function (g) {
+        return '<button class="board-group' + (g.id === activeGroup ? ' on' : '') + '" data-g="' + g.id + '" type="button">' +
+          esc(g.name) + '<small>' + g.count + '</small></button>';
+      }).join('') +
+      '<button class="board-group board-group-love' + (activeGroup === 'love' ? ' on' : '') + '" data-g="love" type="button">喜爱<small>' + loveCount + '</small></button></div>' +
+      (subBoards.length > 1 ? '<div class="board-tabs board-subtabs" id="boardTabs">' + subBoards.map(function (b) {
+        return '<button class="board-tab' + (b.id === activeBoard.id ? ' on' : '') + '" data-bid="' + esc(b.id) + '" type="button">' + esc(boardDisplay(b)) + '</button>';
+      }).join('') + '</div>' : '<div class="board-tabs board-subtabs hidden" id="boardTabs"></div>') +
+      '<div id="boardBody"></div>';
+    $('#boardGroups').onclick = function (e) {
+      var g = e.target.closest('.board-group');
+      if (!g) return;
+      var group = g.dataset.g;
+      S.music.recActive = '';
+      if (group === 'love') {
+        loadBoard(love.id);
+        return;
+      }
+      var first = boardsInGroup(realBoards, group)[0];
+      if (first) loadBoard(first.id);
+    };
     $('#boardTabs').onclick = function (e) {
       var b = e.target.closest('.board-tab');
       if (b) { S.music.recActive = ''; loadBoard(b.dataset.bid); }
@@ -1475,7 +1695,7 @@
     };
     var pa = $('#boardPlayAll');
     if (pa) pa.onclick = function () { if (S.music.songs.length) playSong(0); };
-    loadBoard(active);
+    loadBoard(activeBoard.id);
   }
 
   function loadBoard(id) {
@@ -1485,8 +1705,28 @@
     S.music.recActive = '';
     S.music.boardPage = 1;
     S.music.boardName = boardDisplay(board);
-    $$('#boardTabs .board-tab').forEach(function (b) { b.classList.toggle('on', b.dataset.bid === id); });
+    S.music.group = boardGroupOf(board);
+    // 点一级分组时只换榜单不重建二级 chip，会停在上一组的 6 个入口；
+    // 这里按当前组重画二级 chip，组内数量和选中态才和榜单一致。
+    var subBoards = S.music.group === 'love' ? [] : boardsInGroup(S.music.boards, S.music.group);
+    var tabs = $('#boardTabs');
+    if (tabs) {
+      tabs.classList.toggle('hidden', subBoards.length <= 1);
+      tabs.innerHTML = subBoards.map(function (b) {
+        return '<button class="board-tab' + (b.id === id ? ' on' : '') + '" data-bid="' + esc(b.id) + '" type="button">' + esc(boardDisplay(b)) + '</button>';
+      }).join('');
+    }
+    $$('#boardGroups .board-group').forEach(function (b) { b.classList.toggle('on', b.dataset.g === S.music.group); });
     var sub = $('#boardSub');
+    if (board.local) {
+      var localSongs = uniqueTracks(loadLocalFavs());
+      S.music.songs = localSongs;
+      S.music.index = -1;
+      if (sub) sub.textContent = '我的喜爱 · 共 ' + localSongs.length + ' 首';
+      $('#musicTip').textContent = '本机收藏 · ' + localSongs.length + ' 首';
+      renderBoardBody();
+      return;
+    }
     if (sub) sub.textContent = S.music.boardName + ' · 正在取榜…';
     var pa = $('#boardPlayAll');
     if (pa) pa.disabled = true;
@@ -1603,35 +1843,68 @@
     return out;
   }
 
-  function renderSearchPage() {
+  function renderSearchPage(keepBottom) {
     var all = S.music.searchAll || [];
-    var size = S.music.searchPageSize || 24;
-    var totalPages = Math.max(1, Math.ceil(all.length / size));
-    var page = Math.min(totalPages, Math.max(1, Number(S.music.searchPage) || 1));
-    S.music.searchPage = page;
-    var start = (page - 1) * size;
-    var pageSongs = all.slice(start, start + size);
     S.music.songs = all;
-    var tip = '曲库 + 多平台 · 合并后 ' + all.length + ' 首';
-    $('#musicTip').textContent = tip;
+    var body = $('.music-body');
+    var keepTop = body ? body.scrollTop : 0;
+    $('#musicTip').textContent = '曲库 + 多平台 · 合并后 ' + all.length + ' 首';
+    var more = S.music.searchBoxHasMore
+      ? '<div class="music-more" id="musicMoreWrap"><button class="btn sm" id="searchMore" type="button"' +
+        (S.music.searchMoreLoading ? ' disabled' : '') + '>' + (S.music.searchMoreLoading ? '正在加载…' : '加载更多') + '</button></div>'
+      : '';
     $('#musicList').innerHTML = '<div class="search-head"><div><span class="eyebrow">SEARCH RESULT / MULTI-SOURCE</span>' +
-      '<b>“' + esc(S.music.searchQ) + '”</b><span>共 ' + all.length + ' 首 · 第 ' + page + ' / ' + totalPages + ' 页 · 同曲版本已合并</span></div>' +
+      '<b>“' + esc(S.music.searchQ) + '”</b><span>共 ' + all.length + ' 首 · 同曲版本已合并</span></div>' +
       '<button class="btn sm primary" id="searchPlayAll" type="button">' + ICONS.play + '<span>播放全部</span></button></div>' +
-      '<div class="songlist">' + pageSongs.map(function (s, i) { return trackRow(s, start + i, false); }).join('') + '</div>' +
-      (totalPages > 1 ? '<div class="pager board-pager">' +
-        '<button class="btn sm" id="searchPrev" type="button"' + (page <= 1 ? ' disabled' : '') + '>上一页</button>' +
-        '<span class="pager-n">第 ' + page + ' / ' + totalPages + ' 页</span>' +
-        '<button class="btn sm" id="searchNext" type="button"' + (page >= totalPages ? ' disabled' : '') + '>下一页</button></div>' : '');
+      '<div class="songlist">' + all.map(function (s, i) { return trackRow(s, i, false); }).join('') + '</div>' + more;
     $('#musicList').onclick = function (e) {
       var row = e.target.closest('.song');
       if (row) playSong(Number(row.dataset.i));
     };
     var pa = $('#searchPlayAll');
     if (pa) pa.onclick = function () { playSong(0); };
-    var prev = $('#searchPrev');
-    if (prev) prev.onclick = function () { S.music.searchPage = page - 1; renderSearchPage(); $('#musicList').scrollIntoView({ block: 'start', behavior: 'smooth' }); };
-    var next = $('#searchNext');
-    if (next) next.onclick = function () { S.music.searchPage = page + 1; renderSearchPage(); $('#musicList').scrollIntoView({ block: 'start', behavior: 'smooth' }); };
+    var sm = $('#searchMore');
+    if (sm) sm.onclick = function () { loadMoreMusicSearch(); };
+    if (body) body.scrollTop = keepBottom ? body.scrollHeight : keepTop;
+  }
+
+  /** 多平台搜索的第二批结果：服务端支持 page，前端追加并保持当前播放曲目索引。 */
+  function loadMoreMusicSearch() {
+    if (S.music.searchMoreLoading || !S.music.searchBoxHasMore) return;
+    var q = S.music.searchQ;
+    if (!q) return;
+    S.music.searchMoreLoading = true;
+    var btn = $('#searchMore');
+    if (btn) { btn.disabled = true; btn.textContent = '正在加载…'; }
+    var cur = currentSong();
+    api('/api/v1/music/search', {
+      q: q, limit: 50, page: (Number(S.music.searchBoxPage) || 1) + 1,
+      sources: 'kuwo,qq,kugou,netease'
+    }, 16000).then(function (res) {
+      var incoming = (res && res.songs) || [];
+      S.music.searchBoxPage = Number(res && res.page) || ((Number(S.music.searchBoxPage) || 1) + 1);
+      S.music.searchBoxHasMore = Boolean(res && res.hasMore);
+      var songs = uniqueTracks((S.music.searchAll || []).concat(incoming));
+      S.music.searchAll = songs;
+      S.music.songs = songs;
+      if (cur) {
+        var at = -1;
+        var curTitle = String(cur.title || cur.name || '');
+        var curArtist = String(cur.artist || '');
+        songs.forEach(function (x, i) {
+          if (favKey(x) === favKey(cur)) at = i;
+          else if (at < 0 && String(x.title || x.name || '') === curTitle && String(x.artist || '') === curArtist) at = i;
+        });
+        S.music.index = at;
+      }
+      S.music.searchMoreLoading = false;
+      renderSearchPage(true);
+    }).catch(function (e) {
+      S.music.searchMoreLoading = false;
+      var b = $('#searchMore');
+      if (b) { b.disabled = false; b.textContent = '加载更多'; }
+      $('#musicTip').innerHTML = '<span class="err">加载更多失败：' + esc(e.message || '网络错误') + '</span>';
+    });
   }
 
   function searchMusic(q) {
@@ -1639,16 +1912,30 @@
     if (!q) return;
     S.music.query = q;
     S.music.searchQ = q;
-    S.music.searchPage = 1;
     S.music.searchAll = [];
+    S.music.searchBoxPage = 1;
+    S.music.searchBoxHasMore = false;
+    S.music.searchMoreLoading = false;
     setMusicMode('search', false);
     $('#musicList').innerHTML = '<div class="empty"><b>搜索中…</b><span>正在向曲库 + 多平台取结果</span></div>';
-    var lx = subApi('search3', { query: q, songCount: 80, artistCount: 0, albumCount: 0 })
-      .then(function (res) { return ((res.searchResult3 && res.searchResult3.song) || []).map(normalizeLx); })
-      .catch(function () { return []; });
+    // 同步曲库只是补充，不能让一个卡住的 Subsonic search3 把多平台结果一起拖死。
+    // 2.5 秒拿不到就先渲染多平台结果，曲库慢回来也不影响试听。
+    var lx = Promise.race([
+      subApi('search3', { query: q, songCount: 80, artistCount: 0, albumCount: 0 })
+        .then(function (res) { return ((res.searchResult3 && res.searchResult3.song) || []).map(normalizeLx); })
+        .catch(function () { return []; }),
+      new Promise(function (resolve) { setTimeout(function () { resolve([]); }, 2500); })
+    ]);
     var box = api('/api/v1/music/search', { q: q, limit: 50, page: 1, sources: 'kuwo,qq,kugou,netease' }, 16000)
-      .then(function (res) { return (res && res.songs) || []; })
-      .catch(function () { return []; });
+      .then(function (res) {
+        S.music.searchBoxPage = Number(res && res.page) || 1;
+        S.music.searchBoxHasMore = Boolean(res && res.hasMore);
+        return (res && res.songs) || [];
+      })
+      .catch(function () {
+        S.music.searchBoxHasMore = false;
+        return [];
+      });
     Promise.all([lx, box]).then(function (both) {
       var raw = (both[0] || []).concat(both[1] || []);
       var songs = uniqueTracks(raw);
@@ -1844,9 +2131,26 @@
       if (favKey(currentSong()) !== key) return;
       renderLyrics(parseLyricText(text));
     };
+    // 曲库没有这首歌的歌词时，用同名曲目的多平台结果兜底。
+    var fallbackLyrics = function () {
+      return api('/api/v1/music/resolve', { name: title, artist: s.artist || '', prefer: 'kuwo,qq,kugou,netease', limit: 8 }, 18000)
+        .then(function (alt) {
+          if (!alt || !alt.id) throw new Error('无匹配歌词');
+          return api('/api/v1/music/lyrics', {
+            id: alt.id, source: alt.source || '', name: alt.name || title, artist: alt.artist || s.artist || '',
+            album: alt.album || '', extra: alt.extra ? JSON.stringify(alt.extra) : ''
+          }, 16000);
+        }).then(function (res) {
+          var text = res && res.lrc;
+          if (!text || /lyrics?\s+not\s+found|not\s+found\s+in\s+library|no\s+lyrics/i.test(text)) throw new Error('无匹配歌词');
+          done(text);
+        });
+    };
     if (s.provider === 'musicbox') {
       api('/api/v1/music/lyrics', {
-        id: s.id,
+        // 搜索结果里的 id 是 box_<平台>_<原始ID>，musicbox 的 /lyric 只认原始 ID；
+        // 把前缀整串发过去，上游查不到歌，前端就表现为「歌词不显示」。
+        id: boxRawId(s),
         source: s.source || s.platform || '',
         name: title,
         artist: s.artist || '',
@@ -1859,19 +2163,15 @@
     }
     subApi('getLyrics', { artist: s.artist || '', title: title }).then(function (res) {
       var l = res.lyrics || {};
-      done(l.value || l.lyrics || l.text || '');
+      var text = l.value || l.lyrics || l.text || '';
+      // Subsonic 在曲库没收录时会回一段英文提示，不是歌词；当成空结果去多平台补。
+      if (!text || /lyrics?\s+not\s+found|not\s+found\s+in\s+library|no\s+lyrics/i.test(text)) return fallbackLyrics();
+      done(text);
+      return null;
     }).catch(function () {
       // LX 没收录时用多平台补：拿同名曲目的歌词，比直接空着有用。
-      api('/api/v1/music/resolve', { name: title, artist: s.artist || '', prefer: 'kuwo,qq,kugou,netease', limit: 8 }, 18000)
-        .then(function (alt) {
-          if (!alt || !alt.id) throw new Error('无匹配歌词');
-          return api('/api/v1/music/lyrics', {
-            id: alt.id, source: alt.source || '', name: alt.name || title, artist: alt.artist || s.artist || '',
-            album: alt.album || '', extra: alt.extra ? JSON.stringify(alt.extra) : ''
-          }, 16000);
-        }).then(function (res) { done(res && res.lrc); })
-        .catch(function () { lyricEmpty('暂无歌词'); });
-    });
+      return fallbackLyrics();
+    }).catch(function () { lyricEmpty('暂无歌词'); });
   }
 
   function toggleLyrics(open) {
@@ -2018,12 +2318,16 @@
     var src = streamOf(s);
     if (!src) {
       paintNow();
+      if (S.music.lyricOn) loadLyrics();
       switchPlaybackSource(s);
       return;
     }
     a.src = src;
     a.load();
     paintNow();
+    // 歌词面板开着时切歌/自动下一首，必须重新按新歌加载；
+    // 否则面板还停在上面的歌词，看起来像「歌词不显示/不对」。
+    if (S.music.lyricOn) loadLyrics();
     var p = a.play();
     if (p && p.catch) p.catch(function () { paintTransport(); });
   }
@@ -2170,18 +2474,218 @@
     paintNow();
   }
 
+  /* ---------------- MV 放映室 ---------------- */
+  function mvCard(s, i) {
+    var cover = s.cover ? '<img src="' + esc(proxyImg(s.cover)) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">' : '<span class="mv-note">MV</span>';
+    var full = !!s.full;
+    return '<button class="mv-card" type="button" data-mi="' + i + '">' +
+      '<span class="mv-cover">' + cover +
+      '<i class="mv-badge ' + (full ? 'full' : 'preview') + '">' + (full ? '完整' : '试看') + '</i>' +
+      '<i class="mv-play">' + ICONS.play + '</i>' +
+      '<span class="mv-dur">' + esc(fmtDur(s.duration)) + '</span></span>' +
+      '<b title="' + esc(s.title) + '">' + esc(s.title) + '</b>' +
+      '<small>' + esc([s.artist, s.source || s.genre].filter(Boolean).join(' · ')) + '</small></button>';
+  }
+
+  function renderMv() {
+    var host = $('#mvBody');
+    if (!host) return;
+    var songs = S.mv.songs || [];
+    if (S.mv.loading) {
+      host.innerHTML = '<div class="mv-skeleton">' + [1, 2, 3, 4, 5, 6, 7, 8].map(function () {
+        return '<div class="mv-card"><span class="mv-cover sk"></span><b class="sk"></b><small class="sk"></small></div>';
+      }).join('') + '</div>';
+      return;
+    }
+    if (!songs.length) {
+      host.innerHTML = '<div class="board-empty mv-empty"><b>还没有 MV</b><span>换个歌手或点上面的分类试试</span></div>';
+      return;
+    }
+    host.innerHTML = '<div class="mv-grid-in">' + songs.map(mvCard).join('') + '</div>';
+    host.onclick = function (e) {
+      var card = e.target.closest('.mv-card');
+      if (!card || card.dataset.mi === undefined) return;
+      openMv(Number(card.dataset.mi));
+    };
+  }
+
+  function loadMvFeed(force) {
+    if (!force && S.mv.songs.length) { renderMv(); return; }
+    if (S.mv.loading) return;
+    S.mv.loading = true;
+    renderMv();
+    api('/api/v1/music/mv/feed', { limit: 24 }, 30000).then(function (d) {
+      S.mv.songs = (d && d.songs) || [];
+      S.mv.q = '';
+      S.mv.loading = false;
+      renderMv();
+    }).catch(function (e) {
+      S.mv.loading = false;
+      S.mv.songs = [];
+      renderMv();
+      var host = $('#mvBody');
+      if (host) host.innerHTML = '<div class="board-empty mv-empty"><b>MV 源没连上</b><span class="err">' + esc(e.message) + '</span>' +
+        '<div style="margin-top:14px"><button class="btn" id="mvRetry" type="button">重试</button></div></div>';
+      var b = $('#mvRetry');
+      if (b) b.onclick = function () { loadMvFeed(true); };
+    });
+  }
+
+  function searchMv(q) {
+    q = String(q || '').trim();
+    if (!q) { loadMvFeed(true); return; }
+    S.mv.q = q;
+    S.mv.loading = true;
+    renderMv();
+    api('/api/v1/music/mv/search', { q: q, limit: 30 }, 30000).then(function (d) {
+      S.mv.songs = (d && d.songs) || [];
+      S.mv.loading = false;
+      renderMv();
+      var host = $('#mvBody');
+      if (!S.mv.songs.length && host) {
+        host.innerHTML = '<div class="board-empty mv-empty"><b>没找到「' + esc(q) + '」的 MV</b><span>换歌手英文名或更短的关键词试试</span></div>';
+      }
+    }).catch(function (e) {
+      S.mv.loading = false;
+      S.mv.songs = [];
+      renderMv();
+      var host = $('#mvBody');
+      if (host) host.innerHTML = '<div class="board-empty mv-empty"><b>MV 搜索失败</b><span class="err">' + esc(e.message) + '</span></div>';
+    });
+  }
+
+  function setMvStatus(text) {
+    var el = $('#mvStatus');
+    if (!el) return;
+    el.textContent = text || '';
+    el.hidden = !text;
+  }
+
+  function openMv(i) {
+    var s = (S.mv.songs || [])[i];
+    if (!s) return;
+    var seq = ++S.mv.seq;
+    S.mv.active = s.id || '';
+    $('#mvTitle').textContent = s.title || 'MV';
+    $('#mvSub').textContent = [s.artist, s.source].filter(Boolean).join(' · ') || '正在准备 MV';
+    var foot = $('#mvFootNote');
+    if (foot) foot.textContent = s.full ? ('完整 MV · 来自' + (s.source || '源站')) : '官方试看 · 版权归原平台';
+    var video = $('#mvVideo');
+    if (!video) return;
+    video.pause();
+    video.removeAttribute('src');
+    video.removeAttribute('poster');
+    if (s.cover) video.poster = proxyImg(s.cover);
+    video.load();
+    var link = $('#mvLink');
+    if (link) {
+      if (s.pageUrl) { link.href = s.pageUrl; link.classList.remove('hidden'); }
+      else { link.href = '#'; link.classList.add('hidden'); }
+    }
+    var modal = $('#mvModal');
+    if (modal && typeof modal.showModal === 'function' && !modal.open) modal.showModal();
+    else if (modal && !modal.open) modal.setAttribute('open', '');
+    document.body.classList.add('mv-open');
+    setMvStatus(s.full ? '正在获取完整播放地址…' : '正在加载官方试看…');
+
+    var start = function (url, extra) {
+      if (seq !== S.mv.seq) return;
+      if (!url) { setMvStatus('这条 MV 没有返回可播放地址'); return; }
+      setMvStatus('');
+      if (extra) $('#mvSub').textContent = [s.artist, s.source, extra].filter(Boolean).join(' · ');
+      video.src = withModuleToken(proxyMedia(url));
+      video.load();
+      var play = video.play();
+      if (play && play.catch) play.catch(function () { /* 浏览器拦截自动播放时保留原生 controls */ });
+    };
+
+    if (s.mode === 'play' && s.id) {
+      api('/api/v1/music/mv/play', { id: s.id }, 20000).then(function (r) {
+        if (seq !== S.mv.seq) return;
+        if (!r || !r.url) throw new Error('源站没有返回播放地址');
+        start(r.url, r.quality || '');
+        if (r.pageUrl && link) link.href = r.pageUrl;
+      }).catch(function (e) {
+        if (seq !== S.mv.seq) return;
+        setMvStatus('完整播放地址获取失败：' + (e && e.message ? e.message : '源站暂时不可用'));
+      });
+    } else if (s.stream) {
+      start(s.stream, '试看');
+    } else {
+      setMvStatus('这条 MV 没有可播放地址');
+    }
+  }
+
+  function cleanupMv() {
+    S.mv.seq += 1;
+    var video = $('#mvVideo');
+    if (video) {
+      video.pause();
+      video.removeAttribute('src');
+      video.removeAttribute('poster');
+      video.load();
+    }
+    setMvStatus('');
+    document.body.classList.remove('mv-open');
+    S.mv.active = '';
+  }
+
+  function closeMv() {
+    var modal = $('#mvModal');
+    if (!modal) return;
+    if (modal.open && typeof modal.close === 'function') modal.close();
+    else cleanupMv();
+  }
+
+  /* ---------------- 我的 ---------------- */
+  function renderMine() {
+    var shelfN = recentList().length;
+    var favN = loadLocalFavs().length;
+    var shelfEl = $('#mineShelfN');
+    if (shelfEl) shelfEl.textContent = shelfN + ' 本';
+    var favEl = $('#mineFavN');
+    if (favEl) favEl.textContent = favN + ' 首';
+    var state = $('#mineState');
+    if (state) state.textContent = '阅读 ' + shelfN + ' 本 · 音乐收藏 ' + favN + ' 首 · 服务运行中';
+  }
+
+  function pingMine() {
+    var el = $('#minePing');
+    if (el) el.textContent = '检测中';
+    api('/api/v1/ping', {}, 8000).then(function () {
+      if (el) el.textContent = '正常';
+      var state = $('#mineState');
+      if (state) state.textContent = '阅读 ' + recentList().length + ' 本 · 音乐收藏 ' + loadLocalFavs().length + ' 首 · 服务运行中';
+    }).catch(function () {
+      if (el) el.textContent = '异常';
+      var state = $('#mineState');
+      if (state) state.textContent = '服务暂时不可达，请检查端口或令牌';
+    });
+  }
+
   /* ---------------- 交互接线 ---------------- */
   function switchTab(tab) {
-    if (['read', 'music'].indexOf(tab) < 0) tab = 'read';
+    if (['read', 'music', 'mv', 'mine'].indexOf(tab) < 0) tab = 'read';
     S.tab = tab;
     if (location.hash !== '#' + tab) history.replaceState(null, '', '#' + tab);
-    $$('#tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === tab); });
+    $$('#tabs button, #bottomNav button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === tab); });
     $('#view-read').classList.toggle('hidden', tab !== 'read');
     $('#view-music').classList.toggle('hidden', tab !== 'music');
+    $('#view-mv').classList.toggle('hidden', tab !== 'mv');
+    $('#view-mine').classList.toggle('hidden', tab !== 'mine');
     if (tab === 'music' && !S.music.ready) { S.music.ready = true; musicPing(); }
+    if (tab === 'mv' && !S.mv.songs.length && !S.mv.loading) loadMvFeed();
+    if (tab === 'mine') {
+      renderMine();
+      if (!S.mine.pinged) { S.mine.pinged = true; pingMine(); }
+    }
   }
 
   $('#tabs').onclick = function (e) {
+    var b = e.target.closest('button[data-tab]');
+    if (b) switchTab(b.dataset.tab);
+  };
+  $('#bottomNav').onclick = function (e) {
     var b = e.target.closest('button[data-tab]');
     if (b) switchTab(b.dataset.tab);
   };
@@ -2213,6 +2717,45 @@
       if (q) searchMusic(q);
     }
   });
+
+  $('#mvGo').onclick = function () {
+    var q = $('#mvQ').value.trim();
+    if (q) searchMv(q); else loadMvFeed(true);
+  };
+  $('#mvQ').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {
+      var q = $('#mvQ').value.trim();
+      if (q) searchMv(q);
+    }
+  });
+  $('#mvChips').onclick = function (e) {
+    var chip = e.target.closest('[data-mvq]');
+    if (!chip) return;
+    $$('#mvChips .chip').forEach(function (c) { c.classList.toggle('on', c === chip); });
+    $('#mvQ').value = chip.dataset.mvq || '';
+    searchMv(chip.dataset.mvq || '');
+  };
+  $('#mvClose').onclick = closeMv;
+  $('#mvModal').addEventListener('close', cleanupMv);
+  $('#mvModal').addEventListener('click', function (e) { if (e.target === this) closeMv(); });
+
+  $('#mineShelf').onclick = function () { dsBridge() ? openDsShelf() : openShelfPanel(); };
+  $('#mineFav').onclick = function () {
+    S.music.pendingLove = true;
+    switchTab('music');
+    if (S.music.boards.length) renderBoard();
+    else if (S.music.ready) loadBoards();
+  };
+  $('#mineAdmin').onclick = function () {
+    var url = '/admin/' + (TOKEN ? '?token=' + encodeURIComponent(TOKEN) : '');
+    window.open(url, '_blank', 'noopener');
+  };
+  $('#mineRefresh').onclick = function () {
+    S.mine.pinged = true;
+    renderMine();
+    pingMine();
+    if (S.music.ready) { S.music.boards = []; loadBoards(); }
+  };
 
   $('#rdBack').onclick = function () {
     closeToc();
@@ -2252,6 +2795,11 @@
     if (x > r.width * 0.72) $('#rdNext').click();
     else if (x < r.width * 0.28) $('#rdPrev').click();
   });
+
+  // 发现页滚到接近底部自动取下一页；也保留「加载更多」按钮给键盘/无滚动场景。
+  $('#readBody').addEventListener('scroll', maybeDiscoverMore, { passive: true });
+  var musicBody = $('.music-body');
+  if (musicBody) musicBody.addEventListener('scroll', maybeMusicMore, { passive: true });
 
   initMusicPlayer();
 

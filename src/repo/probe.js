@@ -28,7 +28,7 @@ export function prepareEntry(entry) {
 
 /**
  * @param {object} entry 候选源（engine 可缺省，会自动识别）
- * @returns {Promise<{id,status,stage,ms,count,caps,sample,detail,error}>}
+ * @returns {Promise<{id,status,stage,ms,count,searchCount,searchError,caps,sample,detail,error}>}
  *   status: alive | slow | empty | timeout | dead
  */
 export async function probeEntry(entry, { logger = null, config = {}, timeout, deep = false, keyword = '测试' } = {}) {
@@ -52,6 +52,8 @@ export async function probeEntry(entry, { logger = null, config = {}, timeout, d
   };
   const started = Date.now();
   let adapter = null;
+  let searchCount = 0;
+  let searchError = '';
 
   try {
     const prepared = prepareEntry(entry);
@@ -66,8 +68,15 @@ export async function probeEntry(entry, { logger = null, config = {}, timeout, d
     if (caps.search) {
       report.stage = 'search';
       report.keyword = keyword;
-      const res = await withTimeout(adapter.search({ keyword, page: 1 }), limit, `搜索超时（${limit}ms）`);
-      collected.push(...(res.items || []));
+      try {
+        const res = await withTimeout(adapter.search({ keyword, page: 1 }), limit, `搜索超时（${limit}ms）`);
+        searchCount = res.items?.length || 0;
+        collected.push(...(res.items || []));
+      } catch (err) {
+        // 搜索接口被站点拦截/临时 5xx 时，首页仍可能是好的。
+        // 先把搜索错误记下来，继续试首页，避免把可用源整体判死。
+        searchError = err?.message || String(err);
+      }
     }
     if (!collected.length && caps.home) {
       report.stage = 'home';
@@ -76,7 +85,7 @@ export async function probeEntry(entry, { logger = null, config = {}, timeout, d
       if (!collected.length && caps.category && home.classes?.[0]) {
         report.stage = 'category';
         const list = await withTimeout(
-          adapter.category({ classId: home.classes[0].id, page: 1 }),
+          adapter.category({ id: home.classes[0].id, classId: home.classes[0].id, page: 1 }),
           limit,
           `分类超时（${limit}ms）`
         );
@@ -84,6 +93,23 @@ export async function probeEntry(entry, { logger = null, config = {}, timeout, d
       }
     }
 
+    // 搜索词本身可能没结果（比如冷门关键词），不能据此判搜索坏。
+    // 首页已出内容时，再用首页真实标题回搜一次，作为搜索能力的可信证据。
+    if (caps.search && !searchCount && collected[0]?.title) {
+      try {
+        const again = await withTimeout(
+          adapter.search({ keyword: String(collected[0].title).slice(0, 12), page: 1 }),
+          limit,
+          `搜索回搜超时（${limit}ms）`
+        );
+        searchCount = again.items?.length || 0;
+        if (searchCount > 0) searchError = '';
+      } catch {
+        /* 回搜失败不影响列表可用性，保持 0 */
+      }
+    }
+    report.searchCount = searchCount;
+    if (searchError) report.searchError = searchError;
     report.count = collected.length;
     report.sample = collected.slice(0, 3).map((m) => ({
       id: m.id,
@@ -114,12 +140,30 @@ export async function probeEntry(entry, { logger = null, config = {}, timeout, d
 }
 
 async function probeDeep(adapter, media, caps, limit) {
-  const out = { id: media.id, title: media.title, chapters: 0, lines: 0, contentLength: 0, playUrl: '' };
+  const out = { id: media.id, title: media.title, chapters: 0, tocChapters: 0, lines: 0, contentLength: 0, playUrl: '' };
   try {
-    const detail = await withTimeout(adapter.detail({ id: media.id }), limit, `详情超时（${limit}ms）`);
+    // 不同适配器的详情入参不一致：Legado/TVBox 认 id，采集规则 JSON 认 url。
+    // 同时传，避免探活把本来正常的规则源误判成「缺少详情地址」。
+    const detail = await withTimeout(adapter.detail({ id: media.id, url: media.id }), limit, `详情超时（${limit}ms）`);
     out.title = detail.title || out.title;
     out.chapters = detail.chapters?.length || 0;
     out.lines = detail.lines?.length || 0;
+
+    // 详情里的 chapters 只代表「详情接口顺手返回的目录」，不等于 ruleToc 可用。
+    // 很多 Legado 源详情正常、目录单独一个接口；不单独打一次 toc，
+    // AI 修源会把 toc 坏的源误判成“已验证”，体检报告却仍然是 failed。
+    if (caps.toc) {
+      try {
+        const toc = await withTimeout(
+          adapter.toc({ id: media.id, book: detail }),
+          limit,
+          `目录超时（${limit}ms）`
+        );
+        out.tocChapters = toc.chapters?.length || 0;
+      } catch (err) {
+        out.tocError = err.message;
+      }
+    }
 
     if (caps.content && detail.chapters?.[0]) {
       const content = await withTimeout(

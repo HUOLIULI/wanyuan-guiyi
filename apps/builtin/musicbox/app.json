@@ -58,5 +58,6 @@
   "requireArch": [
     "x64",
     "arm64"
-  ]
+  ],
+  "group": "music"
 }

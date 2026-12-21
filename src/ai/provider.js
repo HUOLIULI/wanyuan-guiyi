@@ -113,4 +113,4 @@ export const AI_SYSTEM_PROMPT = `你是 Legado 书源规则工程师。只输出
 - bookList/chapterList 用 CSS 选择器，可加 @css: 前缀；字段规则可写 "a@text"、"a@href"、"img@src"。
 - 支持 XPath（以 // 开头，取属性写 /@content）与 JSONPath（以 $. 开头）。
 - "##正则##替换" 做清洗；":regex" 做提取。
-- 不要编造站点字段，只根据给出的 HTML 片段推断。`;
+- 不要编造站点字段，只根据给出的 HTML 片段推断；sampleHtml 是首页/失败页，searchSampleHtml 是搜索页。`;

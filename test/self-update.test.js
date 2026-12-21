@@ -73,6 +73,32 @@ test('自更新：检查选中当前形态的包，下载校验后进入待重�
   await fs.rm(root, { recursive: true, force: true });
 });
 
+test('自更新：GitHub API 限流时用公开 Release 页兜底检查', async () => {
+  const root = await setup();
+  const fetchImpl = async (url) => {
+    if (String(url).includes('api.github.com')) {
+      return new Response(JSON.stringify({ message: 'API rate limit exceeded' }), {
+        status: 403,
+        headers: { 'x-ratelimit-remaining': '0', 'content-type': 'application/json' }
+      });
+    }
+    if (String(url).endsWith('/releases/latest')) {
+      const r = new Response('', { status: 200 });
+      Object.defineProperty(r, 'url', { value: 'https://github.com/HUOLIULI/wanyuan-guiyi/releases/tag/v1.0.1' });
+      return r;
+    }
+    throw new Error(`unexpected ${url}`);
+  };
+  const m = await new SelfUpdateManager({ root, version: '1.0.0', fetchImpl, config: { selfUpdate: { autoCheck: false } } }).load();
+  const s = await m.check();
+  assert.equal(s.latest.version, '1.0.1');
+  assert.equal(s.latest.assetName, 'wanyuan-1.0.1-green.zip');
+  assert.equal(s.latest.source, 'public');
+  assert.equal(s.latest.digestMissing, true);
+  assert.equal(s.updateAvailable, true);
+  await fs.rm(root, { recursive: true, force: true });
+});
+
 test('自更新：摘要不符时失败且不进入重启', async () => {
   const root = await setup();
   const next = makeZip([

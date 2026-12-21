@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { buildT4ForRequest } from '../src/server/export.js';
+import { buildT4Config, playResponse } from '../src/server/t4.js';
 
 const entries = [
   { id: 'book-1', name: '书源', engine: 'legado', mediaType: 'novel', enabled: true, channel: 'pure', group: 'book', raw: { searchUrl: '/s' } },
@@ -74,4 +75,57 @@ test('成人出口未开启时，T4 显式 all/adult 直接 403', async () => {
     /未开启|403/
   );
   await fs.rm(dir, { recursive: true, force: true });
+});
+
+test('RSS 适配器不声明可搜索（即使 raw 带 searchUrl）', () => {
+  const cfg = buildT4Config({
+    baseUrl: 'http://127.0.0.1:7788',
+    token: 'tok',
+    registry: {
+      list: () => [{ id: 'rss-1', name: '短剧RSS', engine: 'legado-rss', mediaType: 'rss', enabled: true, channel: 'pure', raw: { searchUrl: '/s' } }]
+    }
+  });
+  assert.equal(cfg.sites.length, 1);
+  assert.equal(cfg.sites[0].searchable, 0);
+});
+
+test('猫源搜索证据：实测 0 条只关 searchable，不挡首页/分类', () => {
+  const cfg = buildT4Config({
+    baseUrl: 'http://127.0.0.1:7788',
+    token: 'tok',
+    registry: {
+      list: () => [
+        { id: 'cat-empty', name: '猫源空搜', engine: 'catvod', mediaType: 'video', enabled: true, channel: 'pure', raw: { searchable: true } },
+        { id: 'cat-ok', name: '猫源能搜', engine: 'catvod', mediaType: 'video', enabled: true, channel: 'pure', raw: { searchable: true } },
+        { id: 'cat-nosearch', name: '猫源无搜索', engine: 'catvod', mediaType: 'video', enabled: true, channel: 'pure', raw: { searchable: false } }
+      ]
+    },
+    searchOff: new Set(['cat-empty'])
+  });
+  const byId = Object.fromEntries(cfg.sites.map((s) => [s.wanyuanId, s]));
+  assert.equal(byId['cat-empty'].searchable, 0);
+  assert.equal(byId['cat-empty'].filterable, 1);
+  assert.equal(byId['cat-ok'].searchable, 1);
+  assert.equal(byId['cat-nosearch'].searchable, 0);
+});
+
+
+test('T4 播放：磁力链接原样透传，不做 HTTP 解析', async () => {
+  const calls = [];
+  const ctx = {
+    config: { token: 'tok' },
+    gateway: {
+      async play(id, opts) {
+        calls.push({ id, opts });
+        return { url: 'magnet:?xt=urn:btih:abc&dn=movie', parse: 0, headers: {} };
+      }
+    },
+    jx: { hasRules: () => true, parseFor: async () => { throw new Error('不应调用 JX'); } }
+  };
+  const r = await playResponse(ctx, 'film-good', { play: '正片$magnet:?xt=urn:btih:abc&dn=movie', flag: '磁力' }, { mediaType: 'video' }, 'http://127.0.0.1:7788');
+  assert.equal(r.parse, 0);
+  assert.equal(r.url, 'magnet:?xt=urn:btih:abc&dn=movie');
+  assert.equal(r.protocol, 'magnet');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].opts.id, 'magnet:?xt=urn:btih:abc&dn=movie');
 });

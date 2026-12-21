@@ -189,6 +189,19 @@ function pickEntry(entry) {
   };
 }
 
+/**
+ * 源注释里常写明「站内搜索有人机验证/验证码」。这不是我们没处理，
+ * 是站点侧门槛；体检把它带出来，归因才能落到「站点限制」而不是「搜索规则坏」。
+ * 只截一小段证据，不把整段书源注释塞进 health.json。
+ */
+function siteLimitNote(entry) {
+  const text = String(entry?.raw?.bookSourceComment || '');
+  const m = /验证码|captcha|challenge|人机验证|滑块|访问验证/i.exec(text);
+  if (!m) return '';
+  const start = Math.max(0, m.index - 40);
+  return text.slice(start, Math.min(text.length, start + 160)).replace(/\s+/g, ' ').trim();
+}
+
 // 这类源的 home 是脚本里写死的分类表，不发请求也算「有分类」，
 // 只看 home 会把过期源全判成绿的。它们必须走 probeEntry 真跑到搜索。
 const SCRIPT_ENGINES = new Set(['drpy2', 'drpy3', 'tvbox-py']);
@@ -235,7 +248,8 @@ async function checkOne(ctx, entry, deep = false) {
       samples: (home.items || []).slice(0, 8).map((x) => String(x?.title || '').trim()).filter(Boolean),
       sampleClasses: (home.classes || []).slice(0, 10).map((x) => String(x?.name || x?.title || '').trim()).filter(Boolean),
       // 传给深检，正文那步据此区分「跑不了」与「规则坏」
-      needsWebview
+      needsWebview,
+      ...(siteLimitNote(entry) ? { siteNote: siteLimitNote(entry) } : {})
     };
     if (deep && row.ok) {
       await deepFill(ctx, entry, home, row);
@@ -282,6 +296,7 @@ async function checkScript(ctx, entry, deep = false) {
     status: report.status,
     error: report.error || '',
     checked: deep ? 'probe' : 'probe-lite',
+    ...(siteLimitNote(entry) ? { siteNote: siteLimitNote(entry) } : {}),
     // 脚本类源没有走 deepFill，但 probeEntry(deep) 已经跑了 init/home/category/search，
     // 这里把严格结论一并落盘，避免深度报告只统计 legado 源、把脚本源当「未深检」。
     deepOk: deep ? verdict.ok : undefined,
@@ -301,20 +316,50 @@ async function checkScript(ctx, entry, deep = false) {
 async function deepFill(ctx, entry, home, row) {
   const tryDo = (fn, ms = 20_000) => withTimeout(fn, ms).catch(() => null);
 
-  const first = (home.items || [])[0];
+  const classId = home.classes?.[0]?.id;
+  const hasClass = classId !== undefined && classId !== null && String(classId) !== '';
+  const fetchCategoryFirst = async () => {
+    // 分类第一页也会抽：先是站点 503、再是超时，重试一次再判，
+    // 不然同一批源每跑一次「分类取不到」的数量都不一样
+    let p1 = await tryDo(() => ctx.gateway.category(entry.id, { classId, page: 1 }));
+    if (!(p1?.items || []).length) {
+      await new Promise((r) => setTimeout(r, 500));
+      const again = await tryDo(() => ctx.gateway.category(entry.id, { classId, page: 1 }));
+      if ((again?.items || []).length) p1 = again;
+    }
+    return p1;
+  };
+
+  let first = sampleItems(home.items)[0];
+  let p1 = null;
+  // 大量猫源首页只有分类、没有条目。旧逻辑拿不到 first 就直接 search=-1，
+  // 于是 129 条猫源的搜索能力从来没被真实测过。这里先用分类第一页取一个
+  // 真实片名当样本，再走搜索；样本也只取一次，后面的翻页复用同一页。
+  if (!first && hasClass) {
+    p1 = await fetchCategoryFirst();
+    first = sampleItems(p1?.items)[0];
+  }
 
   // 先搜再翻页，顺序不能反：翻页要连发两次分类请求，有些站随后会
   // 把同一 IP 的搜索请求挡掉，于是「源明明能搜」却被记为搜不到。
-  // 搜索是最能代表可用性的一项，让它先跑，拿到的才是源本身的水平
+  // 搜索是最能代表可用性的一项，让它先跑，拿到的才是源本身的水平。
+  // 例外是上面「首页无条目」的猫源：分类只取了一次，且已经拿到样本。
+  const canSearch = entry.raw?.searchable !== false
+    && (Boolean(String(entry.raw?.searchUrl || '').trim()) || entry.engine === 'catvod');
   if (!first) {
     row.search = -1;
-  } else if (String(entry.raw?.searchUrl || '').trim()) {
+  } else if (canSearch) {
     // 关键词别只取首页标题的前三个字：书源搜的是书名或作者，
     // 拿「斗罗武」这种半截词十有八九搜不到，结果把好源误判成「搜不到东西」
     // （实测红叶书斋用「斗罗」搜 20 条，用标题前三个字搜 0 条）。
-    // 先用前两个字，不中再退一个通用高频词
+    // 先用前两个字，不中再退一个通用高频词；猫源多用前四个字再试一次。
     const title = String(first.title || '').replace(/[\s《》\[\]【】()（）]/g, '');
-    const cands = [...new Set([title.slice(0, 2), '斗罗'].filter((x) => x && x.length >= 2))];
+    const fallback = entry.engine === 'catvod' && entry.mediaType === 'video' ? '庆余年' : '斗罗';
+    const cands = [...new Set([
+      title.slice(0, 2),
+      ...(entry.engine === 'catvod' ? [title.slice(0, 4)] : []),
+      fallback
+    ].filter((x) => x && x.length >= 2))];
     row.search = 0;
     row.searchTried = [];
     for (const kw of cands) {
@@ -325,30 +370,25 @@ async function deepFill(ctx, entry, home, row) {
       if (s?.total) {
         row.search = s.total;
         row.searchKw = kw;
+        row.searchError = '';
         break;
       }
+      const failed = s?.sources?.find((x) => x && x.ok === false && x.error);
+      if (failed) row.searchError = failed.error;
     }
   } else {
-    row.search = -1; // 源本身没写 searchUrl，不是质量差，是没这能力
+    row.search = -1; // 源本身没写 searchUrl / 明确声明不可搜，不是质量差，是没这能力
   }
   // 0 条不等于源坏：实测同一批源，新进程首次能搜到、连续请求几次后
   // 站点回一张 994 字节的空页（反爬/限流）。结论里要说清这层不确定，
   // 否则用户会把好源当坏的删掉
   if (row.search === 0) row.searchNote = '搜不到：可能是站点限流，也可能确实没有这几个词的书';
 
-  const classId = home.classes?.[0]?.id;
-  if (classId === undefined || classId === null || String(classId) === '') {
+  if (!hasClass) {
     // 源本身不带分类页（很多订阅源、聚合源如此），不是毛病
     row.paging = 'noclass';
   } else {
-    // 分类第一页也会抽：先是站点 503、再是超时，重试一次再判，
-    // 不然同一批源每跑一次「分类取不到」的数量都不一样
-    let p1 = await tryDo(() => ctx.gateway.category(entry.id, { classId, page: 1 }));
-    if (!(p1?.items || []).length) {
-      await new Promise((r) => setTimeout(r, 500));
-      const again = await tryDo(() => ctx.gateway.category(entry.id, { classId, page: 1 }));
-      if ((again?.items || []).length) p1 = again;
-    }
+    if (!p1) p1 = await fetchCategoryFirst();
     const first1 = p1?.items || [];
     if (!first1.length) {
       // 请求本身失败（超时/5xx）和「请求成功但页面没条目」要分开：前者等会儿再看，后者是站点没内容
@@ -419,6 +459,24 @@ async function deepFill(ctx, entry, home, row) {
   }
 }
 
+/** 体检里「播放证据」是另一组字段；基础体检/复检不跑播放，不能把上一轮已经验证过的播放结果冲掉。 */
+function playEvidenceOf(row = {}) {
+  const out = {};
+  for (const key of ['play', 'playOk', 'playStatus', 'playMs', 'playBytes', 'playHost', 'playKind', 'playError', 'playAt']) {
+    if (row && row[key] !== undefined) out[key] = row[key];
+  }
+  return out;
+}
+
+/** 体检里「搜索证据」是一组字段，浅检/复检不能把它们冲掉，否则 T4 的 searchable 会重新弹回 1。 */
+function searchEvidenceOf(row = {}) {
+  const out = {};
+  for (const key of ['search', 'searchKw', 'searchError', 'searchTried', 'searchNote']) {
+    if (row && row[key] !== undefined) out[key] = row[key];
+  }
+  return out;
+}
+
 /**
  * 按实际跑完的步骤重算「这条源现在到底行不行」。
  *
@@ -439,10 +497,13 @@ export function settleRow(row) {
   // 有章节链接却解析不出来才算我们的问题；站上本来没目录（site）不背这个锅
   if (row.chapters === 0 && row.tocWhy === 'rule') fail.push('toc');
   if (row.body === 0 && row.unsupported !== 'webjs') fail.push('content');
-  // 翻页是站点侧能力（很多小说站/采集站本来就只给一页），不能因为“第二页空”
-  // 把整条源判死；否则一次深度体检就会把 T4 从 203 条打到 150 条。
+  // 搜索 0 条但首页有内容：这是搜索能力失败，不是整条源死了。
+  // 必须写进 fail/deepFail，报告和修复队列才能看到；但不能进 hardFail 直接掉 T4。
+  if (Number(row.items) > 0 && Number(row.search) === 0) fail.push('search');
+  // 翻页/搜索都是站点侧能力（很多小说站/采集站本来就只给一页），不能因为“第二页空”
+  // 或搜索 0 条把整条源判死；否则一次深度体检就会把 T4 从 203 条打到 150 条。
   // 保留 fail 供报告展示，但 ok 只由硬失败决定；deepOk/deepFail 单独记录严格结论。
-  const hardFail = fail.filter((f) => f !== 'paging');
+  const hardFail = fail.filter((f) => f !== 'paging' && f !== 'search');
   row.ok = hardFail.length === 0;
   row.fail = fail;
   row.hardFail = hardFail;
@@ -503,7 +564,8 @@ export function classifySearchProbe(rows = [], { homeCount = null } = {}) {
  */
 export async function probeSearch(ctx, entry, { keywords = [], limit = 5 } = {}) {
   const id = entry.id;
-  if (!String(entry.raw?.searchUrl || '').trim()) {
+  // 猫源的搜索不走 searchUrl，而是由适配器直接发站内搜索；不能按「没写 searchUrl」判成不支持。
+  if (!String(entry.raw?.searchUrl || '').trim() && entry.engine !== 'catvod') {
     return { id, name: entry.name, verdict: 'unsupported', note: '这个源没有搜索能力', rows: [] };
   }
   // 首页顺手拿两样：第一个书名当搜索词，条目数当「源本身还能不能用」的基准。
@@ -515,19 +577,34 @@ export async function probeSearch(ctx, entry, { keywords = [], limit = 5 } = {})
     await new Promise((r) => setTimeout(r, 600));
     home = (await ctx.gateway.home(id).catch(() => null)) || home;
   }
-  const homeCount = Array.isArray(home?.items) ? home.items.length : 0;
+  let homeCount = Array.isArray(home?.items) ? home.items.length : 0;
+  let sampleTitle = String(home?.items?.[0]?.title || '');
+
+  // 猫源经常首页只有分类、没有条目：拿分类第一页的片名当搜索样本。
+  if (!sampleTitle && entry.engine === 'catvod') {
+    const classId = home?.classes?.[0]?.id;
+    if (classId !== undefined && classId !== null && String(classId) !== '') {
+      const p1 = await ctx.gateway.category(id, { classId, page: 1 }).catch(() => null);
+      if (Array.isArray(p1?.items) && p1.items.length) {
+        sampleTitle = String(p1.items[0]?.title || '');
+        homeCount = Math.max(homeCount, p1.items.length);
+      }
+    }
+  }
 
   let kws = keywords.map((k) => String(k || '').trim()).filter(Boolean);
   if (!kws.length) {
     // 关键词优先用首页第一本书的完整书名：首页能解析出这本书，说明站点确实有它，
     // 拿它去搜还搜不到，就不是「没这本书」，而是站点搜索这条链路的事。
     // 取前两个字当备选（有些站的书名带长注释），再补一个大众词兜底
-    const t = String(home?.items?.[0]?.title || '')
+    const t = String(sampleTitle || '')
       .replace(/[\s《》\[\]【】()（）]/g, '')
       .replace(/[（(\[【].*$/, '');
-    kws = [...new Set([t.slice(0, 12), t.slice(0, 2), '斗罗'].filter((x) => x && x.length >= 2))].slice(0, 3);
+    const fallback = entry.engine === 'catvod' && entry.mediaType === 'video' ? '庆余年' : '斗罗';
+    kws = [...new Set([t.slice(0, 12), t.slice(0, 2), fallback].filter((x) => x && x.length >= 2))].slice(0, 3);
   }
-  if (!kws.length) kws = ['斗罗'];
+  const fallback = entry.engine === 'catvod' && entry.mediaType === 'video' ? '庆余年' : '斗罗';
+  if (!kws.length) kws = [fallback];
 
   const rows = [];
   for (const kw of kws) {
@@ -631,6 +708,14 @@ function pruneHealthRows(ctx, data) {
       removed += 1;
     }
   }
+  // 旧报告不会自己长出 siteNote：加载时按当前源注释补一次，
+  // 这样不重跑体检也能把「站点验证码」这类限制显示出来。
+  for (const entry of entries) {
+    const row = data.sources[entry.id];
+    if (!row || row.siteNote) continue;
+    const note = siteLimitNote(entry);
+    if (note) row.siteNote = note;
+  }
   return removed;
 }
 
@@ -661,6 +746,26 @@ async function saveHealth(ctx, data) {
  * 首屏 → 详情 → 播放产物 → m3u8/直链首段。结果只补 play 字段，
  * 不把基础体检的 ok 覆盖掉：播放失败不等于搜索/详情也坏了。
  */
+/**
+ * 分类第一页/首页里常混着「全部 / 最新 / 更多 / 推荐」这类导航项。
+ * 拿它当搜索词或播放样本，会得到 0 条搜索和「详情里没有播放目标」的假失败；
+ * 体检只从真正像内容的条目里取样。
+ */
+function usableSample(item) {
+  const id = String(item?.id ?? item?.vod_id ?? '').trim();
+  const title = String(item?.title ?? item?.name ?? item?.vod_name ?? '').trim();
+  if (!id || !title) return false;
+  // 猫源把榜单/分类入口也当 vod 返回，`vod_tag=folder` 或 tags 里有 folder。
+  // 拿它当详情/播放样本会得到「空详情」或签名参数错误，必须先剔掉。
+  if (item?.extra?.raw?.vod_tag === 'folder') return false;
+  if (Array.isArray(item?.tags) && item.tags.includes('folder')) return false;
+  return !/^(全部|最新|更多|推荐|热门|排行榜|分类|筛选|首页|加载更多|查看更多|全部视频|全部剧集|真人剧|电影|电视剧|动漫|综艺|短剧|漫剧)([\s·\-_|｜/].*榜.*)?$/.test(title);
+}
+
+function sampleItems(items = []) {
+  return (Array.isArray(items) ? items : []).filter(usableSample).slice(0, 8);
+}
+
 function firstPlayTarget(detail = {}) {
   for (const line of detail.lines || []) {
     for (const ep of line?.episodes || []) {
@@ -690,14 +795,16 @@ async function playSamples(ctx, entry, healthRow = {}) {
   } catch {
     home = null;
   }
-  if (home?.items?.length) return { items: home.items, from: 'home' };
+  const homeItems = sampleItems(home?.items);
+  if (homeItems.length) return { items: homeItems, from: 'home' };
 
   // 首页偶发空页（反爬/冷启动）时重试一次，别把一次抖动写成源坏
   if (!home?.items?.length) {
     await new Promise((r) => setTimeout(r, 400));
     try {
       const retried = await fromHome();
-      if (retried?.items?.length) return { items: retried.items, from: 'home-retry' };
+      const retriedItems = sampleItems(retried?.items);
+      if (retriedItems.length) return { items: retriedItems, from: 'home-retry' };
       if (!home) home = retried;
     } catch {
       /* 保留第一次结果 */
@@ -711,7 +818,8 @@ async function playSamples(ctx, entry, healthRow = {}) {
         () => ctx.gateway.category(entry.id, { classId: cls.id || cls.type_id || '', page: 1 }),
         12_000
       );
-      if (list?.items?.length) return { items: list.items, from: 'category' };
+      const listItems = sampleItems(list?.items);
+      if (listItems.length) return { items: listItems, from: 'category' };
     } catch {
       /* 换下一个分类 */
     }
@@ -731,7 +839,8 @@ async function playSamples(ctx, entry, healthRow = {}) {
         () => ctx.gateway.search({ keyword, sources: [entry.id], limit: 4 }),
         15_000
       );
-      if (found?.items?.length) return { items: found.items, from: `search:${keyword}` };
+      const foundItems = sampleItems(found?.items);
+      if (foundItems.length) return { items: foundItems, from: `search:${keyword}` };
     } catch {
       /* 换下一个词 */
     }
@@ -770,6 +879,7 @@ async function probeOnePlay(ctx, entry, healthRow = {}) {
         // 影视/听书走 gateway.play：CMS 源没有 content，但 play 会返回直链或播放页；
         // 只有 play 不可用时才退回 content，避免把「适配器没实现 content」当成源坏。
         let media = null;
+        let playErr = null;
         try {
           const play = await withTimeout(
             () => ctx.gateway.play(entry.id, { id: target.url || target.id, flag: found.flag }),
@@ -778,14 +888,20 @@ async function probeOnePlay(ctx, entry, healthRow = {}) {
           // 体检要测壳子真正会拉的地址：proxyUrl 带令牌和鉴权，直连 play.url
           // 在模块源（聚多多）上是内网原始地址，可能只回 16 字节的拒绝 JSON。
           if (play?.url) media = { type: entry.mediaType === 'audio' ? 'audio' : 'video', url: play.url, headers: play.headers || {} };
-        } catch {
+        } catch (err) {
+          playErr = err;
           /* 下面用 content 兜底 */
         }
         if (!media) {
           const content = await withTimeout(
             () => ctx.gateway.content(entry.id, { id: target.url || target.id, chapterUrl: target.url || target.id }),
             15_000
-          );
+          ).catch((err) => {
+            // 播放失败后 content 只是兜底；兜底也没有时，必须把真正的 play 错误报出来，
+            // 否则「需要登录 / 没返回地址」会被统一改写成「不支持 content」，修源时看不见根因。
+            if (playErr) throw playErr;
+            throw err;
+          });
           if (content && ['audio', 'video'].includes(content.type)) {
             media = content;
             // 聚多多 `content` 会把播放页一路跳到模块内网 /media 地址，缺主服务令牌。
@@ -807,7 +923,8 @@ async function probeOnePlay(ctx, entry, healthRow = {}) {
         // 聚多多播放页是「主服务 302 → 模块清单 → 分片」两跳，8 秒常被冷启动拖死。
         const p = await probePlayback(media, {
           headers: media.headers || entry.headers || {},
-          timeout: entry.id.startsWith('jdd-') ? 25_000 : 8_000,
+          // 猫源/网盘代理的首段经常要回源转码，8 秒会把慢源误判成失败。
+          timeout: entry.id.startsWith('jdd-') ? 25_000 : (entry.engine === 'catvod' ? 15_000 : 10_000),
           trustedPrivate
         });
         return {
@@ -884,11 +1001,13 @@ export async function runPlayProbe(ctx, { ids = null, board = '', limit = 40, co
   const ok = rows.filter((r) => r.ok).length;
   const unprobed = rows.filter((r) => r.status === 'unprobed').length;
   const parse = rows.filter((r) => r.status === 'needs-parse').length;
-  const failed = rows.filter((r) => r.ok === false && r.status !== 'needs-parse').length;
+  const client = rows.filter((r) => r.status === 'needs-client').length;
+  const failed = rows.filter((r) => r.ok === false && r.status !== 'needs-parse' && r.status !== 'needs-client').length;
   const result = {
     total: rows.length,
     ok,
     parse,
+    client,
     fail: failed,
     unprobed,
     skipped: skipped.length,
@@ -912,14 +1031,22 @@ function playSummary(sources = {}) {
   let tested = 0;
   let ok = 0;
   let parse = 0;
+  let unprobed = 0;
+  let client = 0;
+  let fail = 0;
   for (const row of Object.values(sources || {})) {
     if (!row || row.play === undefined) continue;
     tested++;
-    if (row.playOk > 0 || row.play === 1) ok++;
-    else if (row.playStatus === 'needs-parse') parse++;
+    const status = row.playStatus || (row.play === 1 ? 'playable' : 'error');
+    if (status === 'unprobed') unprobed++;
+    else if (status === 'needs-parse') parse++;
+    else if (status === 'needs-client') client++;
+    else if (row.playOk > 0 || row.play === 1) ok++;
+    else fail++;
   }
-  // needs-parse 是「拿到了播放页，等壳子/JX 解析」，不能算失败；否则解析类源永远红着。
-  return { tested, ok, parse, fail: tested - ok - parse };
+  // needs-parse 是「拿到了播放页，等壳子/JX 解析」，unprobed 是「这轮没取到样本」；
+  // 两者都不能算坏源，否则解析类/样本临时缺失的源会被永远标红。
+  return { tested, ok, parse, client, fail, unprobed };
 }
 
 export async function runHealthCheck(ctx, { deep = false, offset = 0, limit = 0, ids = null, aiClassify = false, enqueueRepairs = false, concurrency = 0 } = {}) {
@@ -962,8 +1089,14 @@ export async function runHealthCheck(ctx, { deep = false, offset = 0, limit = 0,
 
   const prev = await loadHealth(ctx);
   const sources = { ...(prev.sources || {}) };
-  // 分批体检时只覆盖这一批，别把上一批的结果冲掉
-  for (const row of rows) sources[row.id] = row;
+  // 分批体检时只覆盖这一批，别把上一批的结果冲掉；
+  // 浅检没有 search 字段，沿用上一次深检的搜索证据，避免 T4 searchable 被冲回 1。
+  for (const row of rows) {
+    const before = prev.sources?.[row.id] || {};
+    sources[row.id] = row.search === undefined
+      ? { ...row, ...searchEvidenceOf(before), ...playEvidenceOf(before) }
+      : { ...row, ...playEvidenceOf(before) };
+  }
   const involved = all.filter((e) => sources[e.id]);
   // 只对本次体检的批次生成计划，不把上一批的旧失败重复塞进队列。
   const batchRows = Object.fromEntries(rows.map((row) => [row.id, row]));
@@ -999,6 +1132,8 @@ export async function recordHealthProbe(ctx, entry, report = {}) {
   const prev = await loadHealth(ctx);
   const verdict = probeVerdict(report.status);
   const row = {
+    ...searchEvidenceOf(prev.sources?.[entry.id]),
+    ...playEvidenceOf(prev.sources?.[entry.id]),
     id: entry.id,
     name: entry.name,
     engine: entry.engine,
@@ -1063,7 +1198,11 @@ export async function runRecheck(ctx, { ids = null, board = '', engine = '', dro
     const prev = await loadHealth(ctx);
     const sources = { ...(prev.sources || {}) };
     const at = Date.now();
-    for (const row of rows) sources[row.id] = { ...row, at };
+    for (const row of rows) {
+      // 复检走 probeEntry 的浅口径，不带 search/play；保留上一次深检的证据。
+      const before = prev.sources?.[row.id] || {};
+      sources[row.id] = { ...row, ...searchEvidenceOf(before), ...playEvidenceOf(before), at };
+    }
     await saveHealth(ctx, { at, sources });
   } catch (err) {
     ctx.logger?.warn?.('体检结果写不出去', { err: err?.message || String(err) });
@@ -1226,6 +1365,29 @@ export async function failingSourceIds(ctx) {
 }
 
 /**
+ * 猫源「搜索没证据 / 实测 0 条」的集合，供 T4 收紧 searchable。
+ *
+ * 为什么只收紧猫源：猫源首页常常只有分类，旧体检根本走不到搜索，
+ * health.json 里全是 search=-1；现在补了真实搜索样本后，实测 0 条、报错或
+ * 仍然没有样本的，才应该告诉壳子「别把搜索入口亮出来」，避免用户点搜索永远空白。
+ * 不动其他引擎：它们的 searchUrl/探活逻辑另有口径，不能一刀切。
+ */
+export function catSearchMissingIds(rows = {}) {
+  const out = new Set();
+  for (const [id, row] of Object.entries(rows || {})) {
+    if (!row || row.engine !== 'catvod') continue;
+    if (row.search === undefined || row.search === null) continue; // 这一轮没跑深检，别拿旧状态误伤
+    const tried = Array.isArray(row.searchTried) ? row.searchTried : [];
+    const hit = Number(row.search) > 0 || tried.some((x) => Number(x?.total) > 0);
+    if (hit) continue;
+    // search=-1 是「没有样本可搜 / 明确不可搜」，同样不能向壳子声明可搜索：
+    // 没有证据的搜索入口，用户点下去只会得到空白。
+    out.add(id);
+  }
+  return out;
+}
+
+/**
  * 默认出口的反向集合：没有正向体检证据的源都排除。
  *
  * 这里故意和 failingSourceIds 分开：
@@ -1235,12 +1397,12 @@ export async function failingSourceIds(ctx) {
  * 没有体检记录时同样全部排除：没有证据就不出源，避免“新装即全量”把未知源
  * 直接推给壳子。首次使用要么先跑体检，要么显式加 ?quality=all 做排障。
  */
-export async function untrustedSourceIds(ctx, { requirePlay = false, allowParse = true } = {}) {
-  const data = await loadHealth(ctx);
-  const rows = data.sources || {};
+export async function untrustedSourceIds(ctx, { requirePlay = false, allowParse = true, rows = null } = {}) {
+  const data = rows ? { sources: rows } : await loadHealth(ctx);
+  const healthRows = data.sources || {};
   const out = new Set();
   for (const entry of ctx.registry.list()) {
-    const row = rows[entry.id];
+    const row = healthRows[entry.id];
     if (!isTrustedQuality(qualityOf(entry, row))) {
       out.add(entry.id);
       continue;

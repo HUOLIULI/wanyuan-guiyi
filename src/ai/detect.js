@@ -52,8 +52,17 @@ function textOf($, el) {
  * 挑「这一条的主链接」：优先有文字、位置靠前、地址短的锚点。
  * 不能只按文字最长——列表项里常带「第 N 章」链接，文字反而更长，会把详情地址指到章节页。
  */
+const PSEUDO_HREF = /^\s*(?:javascript:|#|void\(|about:)/i;
+
+function isRealHref(href) {
+  return Boolean(href) && !PSEUDO_HREF.test(String(href).trim());
+}
+
 function bestAnchor($, item) {
-  const anchors = $(item).find('a[href]').toArray();
+  const anchors = $(item)
+    .find('a[href]')
+    .toArray()
+    .filter((el) => isRealHref($(el).attr('href')));
   if (!anchors.length) return null;
   const scored = anchors.map((el, index) => {
     const text = textOf($, el);
@@ -102,7 +111,7 @@ export function analyzeList(html, pageUrl = '') {
 
     for (const [sig, items] of buckets) {
       if (items.length < 2) continue;
-      const withLinks = items.filter((c) => $(c).find('a[href]').length > 0);
+      const withLinks = items.filter((c) => $(c).find('a[href]').toArray().some((a) => isRealHref($(a).attr('href'))));
       if (withLinks.length < 2) continue;
       if (withLinks.length / items.length < 0.5) continue;
 

@@ -629,13 +629,14 @@ async function cmdAi(args) {
 
   if (sub === 'make') {
     const url = args[1];
-    if (!url) throw new Error('用法：wanyuan ai make <站点url> [--keyword 关键词] [--search 搜索模板] [--dry-run]');
+    if (!url) throw new Error('用法：wanyuan ai make <站点url> [--engine legado|json-rule] [--keyword 关键词] [--search 搜索模板] [--dry-run]');
     const result = await ai.make({
       url,
       keyword: argValue(args, '--keyword') || '测试',
       searchUrl: argValue(args, '--search') || '',
       name: argValue(args, '--name') || '',
       mediaType: argValue(args, '--media') || 'novel',
+      engine: argValue(args, '--engine') || 'legado',
       register: !hasFlag(args, '--dry-run')
     });
     console.log(result.ok ? '造源成功' : result.cause === 'site' ? '站点侧故障，无法造源（只报告）' : '造源完成但自检未通过');
@@ -643,6 +644,10 @@ async function cmdAi(args) {
     if (result.entry) console.log(`  已入库：${result.entry.id}`);
     if (result.report?.verify) {
       console.log(`  搜索：${result.report.verify.steps?.search ?? 0} 条 · 详情 ${result.report.verify.steps?.detail ?? 0} · 正文 ${result.report.verify.steps?.content ?? 0} 字`);
+    }
+    if (result.report?.probe) {
+      const p = result.report.probe;
+      console.log(`  探活：${p.status} · 列表 ${p.count || 0} 条 · 搜索 ${p.searchCount || 0} 条 · 详情线路 ${p.detail?.lines || 0} 条`);
     }
     if (hasFlag(args, '--json')) console.log(JSON.stringify(result, null, 2));
     return process.exit(result.ok ? 0 : 1);

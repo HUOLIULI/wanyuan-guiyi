@@ -5,10 +5,12 @@
  * 让 qualityOf 能把「有播放地址」和「地址真能出流」分开。
  */
 import { fetchPrefix } from './safe-fetch.js';
+import { playScheme } from './play-url.js';
 
 const HLS_TYPE = /application\/(vnd\.apple\.mpegurl|x-mpegurl)|audio\/mpegurl/i;
 const MEDIA_TYPE = /^(video|audio)\/|application\/octet-stream|binary\/octet-stream/i;
 const HTML_TYPE = /text\/html|application\/xhtml\+xml/i;
+const DASH_TYPE = /application\/dash\+xml/i;
 
 function absUrl(line, base) {
   try {
@@ -67,8 +69,11 @@ export async function probePlayback(content, {
   const started = Date.now();
   const url = String(content?.url || '').trim();
   const kind = String(content?.type || '').toLowerCase() === 'audio' ? 'audio' : 'video';
-  const fail = (status, error) => ({ ok: false, status, kind, ms: Date.now() - started, bytes: 0, host: playHost(url), error: String(error || '') });
+  const fail = (status, error, kindOverride = '') => ({ ok: false, status, kind: kindOverride || kind, ms: Date.now() - started, bytes: 0, host: playHost(url), error: String(error || '') });
 
+  const scheme = playScheme(url);
+  if (scheme === 'magnet') return fail('needs-client', '磁力链接需要支持 BT 的播放器/下载器', 'magnet');
+  if (scheme !== 'http') return fail('needs-client', `${scheme} 链接需要对应的客户端`, scheme);
   if (!/^https?:\/\//i.test(url)) return fail('unsupported', '没有 http(s) 播放地址');
   const h = { ...(headers || {}), ...(content?.headers || {}) };
   const rangeHeaders = { ...h, Range: `bytes=0-${Math.max(1023, maxBytes - 1)}` };
@@ -103,6 +108,8 @@ export async function probePlayback(content, {
       return { ...hls, kind: 'hls', ms: Date.now() - started, host: playHost(url) };
     }
     if (HTML_TYPE.test(r.contentType)) return fail('needs-parse', '拿到的是 HTML 播放页，需要壳子/JX 解析');
+    // DASH 清单本身是有效视频描述，但不是所有电视壳子都认；归到需要解析，不判源坏。
+    if (DASH_TYPE.test(r.contentType)) return fail('needs-parse', '拿到的是 DASH 清单，需要壳子支持 DASH');
     if (r.contentType && !MEDIA_TYPE.test(r.contentType) && !/\.(mp4|m4v|flv|mkv|ts|mp3|m4a|aac|flac|ogg|wav)(\?|$)/i.test(url)) {
       return fail('unknown-type', `不认识的播放类型：${r.contentType}`);
     }

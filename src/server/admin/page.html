@@ -529,10 +529,15 @@
         <h3>AI 造源</h3>
         <label class="fld">站点地址（首页或搜索页）</label>
         <input id="makeUrl" placeholder="https://example.com" style="width:100%"/>
+        <label class="fld">造源类型</label>
+        <select id="makeEngine" class="btn" style="width:100%">
+          <option value="legado">Legado 书源</option>
+          <option value="json-rule">采集规则 JSON（影视）</option>
+        </select>
         <label class="fld">试搜关键词</label>
         <input id="makeKw" value="测试" style="width:100%"/>
         <div class="row" style="margin-top:10px"><button class="btn primary" id="btnMake">探测结构并造源</button></div>
-        <p class="hint">造完自动自检，过了才入库；不过会给出失败步骤。</p>
+        <p class="hint">造完自动自检，过了才入库；采集规则 JSON 会真跑首页/详情，不过会给出失败步骤。</p>
       </div>
     </div>
 
@@ -543,6 +548,7 @@
         <button class="btn" id="btnProbeSearch" title="体检说「搜不到」的先别删：一次三词实测，分成 能搜到/规则不对/被站点挡/搜不动，搜到的当场回填">搜不到分流</button>
         <button class="btn" id="btnFixPaging" title="对翻页失效的源逐个试常见写法，试通了记到源上">修翻页</button>
         <button class="btn" id="btnFixBatch" title="先诊断挑出真坏的，再逐个重建规则并当场复验；站点本身挂了的只记一笔，不硬修">批量修</button>
+        <label class="hint" style="display:inline-flex;align-items:center;gap:4px;margin-left:2px"><input type="checkbox" id="fixDeep"/>深检详情/播放</label>
         <span class="spacer"></span>
         <button class="btn" id="btnClassScan" title="逐个分类拉第一页，找出「分类存在但一条内容都没有」的空壳类，下发时自动去掉（结果存 14 天）">分类体检</button>
         <button class="btn" id="btnTaxonomy" title="按站点分类表 + 站名重新判题材标签；手改过的不会被覆盖">快速分类</button>
@@ -867,6 +873,7 @@
   <div class="confirm-box" role="dialog" aria-modal="true" aria-labelledby="credTitle">
     <div class="confirm-head"><span class="confirm-dot" aria-hidden="true">@</span><b id="credTitle">源登录</b></div>
     <p class="hint" id="credSub"></p>
+    <p class="hint" id="credOpenRow" style="display:none"><a id="credOpen" href="#" target="_blank" rel="noopener noreferrer">打开源站登录页</a><span class="muted"> · 登录后复制 Cookie 回来</span></p>
     <label class="cred-field" id="credEmailField">邮箱<input id="credEmail" type="email" inputmode="email" autocomplete="username" placeholder="源站注册邮箱"></label>
     <label class="cred-field" id="credPasswordField">密码<input id="credPassword" type="password" autocomplete="current-password" placeholder="只用于换 token，不保存明文密码"></label>
     <label class="cred-field" id="credCookieField">Cookie / 请求头（可选）
