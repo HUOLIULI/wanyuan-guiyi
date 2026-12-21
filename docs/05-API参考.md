@@ -529,9 +529,20 @@ curl -X POST 'http://127.0.0.1:7788/api/v1/ai/make' \
   "flavor": "green",
   "updateAvailable": true,
   "latest": { "version": "1.1.1", "assetName": "wanyuan-1.1.1-green.zip", "digest": "sha256:…" },
-  "job": { "phase": "downloading", "progress": 42, "message": "正在下载 48.0 MB / 109.9 MB" }
+  "job": {
+    "phase": "downloading",
+    "progress": 42,
+    "message": "正在通过 gh-proxy.com 下载 48.0 MB / 109.9 MB",
+    "accelerator": "gh-proxy.com",
+    "probe": [
+      { "line": "gh-proxy.com", "ms": 820, "kbps": 640, "error": "" },
+      { "line": "GitHub 直连", "ms": 1600, "kbps": 328, "error": "" }
+    ]
+  }
 }
 ```
+
+下载前会先用 512 KB Range 请求给内置线路测速，`job.accelerator` 是实际选中的线路，`job.probe` 是各线路的测速结果；失败会自动换下一条。
 
 `job.phase`：`idle / checking / downloading / verifying / extracting / ready / restarting / done / error`。`ready` 表示已下载校验完成、但当前运行方式没有自动重启入口；`restarting` 表示已交给独立替换进程。
 

@@ -17,6 +17,79 @@ const STATE_VERSION = 1;
 const MAX_PACKAGE = 512 * 1024 * 1024;
 const DEFAULT_INTERVAL = 6 * 60 * 60 * 1000;
 const PHASES = new Set(['idle', 'checking', 'downloading', 'verifying', 'extracting', 'ready', 'restarting', 'done', 'error']);
+// 内置加速线路：只对 GitHub Release 资产生效，不把任意下载地址交给第三方。
+// 线路是否可用、快慢由 apply 时实测决定；失败会自动换下一条。
+const DEFAULT_MIRRORS = [
+  { id: 'gh-proxy', label: 'gh-proxy.com', prefix: 'https://gh-proxy.com/' },
+  { id: 'gh-proxy-org', label: 'gh-proxy.org', prefix: 'https://gh-proxy.org/' },
+  { id: 'ghfast', label: 'ghfast.top', prefix: 'https://ghfast.top/' },
+  { id: 'ghproxy', label: 'ghproxy.net', prefix: 'https://ghproxy.net/' },
+  { id: 'llkk', label: 'gh.llkk.cc', prefix: 'https://gh.llkk.cc/' }
+];
+const PROBE_TIMEOUT_MS = 4_000;
+const PROBE_BYTES = 512 * 1024;
+
+function isGithubAsset(url) {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return host === 'github.com' || host.endsWith('.github.com') || host === 'objects.githubusercontent.com';
+  } catch {
+    return false;
+  }
+}
+
+function normalizeMirrors(input) {
+  const raw = Array.isArray(input) ? input : [];
+  const list = [];
+  const add = (item) => {
+    let prefix = String(typeof item === 'string' ? item : item?.prefix || '').trim();
+    if (prefix && !prefix.endsWith('/')) prefix += '/';
+    if (prefix && !/^https:\/\//i.test(prefix)) return;
+    if (prefix) {
+      try {
+        new URL(prefix);
+      } catch {
+        return;
+      }
+    }
+    const id = String(typeof item === 'object' && item?.id ? item.id : prefix || 'direct');
+    const label = String(typeof item === 'object' && item?.label ? item.label : prefix ? new URL(prefix).hostname : 'GitHub 直连');
+    if (!prefix) {
+      if (!list.some((x) => x.id === 'direct')) list.push({ id: 'direct', label: 'GitHub 直连', prefix: '' });
+      return;
+    }
+    if (!list.some((x) => x.prefix === prefix)) list.push({ id, label, prefix });
+  };
+  add({ id: 'direct', label: 'GitHub 直连', prefix: '' });
+  const source = raw.length ? raw : DEFAULT_MIRRORS;
+  for (const item of source) add(item);
+  return list;
+}
+
+function candidateUrl(prefix, url) {
+  return prefix ? prefix + url : url;
+}
+
+/**
+ * 公开 Release 资产页（expanded_assets）会渲染每个 zip 的官方 sha256。
+ * API 限流时靠它把摘要补齐，避免「能检查、不能安装」。
+ */
+function parsePublicAssets(html) {
+  const digests = new Map();
+  const digestRe = /aria-label="Copy to clipboard digest for ([^"]+)"[^>]*value="(sha256:[a-f0-9]{64})"/gi;
+  for (let m; (m = digestRe.exec(html));) digests.set(m[1], m[2]);
+  const assets = [];
+  const seen = new Set();
+  const hrefRe = /href="([^"]*\/releases\/download\/[^"]+\/([^"/]+\.zip))"/gi;
+  for (let m; (m = hrefRe.exec(html));) {
+    const name = m[2];
+    if (seen.has(name)) continue;
+    seen.add(name);
+    const url = /^https?:\/\//i.test(m[1]) ? m[1] : `https://github.com${m[1].startsWith('/') ? '' : '/'}${m[1]}`;
+    assets.push({ name, size: 0, digest: digests.get(name) || '', browser_download_url: url });
+  }
+  return assets;
+}
 
 function now() {
   return new Date().toISOString();
@@ -55,6 +128,7 @@ export class SelfUpdateManager {
       label: `${conf.owner || 'HUOLIULI'}/${conf.repo || 'wanyuan-guiyi'}`
     };
     this.intervalMs = Number(conf.intervalMs) || DEFAULT_INTERVAL;
+    this.mirrors = normalizeMirrors(conf.mirrors);
     this.state = {
       version: STATE_VERSION,
       latest: null,
@@ -174,9 +248,9 @@ export class SelfUpdateManager {
     try {
       return await this.#releaseApi();
     } catch (err) {
-      // GitHub API 对匿名 IP 的限额很低，云主机经常 403。Release 的 atom 页
-      // 不受 API 限额影响，至少能把“有没有新版本、包叫什么”查出来；
-      // 没有 API 的 sha256 digest 时只允许检查，apply 仍会被校验闸门拦下。
+      // GitHub API 对匿名 IP 的限额很低，云主机经常 403。公开 Release 页
+      // 不受 API 限额影响；再从 expanded_assets 读官方 sha256，
+      // 拿不到摘要时只允许检查，apply 仍会被校验闸门拦下。
       if (!/GitHub API (403|429)|rate limit|API rate limit/i.test(String(err.message || ''))) throw err;
       const fallback = await this.#releasePublic().catch((err2) => {
         throw new Error(`${err.message}；公开 Release 页兜底也失败：${err2.message}`);
@@ -228,18 +302,33 @@ export class SelfUpdateManager {
     const finalUrl = String(res.url || '');
     const tag = cleanVersion(finalUrl.match(/\/releases\/tag\/([^/?#]+)/)?.[1] || '');
     if (!tag) throw new Error('Release 页没有跳到版本标签');
-    const flavor = this.state.flavor || (await this.detectFlavor());
-    const assetName = `wanyuan-${tag}-${flavor}.zip`;
     const htmlUrl = `https://github.com/${this.repo.owner}/${this.repo.repo}/releases/tag/v${tag}`;
-    return {
-      data: { tag_name: `v${tag}`, name: `v${tag}`, html_url: htmlUrl, published_at: '', body: '' },
-      tag,
-      assets: [{
+    const expanded = `https://github.com/${this.repo.owner}/${this.repo.repo}/releases/expanded_assets/v${tag}`;
+    let assets = [];
+    try {
+      const page = await this.#fetch(expanded, {
+        headers: { Accept: 'text/html', 'User-Agent': 'wanyuan-self-update' },
+        signal: AbortSignal.timeout(25_000),
+        redirect: 'follow'
+      });
+      if (page.ok) assets = parsePublicAssets(await page.text());
+    } catch {
+      /* 公开资产页拿不到时仍可检查，只是 apply 会因为没有 digest 被拦下 */
+    }
+    if (!assets.length) {
+      const flavor = this.state.flavor || (await this.detectFlavor());
+      const assetName = `wanyuan-${tag}-${flavor}.zip`;
+      assets = [{
         name: assetName,
         size: 0,
         digest: '',
         browser_download_url: `https://github.com/${this.repo.owner}/${this.repo.repo}/releases/download/v${tag}/${assetName}`
-      }],
+      }];
+    }
+    return {
+      data: { tag_name: `v${tag}`, name: `v${tag}`, html_url: htmlUrl, published_at: '', body: '' },
+      tag,
+      assets,
       fallback: 'public'
     };
   }
@@ -367,7 +456,7 @@ export class SelfUpdateManager {
       dir = path.join(this.updateRoot, `${latest.version}-${job.id}`);
       await fs.mkdir(dir, { recursive: true });
       const file = path.join(dir, latest.assetName);
-      const downloaded = await this.#download(latest, file, job);
+      const downloaded = await this.#downloadBest(latest, file, job);
       if (latest.size && downloaded.size !== latest.size) throw new Error(`下载大小不符：${downloaded.size} != ${latest.size}`);
 
       await this.#progress(job, { phase: 'verifying', progress: 88, message: '校验 SHA256' }, true);
@@ -470,15 +559,137 @@ export class SelfUpdateManager {
     }
   }
 
-  async #download(latest, file, job) {
+  #headersFor(url, extra = {}) {
+    // GitHub token 只发给 GitHub；第三方加速线路绝不能拿到凭证。
     const headers = {
       Accept: 'application/octet-stream',
       'User-Agent': 'wanyuan-self-update',
-      ...(token() ? { Authorization: `Bearer ${token()}` } : {})
+      ...extra
     };
-    const res = await this.#fetch(latest.url, { headers, signal: AbortSignal.timeout(10 * 60_000), redirect: 'follow' });
+    if (isGithubAsset(url) && token()) headers.Authorization = `Bearer ${token()}`;
+    return headers;
+  }
+
+  #candidates(url) {
+    if (!isGithubAsset(url)) {
+      return [{ id: 'direct', label: 'GitHub 直连', url }];
+    }
+    const seen = new Set();
+    const out = [];
+    for (const mirror of this.mirrors) {
+      const href = candidateUrl(mirror.prefix, url);
+      if (seen.has(href)) continue;
+      seen.add(href);
+      out.push({ ...mirror, url: href });
+    }
+    return out;
+  }
+
+  /** 用 512KB Range 请求测真实吞吐和可用性，不把整个包拉下来。 */
+  async #probeCandidate(candidate) {
+    const started = Date.now();
+    const res = await this.#fetch(candidate.url, {
+      headers: this.#headersFor(candidate.url, { Range: `bytes=0-${PROBE_BYTES - 1}` }),
+      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+      redirect: 'follow'
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const reader = res.body && typeof res.body.getReader === 'function' ? res.body.getReader() : null;
+    if (!reader) throw new Error('响应没有可读内容');
+    let received = 0;
+    let signatureOk = false;
+    try {
+      while (received < PROBE_BYTES) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const chunk = Buffer.from(value || []);
+        if (!signatureOk) {
+          // 加速站偶尔会用 200 返回拦截页/说明页，必须确认真的是 zip。
+          if (chunk.length < 4 || chunk[0] !== 0x50 || chunk[1] !== 0x4b) throw new Error('返回内容不是 zip');
+          signatureOk = true;
+        }
+        received += chunk.length;
+      }
+    } finally {
+      await reader.cancel().catch(() => {});
+    }
+    const ms = Math.max(1, Date.now() - started);
+    if (!received) throw new Error('没有收到数据');
+    return { ...candidate, ms, bytes: received, kbps: Math.round(received / ms) };
+  }
+
+  async #rankCandidates(url, job) {
+    const candidates = this.#candidates(url);
+    if (candidates.length <= 1) return candidates;
+    await this.#progress(job, {
+      phase: 'downloading',
+      progress: Math.max(1, Number(job.progress) || 0),
+      message: `正在测速 ${candidates.length} 条下载线路，自动选择最快的一条…`
+    }, true);
+    const probed = await Promise.all(candidates.map((c) => this.#probeCandidate(c).catch((err) => ({
+      ...c,
+      ms: Number.POSITIVE_INFINITY,
+      probeError: err.message
+    }))));
+    const ok = probed.filter((c) => !c.probeError).sort((a, b) => (b.kbps || 0) - (a.kbps || 0) || a.ms - b.ms);
+    const failed = probed.filter((c) => c.probeError);
+    this.logger?.info?.('自更新线路测速完成', {
+      ok: ok.map((c) => `${c.label}:${c.kbps}KB/s`),
+      failed: failed.map((c) => `${c.label}:${c.probeError}`)
+    });
+    job.probe = probed.map((c) => ({
+      line: c.label,
+      ms: Number.isFinite(c.ms) ? c.ms : null,
+      kbps: Number.isFinite(c.kbps) ? c.kbps : null,
+      error: c.probeError || ''
+    }));
+    // 全部测速失败时仍按内置顺序尝试，避免测速接口被墙但下载可用。
+    return ok.length ? [...ok, ...failed] : candidates;
+  }
+
+  async #downloadBest(latest, file, job) {
+    const ranked = await this.#rankCandidates(latest.url, job);
+    let lastError = null;
+    for (let i = 0; i < ranked.length; i += 1) {
+      const candidate = ranked[i];
+      const switching = i > 0;
+      job.accelerator = candidate.label;
+      job.acceleratorMs = Number.isFinite(candidate.ms) ? candidate.ms : null;
+      const speed = Number.isFinite(candidate.kbps) ? ` · ${candidate.kbps} KB/s` : '';
+      await this.#progress(job, {
+        phase: 'downloading',
+        progress: switching ? 1 : Math.max(1, Number(job.progress) || 0),
+        received: switching ? 0 : job.received || 0,
+        message: `${switching ? '线路失败，自动切换' : '已选最快线路'}：${candidate.label}${speed}，开始下载…`
+      }, true);
+      try {
+        const stat = await this.#download(candidate.url, file, job, { label: candidate.label });
+        if (latest.size && stat.size !== latest.size) {
+          throw new Error(`下载大小不符：${stat.size} != ${latest.size}`);
+        }
+        return stat;
+      } catch (err) {
+        lastError = err;
+        await fs.rm(file, { force: true }).catch(() => {});
+        this.logger?.warn?.('自更新下载线路失败，尝试下一条', { line: candidate.label, err: err.message });
+        if (i < ranked.length - 1) {
+          await this.#progress(job, {
+            phase: 'downloading',
+            progress: 1,
+            received: 0,
+            message: `${candidate.label} 下载失败（${err.message}），自动切换下一条线路…`
+          }, true);
+        }
+      }
+    }
+    throw new Error(`所有下载线路均失败${lastError ? `：${lastError.message}` : ''}`);
+  }
+
+  async #download(url, file, job, { label = 'GitHub 直连' } = {}) {
+    const headers = this.#headersFor(url);
+    const res = await this.#fetch(url, { headers, signal: AbortSignal.timeout(10 * 60_000), redirect: 'follow' });
     if (!res.ok) throw new Error(`下载发布包失败：HTTP ${res.status}`);
-    const total = Number(res.headers.get('content-length')) || latest.size || 0;
+    const total = Number(res.headers.get('content-length')) || job.total || 0;
     const fh = await fs.open(file, 'w');
     let received = 0;
     try {
@@ -497,7 +708,7 @@ export class SelfUpdateManager {
             progress,
             received,
             total,
-            message: `正在下载 ${fmtBytes(received)}${total ? ` / ${fmtBytes(total)}` : ''}`
+            message: `正在通过 ${label} 下载 ${fmtBytes(received)}${total ? ` / ${fmtBytes(total)}` : ''}`
           });
         }
       } else {
