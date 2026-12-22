@@ -8,7 +8,7 @@ import { createSandbox } from './sandbox.js';
 import { extractList, extractDetail } from './parse.js';
 import { parseHeaderMeta, uaOf } from './compat.js';
 import { makeMedia, makeList, makeHome, makeDetail, makePlay, makeContent } from '../../core/model.js';
-import { parsePlayStrings, pickVod } from '../../core/vod.js';
+import { parsePlayStrings, pickVod, normalizeExtend } from '../../core/vod.js';
 import { resolveUrl, stripTags } from '../../core/text.js';
 import { AppError, ErrorCode } from '../../core/errors.js';
 import { unpackScript } from '../../core/packed-script.js';
@@ -152,7 +152,7 @@ export class DrpyAdapter extends BaseAdapter {
   async category({ classId = '', page = 1, extend } = {}) {
     const tid = String(classId ?? '');
     const pg = Math.max(1, Number(page) || 1);
-    const filter = toObject(extend);
+    const filter = normalizeExtend(extend);
 
     if (this.#has('category')) {
       const ctx = this.sandbox.buildCtx({ rule: this.rule, page: pg, filter, extend: filter, classId: tid });
@@ -593,18 +593,6 @@ function pickDetailObject(result) {
   if (Array.isArray(result)) return result[0] || {};
   if (Array.isArray(result.list)) return result.list[0] || {};
   return result;
-}
-
-function toObject(extend) {
-  if (!extend) return {};
-  if (typeof extend === 'string') {
-    try {
-      return JSON.parse(extend);
-    } catch {
-      return {};
-    }
-  }
-  return typeof extend === 'object' ? extend : {};
 }
 
 function applyFilterUrl(tpl, filterUrl, extend) {

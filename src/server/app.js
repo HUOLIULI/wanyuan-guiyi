@@ -4,7 +4,7 @@
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { Readable } from 'node:stream';
-import { Router, sendJson, sendText, sendBody, parseQuery, baseUrlOf, corsHeaders, checkAuth, authCookie } from './http.js';
+import { Router, sendJson, sendJsonStable, sendText, sendBody, parseQuery, baseUrlOf, corsHeaders, checkAuth, authCookie, STABLE_RESPONSE } from './http.js';
 import { registerV1 } from './v1.js';
 import { registerRepo } from './repo.js';
 import { categoryIdOf } from '../core/taxonomy.js';
@@ -23,6 +23,7 @@ import { registerPatrol } from './patrol.js';
 import { registerRevive } from './revive.js';
 import { handleExport, buildT4ForRequest } from './export.js';
 import { registerShells } from './shells.js';
+import { hasLiveChannels } from './live-stats.js';
 import { registerTaxonomy } from './taxonomy.js';
 import { registerMusic } from './music.js';
 import { registerMusicMv } from './music-mv.js';
@@ -41,16 +42,6 @@ import { isAuthFreePath } from './auth-paths.js';
 import { assertPublicUrl, assertSafeBind } from '../core/http.js';
 import { isPlaylist, rememberBase, recentPlaylistBases, rewritePlaylist } from '../core/hls.js';
 import { proxyTailOf, proxyTokenOf } from '../core/proxy-path.js';
-
-// 有频道才下发 lives：空频道表挂进去，壳子里就是一个点开全空的直播源。
-// （接手动源时壳子会覆盖它，但那是本地设置，不影响这里的判定）
-function hasLiveChannels(ctx) {
-  try {
-    return Boolean(ctx.iptv) && ctx.iptv.stats().channels > 0;
-  } catch {
-    return false;
-  }
-}
 
 export function createServer(ctx) {
   const { config, logger } = ctx;
@@ -314,7 +305,10 @@ export function createServer(ctx) {
           forcedChannel: outletChannel,
           liveUrl: hasLiveChannels(ctx) ? `${base}/tv/all.txt` : ''
         });
-        return sendJson(res, 200, out.data);
+        // 出口配置是壳子高频轮询项：命中/未命中要让排障能看见，但不写进 JSON。
+        res.setHeader('x-wanyuan-cache', out.cacheHit ? 'hit' : 'miss');
+        res.setHeader('x-wanyuan-ms', String(Date.now() - started));
+        return sendJsonStable(res, 200, out.data);
       }
 
       // ---- DSPlayer / TVBox 配置（drpy-node 同结构：type=4，每源一条 api） ----
@@ -474,6 +468,10 @@ export function createServer(ctx) {
       const matched = router.match(isRead ? 'GET' : req.method, pathname);
       if (matched) {
         const data = await matched.route.handler(req, url, matched.params);
+        // 大表接口可在返回值上挂稳定信封，避免每次请求重新 stringify/gzip。
+        if (data && typeof data === 'object' && data[STABLE_RESPONSE]) {
+          return sendJsonStable(res, 200, data[STABLE_RESPONSE]);
+        }
         return sendJson(res, 200, { code: 0, msg: 'ok', data });
       }
 

@@ -9,13 +9,16 @@
  * key 用 `reg:` / `live:` / `cat:` 前缀。注册表和直播源的 id 都可能带中文，
  * 不能只靠 id 判断归属。
  */
-import { readJsonBody, baseUrlOf, withToken, parseQuery } from './http.js';
+import { readJsonBody, baseUrlOf, withToken, parseQuery, attachStable } from './http.js';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { AppError, ErrorCode } from '../core/errors.js';
 import { boardOf } from '../core/registry.js';
 import { CATEGORIES, categoryFromMedia, categoryLabel, categoryShort, packLabel } from '../core/taxonomy.js';
 import { moduleInfoOf } from '../core/module-status.js';
 import { bulkPatch, normalizeBulkPatch } from './bulk.js';
-import { loadHealth } from './health.js';
+import { loadHealth, healthStamp } from './health.js';
+import { ctxId, registryId } from './cache-key.js';
 import { CredentialStore, canUseHeaderCredentials } from '../core/credentials.js';
 import { supportsPasswordLogin } from '../adapters/legado/login.js';
 import { duplicateGroups } from '../core/dedupe.js';
@@ -35,6 +38,40 @@ import {
 } from '../core/quality.js';
 
 const CAT_IDS = new Set(CATEGORIES.map((c) => c.id));
+const POOL_CACHE = new Map();
+// Intl.Collator 复用同一份中文排序规则：每次 localeCompare 会重复初始化，
+// 第一次排序 300+ 条源能差出 10ms。
+const NAME_COLLATOR = new Intl.Collator('zh');
+
+async function credentialsStamp(ctx) {
+  const dir = ctx.configDir || '';
+  if (!dir) return '';
+  try {
+    const st = await fs.stat(path.join(dir, 'credentials.json'));
+    return `${st.mtimeMs}:${st.size}`;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * 源池缓存键：只放「会改变这张表」的稳定状态，不放 uptime / 线路探活这类
+ * 每次请求都在变的数字。直播/猫源的瞬时状态由 1 秒 TTL 兜底刷新，
+ * 否则光是算缓存键就要把 3700 条直播线路重新汇总一遍（约 9ms）。
+ */
+function runtimeSignature(ctx) {
+  let mods = '';
+  for (const mod of ctx.modules?.modules?.values?.() || []) {
+    mods += `${mod.id}:${mod.enabled === false ? 0 : 1}:${mod.status || ''};`;
+  }
+  let llm = {};
+  try {
+    llm = ctx.ai?.status?.().llm || {};
+  } catch {
+    /* AI 状态读不出来不能拖垮整个源池 */
+  }
+  return `${mods}|${llm.enabled ? 1 : 0}:${llm.model || ''}`;
+}
 const ENGINE_LABEL = {
   legado: 'Legado',
   tvbox: 'TVBox',
@@ -132,7 +169,7 @@ export function loginPageOf(entry) {
 
 function sortItems(a, b) {
   const rank = { bad: 0, untested: 1, warn: 2, ok: 3, off: 4 };
-  return (rank[a.status] ?? 9) - (rank[b.status] ?? 9) || String(a.name).localeCompare(String(b.name), 'zh');
+  return (rank[a.status] ?? 9) - (rank[b.status] ?? 9) || NAME_COLLATOR.compare(String(a.name), String(b.name));
 }
 
 /**
@@ -140,6 +177,38 @@ function sortItems(a, b) {
  * /api/v1/pool 和 /api/v1/shells 不许再各自数一遍，否则「449 vs 438」这种口径差会复发。
  */
 export async function buildPool(ctx) {
+  const { registry } = ctx;
+  const cacheKey = [
+    ctxId(ctx),
+    registryId(registry),
+    registry?.revision || 0,
+    await healthStamp(ctx),
+    await credentialsStamp(ctx),
+    runtimeSignature(ctx),
+    ctx.config?.token || ''
+  ].join('|');
+  const hit = POOL_CACHE.get(cacheKey);
+  if (hit?.data && Date.now() - hit.at < 1000) return hit.data;
+  // 同一毫秒里 20 个页面同时请求，只允许一个真正重建；其余等同一个 Promise。
+  if (hit?.pending) return hit.pending;
+  const pending = buildPoolInner(ctx)
+    .then((data) => {
+      if (POOL_CACHE.size >= 4) POOL_CACHE.delete(POOL_CACHE.keys().next().value);
+      // 源池 380KB，HTTP 层每次 stringify 都要 4~6ms；信封随数据一起缓存。
+      attachStable(data);
+      POOL_CACHE.set(cacheKey, { at: Date.now(), data });
+      return data;
+    })
+    .catch((err) => {
+      POOL_CACHE.delete(cacheKey);
+      throw err;
+    });
+  if (POOL_CACHE.size >= 4) POOL_CACHE.delete(POOL_CACHE.keys().next().value);
+  POOL_CACHE.set(cacheKey, { at: 0, pending });
+  return pending;
+}
+
+async function buildPoolInner(ctx) {
   const { registry } = ctx;
   const health = await loadHealth(ctx).catch(() => ({ sources: {} }));
   const healthRows = health.sources || {};
@@ -404,7 +473,7 @@ export async function buildPool(ctx) {
     label: llm.enabled ? 'AI 模型分类' : '本地规则分类'
   };
 
-  return {
+  const out = {
     at: Date.now(),
     stats: {
       ...stats,
@@ -422,6 +491,7 @@ export async function buildPool(ctx) {
     },
     items
   };
+  return out;
 }
 
 /**

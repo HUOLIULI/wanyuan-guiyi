@@ -13,6 +13,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import { MODULE_GROUPS } from '../core/taxonomy.js';
+import { exists } from '../core/fs.js';
 
 const ID_RE = /^[a-z][a-z0-9-]{1,31}$/;
 const GROUP_IDS = new Set(MODULE_GROUPS.map((g) => g.id));
@@ -47,15 +48,6 @@ async function readPackage(dir) {
     return JSON.parse(text);
   } catch {
     return null;
-  }
-}
-
-async function exists(file) {
-  try {
-    await fs.access(file);
-    return true;
-  } catch {
-    return false;
   }
 }
 

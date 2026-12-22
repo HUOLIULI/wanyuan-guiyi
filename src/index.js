@@ -33,6 +33,7 @@ import { assertSafeBind } from './core/http.js';
 import { ChannelService } from './kernel/channel.js';
 import { JxStore } from './jx/store.js';
 import { killAllSupervisors } from './kernel/supervisor.js';
+import { exists } from './core/fs.js';
 import dns from 'node:dns';
 import net from 'node:net';
 
@@ -896,15 +897,6 @@ async function readJson(file, fallback) {
     return JSON.parse(await fs.readFile(file, 'utf8'));
   } catch {
     return fallback;
-  }
-}
-
-async function exists(file) {
-  try {
-    await fs.access(file);
-    return true;
-  } catch {
-    return false;
   }
 }
 

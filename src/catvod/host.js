@@ -14,6 +14,7 @@ import net from 'node:net';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { CatClient } from './client.js';
 import { scanSitesFromBundle } from './scan.js';
 import { AppError, ErrorCode } from '../core/errors.js';
@@ -462,10 +463,6 @@ function portAlive(port) {
       resolve(false);
     });
   });
-}
-
-function sleep(ms) {
-  return new Promise((r) => setTimeout(r, ms));
 }
 
 let singleton = null;

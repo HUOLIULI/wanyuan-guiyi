@@ -11,6 +11,7 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { AppError, ErrorCode } from '../../core/errors.js';
 import { baseUrlOf } from '../http.js';
 import { handleT4, t4KeyOf } from '../t4.js';
@@ -83,8 +84,6 @@ async function saveRiskState(ctx) {
     /* 状态落盘失败只影响重启后的退避，不影响本次请求 */
   }
 }
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * 抖音搜索是「一搜就可能触发 verify_check」的接口。

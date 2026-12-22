@@ -8,6 +8,10 @@ import { createAdapter } from '../adapters/index.js';
 import { withTimeout } from '../core/gateway.js';
 import { AppError, ErrorCode } from '../core/errors.js';
 import { detectEngine, mediaTypeOf } from '../core/registry.js';
+import { pMap } from '../core/pmap.js';
+
+// 兼容旧引用：历史上 pMap 定义在本文件，外部一直从 probe.js 取。
+export { pMap };
 
 const DEFAULT_TIMEOUT = 15_000;
 const MIN_LIMIT = 12_000;
@@ -187,19 +191,4 @@ async function probeDeep(adapter, media, caps, limit) {
     out.error = err.message;
   }
   return out;
-}
-
-/** 简单并发池，保持结果顺序。 */
-export async function pMap(items, worker, concurrency = 4) {
-  const list = [...items];
-  const results = new Array(list.length);
-  let cursor = 0;
-  const runners = Array.from({ length: Math.min(concurrency, list.length) }, async () => {
-    while (cursor < list.length) {
-      const index = cursor++;
-      results[index] = await worker(list[index], index);
-    }
-  });
-  await Promise.all(runners);
-  return results;
 }

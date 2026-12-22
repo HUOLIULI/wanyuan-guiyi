@@ -3,6 +3,10 @@ import dns from 'node:dns/promises';
 import net from 'node:net';
 import { AppError, ErrorCode } from './errors.js';
 import { proxyFetch } from './proxy.js';
+import { resolveUrl } from './text.js';
+
+// 兼容旧引用：URL 补全只在 text.js 维护一份，避免 http/text 两套规则分叉。
+export { resolveUrl };
 
 const DEFAULT_UA =
   'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36';
@@ -485,19 +489,6 @@ export function netReason(err) {
   const text = chain.join(' ← ') || String(err);
   const hit = chain.map((c) => NET_HINTS[c]).find(Boolean);
   return hit ? `${text}（${hit}）` : text;
-}
-
-export function resolveUrl(baseUrl, href) {
-  if (!href) return '';
-  try {
-    let h = String(href).trim().replace(/^(https?):?\/\/?/i, '$1://');
-    // 有的源规则把「补全前缀」写成了无条件拼接，产出 https://hosthttps//host/x.jpg。
-    // 只修这种 host 后紧跟第二个协议的畸形串，正常 URL 不动。
-    h = h.replace(/^(https?:\/\/[^/]+?)(https?):?\/\//i, '$2://');
-    return new URL(h, baseUrl).toString();
-  } catch {
-    return String(href).trim();
-  }
 }
 
 /**

@@ -11,7 +11,7 @@ import { resolvePlayPage } from '../../core/playpage.js';
 import { AppError, ErrorCode } from '../../core/errors.js';
 import { resolveUrl } from '../../core/text.js';
 import { parseXml, parseXmlClasses, parseXmlVideos, parseXmlPageInfo } from './xml.js';
-import { parsePlayStrings, stripHtml } from '../../core/vod.js';
+import { parsePlayStrings, stripHtml, normalizeExtend } from '../../core/vod.js';
 import { sniffPlayable } from './sniff.js';
 import { tvboxErrorMessage } from './errors.js';
 import { playScheme } from '../../core/play-url.js';
@@ -242,18 +242,6 @@ export class TvBoxAdapter extends BaseAdapter {
 
 function parsePlayLines(vod = {}) {
   return parsePlayStrings(vod.vod_play_from ?? '', vod.vod_play_url ?? '');
-}
-
-function normalizeExtend(extend) {
-  if (!extend) return {};
-  if (typeof extend === 'string') {
-    try {
-      return JSON.parse(extend);
-    } catch {
-      return {};
-    }
-  }
-  return typeof extend === 'object' ? extend : {};
 }
 
 function parseFilters(input) {

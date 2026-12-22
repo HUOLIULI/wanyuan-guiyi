@@ -11,6 +11,7 @@
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { AppError, ErrorCode } from '../../core/errors.js';
@@ -30,7 +31,7 @@ let cleanupHooked = false;
 
 function chromiumBin() {
   const explicit = String(process.env.WANYUAN_CHROMIUM || process.env.CHROME_PATH || '').trim();
-  if (explicit && exists(explicit)) return explicit;
+  if (explicit && existsSync(explicit)) return explicit;
   const names = process.platform === 'win32'
     ? ['chrome.exe', 'chromium.exe', 'msedge.exe']
     : ['chromium', 'chromium-browser', 'google-chrome', 'google-chrome-stable', 'chrome-headless-shell'];
@@ -51,19 +52,11 @@ function chromiumBin() {
     for (const root of roots) {
       for (const rel of ['Google\\Chrome\\Application\\chrome.exe', 'Chromium\\Application\\chrome.exe', 'Microsoft\\Edge\\Application\\msedge.exe']) {
         const p = path.join(root, rel);
-        if (exists(p)) return p;
+        if (existsSync(p)) return p;
       }
     }
   }
   return '';
-}
-
-function exists(p) {
-  return existsSync(p);
-}
-
-function delay(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function readDevtoolsPort(profileDir, ms) {

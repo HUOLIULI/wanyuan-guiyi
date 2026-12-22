@@ -13,7 +13,7 @@
 import { BaseAdapter } from '../base.js';
 import { makeMedia, makeList, makeDetail, makePlay, makeHome } from '../../core/model.js';
 import { AppError, ErrorCode } from '../../core/errors.js';
-import { parsePlayStrings, stripHtml } from '../../core/vod.js';
+import { parsePlayStrings, stripHtml, normalizeExtend } from '../../core/vod.js';
 import { getCatHosts } from '../../catvod/host.js';
 import { resolveUrl } from '../../core/text.js';
 import { playScheme } from '../../core/play-url.js';
@@ -251,18 +251,6 @@ export class CatVodAdapter extends BaseAdapter {
       extra: { raw: v, playFrom: from, lines }
     });
   }
-}
-
-function normalizeExtend(extend) {
-  if (!extend) return {};
-  if (typeof extend === 'string') {
-    try {
-      return JSON.parse(extend);
-    } catch {
-      return {};
-    }
-  }
-  return typeof extend === 'object' ? extend : {};
 }
 
 function parseFilters(input) {

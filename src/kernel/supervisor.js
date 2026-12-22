@@ -14,10 +14,9 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { moduleChildEnv } from '../core/module-env.js';
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** 找一个可用端口：从 prefer 开始往上试，最多 30 个，避免和 wanyuan 自己/别的模块打架。 */
 export function findFreePort(prefer = 7790, host = '127.0.0.1', tries = 30) {

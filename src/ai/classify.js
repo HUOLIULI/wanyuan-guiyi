@@ -13,7 +13,7 @@
 import { chatJson } from './provider.js';
 import { pMap } from '../core/pmap.js';
 import { classifyLocally } from './heuristic.js';
-import { CLASSIFY_CATEGORIES, canAutoClassify } from './classify-shared.js';
+import { CLASSIFY_CATEGORIES, canAutoClassify, classifyVerdict } from './classify-shared.js';
 
 export { CLASSIFY_CATEGORIES, canAutoClassify };
 
@@ -150,31 +150,13 @@ export async function classifySources({
           failed++;
           continue;
         }
-        const row = {
-          id: entry.id,
-          name: entry.name,
-          from: entry.group || '',
-          to: verdict.category,
-          confidence: verdict.confidence,
-          reason: verdict.reason,
-          applied: false
-        };
-        if (verdict.confidence < minConfidence || verdict.category === entry.group) {
-          rows.push(row);
-          continue;
-        }
-        row.applied = true;
-        if (!dryRun) {
-          entry.group = verdict.category;
-          entry.groupSource = 'ai';
-          entry.aiClass = {
-            at: Date.now(),
-            confidence: verdict.confidence,
-            reason: verdict.reason,
+        rows.push(
+          classifyVerdict(entry, verdict, {
+            minConfidence,
+            dryRun,
             model: cfg.model || ''
-          };
-        }
-        rows.push(row);
+          })
+        );
       }
     },
     Math.max(1, Math.min(4, Number(concurrency) || 2))

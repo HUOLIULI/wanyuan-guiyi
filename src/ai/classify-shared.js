@@ -14,3 +14,32 @@ export function canAutoClassify(entry = {}, { force = false } = {}) {
   const fallback = categoryFromMedia(entry.mediaType);
   return !entry.group || entry.group === fallback;
 }
+
+/**
+ * 统一落一条分类结论：低置信度、分类未变只记录不写源。
+ * 模型版和本地规则版必须共用这一份，否则两边「什么算采用」会慢慢跑偏。
+ */
+export function classifyVerdict(entry, verdict, { minConfidence = 0.65, dryRun = false, model = '' } = {}) {
+  const row = {
+    id: entry.id,
+    name: entry.name,
+    from: entry.group || '',
+    to: verdict.category,
+    confidence: verdict.confidence,
+    reason: verdict.reason,
+    applied: false
+  };
+  if (verdict.confidence < minConfidence || verdict.category === entry.group) return row;
+  row.applied = true;
+  if (!dryRun) {
+    entry.group = verdict.category;
+    entry.groupSource = 'ai';
+    entry.aiClass = {
+      at: Date.now(),
+      confidence: verdict.confidence,
+      reason: verdict.reason,
+      model
+    };
+  }
+  return row;
+}

@@ -3,6 +3,19 @@
 export const LINE_SPLIT = '$$$';
 export const EPISODE_SPLIT = '#';
 
+/** 分类 extend 可能是对象、JSON 字符串或空；只接受对象，坏数据一律退回空对象。 */
+export function normalizeExtend(extend) {
+  if (!extend) return {};
+  if (typeof extend === 'string') {
+    try {
+      return JSON.parse(extend);
+    } catch {
+      return {};
+    }
+  }
+  return typeof extend === 'object' ? extend : {};
+}
+
 /** `vod_play_from` + `vod_play_url` → 统一线路结构。 */
 export function parsePlayStrings(from = '', playUrl = '') {
   const froms = String(from || '').split(LINE_SPLIT);

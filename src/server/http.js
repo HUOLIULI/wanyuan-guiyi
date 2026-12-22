@@ -78,6 +78,51 @@ export function sendJson(res, status, payload, extraHeaders = {}) {
   return sendBody(res, status, body, 'application/json; charset=utf-8', { 'Cache-Control': 'no-store', ...extraHeaders });
 }
 
+/** 路由返回值上的稳定响应标记：携带已缓存的 {code,msg,data} 信封。 */
+export const STABLE_RESPONSE = Symbol.for('wanyuan.stableResponse');
+
+/** 把 {code,msg,data} 信封挂成不可枚举属性：JSON 和 deepEqual 都当它不存在。 */
+export function attachStable(data) {
+  if (!data || typeof data !== 'object' || data[STABLE_RESPONSE]) return data;
+  Object.defineProperty(data, STABLE_RESPONSE, {
+    value: { code: 0, msg: 'ok', data },
+    enumerable: false,
+    configurable: true
+  });
+  return data;
+}
+
+/**
+ * 稳定 JSON 响应：按对象身份缓存序列化结果与 gzip 结果。
+ *
+ * 只给「同一份对象会被反复发」的场景用（T4 出口配置）。普通接口每次都是新对象，
+ * 用不到也不会误用；调用方必须保证 payload 发出后不再修改。
+ * 这样 77KB 的 `/t4.json` 不必每个请求重新 JSON.stringify + gzipSync。
+ */
+const STABLE_JSON = new WeakMap();
+
+export function sendJsonStable(res, status, payload, extraHeaders = {}) {
+  let prep = STABLE_JSON.get(payload);
+  if (!prep) {
+    const text = JSON.stringify(payload);
+    prep = { buf: Buffer.from(text, 'utf8'), gzip: null };
+    STABLE_JSON.set(payload, prep);
+  }
+  const accept = String(res.req?.headers?.['accept-encoding'] || '');
+  const useGzip = /\bgzip\b/i.test(accept) && !extraHeaders['Content-Encoding'];
+  const out = useGzip ? (prep.gzip ||= zlib.gzipSync(prep.buf, { level: 6 })) : prep.buf;
+  const headers = {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': out.length,
+    'Cache-Control': 'no-store',
+    ...(useGzip ? { 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' } : {}),
+    ...corsHeaders(),
+    ...extraHeaders
+  };
+  res.writeHead(status, headers);
+  res.end(isHead(res) ? undefined : out);
+}
+
 export function sendText(res, status, text, contentType = 'text/plain; charset=utf-8', extraHeaders = {}) {
   return sendBody(res, status, text, contentType, extraHeaders);
 }

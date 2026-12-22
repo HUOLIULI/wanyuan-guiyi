@@ -12,6 +12,11 @@
 import { buildExportPayload, exportOptions } from './export.js';
 import { buildPool } from './pool.js';
 import { baseUrlOf, withToken } from './http.js';
+import { healthStamp } from './health.js';
+import { liveChannelCount } from './live-stats.js';
+import { ctxId, registryId } from './cache-key.js';
+
+const SHELLS_CACHE = new Map();
 
 /**
  * 子服务还在并行启动时，注册表会继续长源。
@@ -36,14 +41,6 @@ async function settleModules(ctx, maxMs = 7000) {
   return timedOut || Boolean(ctx.modules?.activating);
 }
 
-function liveChannelCount(ctx) {
-  try {
-    return Number(ctx.iptv?.stats?.().channels) || 0;
-  } catch {
-    return 0;
-  }
-}
-
 /**
  * 壳子接入快照：HTTP 路由和兼容接口都从这里取同一份地址/条数。
  */
@@ -52,6 +49,18 @@ export async function buildShells(ctx, req) {
     const base = baseUrlOf(req, ctx.config || {});
     const token = ctx.config?.token || '';
     const at = (path) => withToken(`${base}${path}`, token);
+    const liveCount = liveChannelCount(ctx);
+    let mods = '';
+    for (const mod of ctx.modules?.modules?.values?.() || []) mods += `${mod.id}:${mod.enabled === false ? 0 : 1}:${mod.status || ''};`;
+    const cacheKey = [
+      ctxId(ctx), registryId(ctx.registry), base, token, ctx.registry?.revision || 0, await healthStamp(ctx), mods,
+      ctx.channels?.isOpen?.('adult') ? 1 : 0, liveCount,
+      JSON.stringify(ctx.config?.quality || {})
+    ].join('|');
+    if (!settling) {
+      const hit = SHELLS_CACHE.get(cacheKey);
+      if (hit) return { ...hit, generatedAt: new Date().toISOString() };
+    }
 
     // 与真实出口同一套参数：默认纯净 + 可信。页面看到的条数就是壳子拿到的条数。
     const pureOpts = await exportOptions(ctx, new URLSearchParams(), { baseUrl: base });
@@ -68,7 +77,6 @@ export async function buildShells(ctx, req) {
       adultT4Count = buildExportPayload(ctx, 't4', adultOpts).count;
     }
 
-    const liveCount = liveChannelCount(ctx);
     const liveUrl = liveCount > 0 ? at('/tv/all.m3u') : '';
     const items = [
       {
@@ -103,7 +111,7 @@ export async function buildShells(ctx, req) {
       }
     ];
 
-    return {
+    const out = {
       base,
       host: (() => { try { return new URL(base).host; } catch { return ''; } })(),
       port: (() => { try { const u = new URL(base); return u.port || (u.protocol === 'https:' ? '443' : '80'); } catch { return ''; } })(),
@@ -131,6 +139,11 @@ export async function buildShells(ctx, req) {
       },
       items
     };
+    if (!settling) {
+      if (SHELLS_CACHE.size >= 12) SHELLS_CACHE.delete(SHELLS_CACHE.keys().next().value);
+      SHELLS_CACHE.set(cacheKey, out);
+    }
+    return out;
 }
 
 export function registerShells(router, ctx) {

@@ -1,5 +1,5 @@
 /** 源管理相关接口：清单、分类视角、导入、批量、单源运维。 */
-import { parseQuery, readJsonBody } from '../http.js';
+import { parseQuery, readJsonBody, attachStable } from '../http.js';
 import { hostLabel } from '../../core/http.js';
 import { AppError, ErrorCode } from '../../core/errors.js';
 import { boardOf, safeLocalSourceFile } from '../../core/registry.js';
@@ -7,7 +7,8 @@ import { CATEGORIES, categoryLabel, categoryShort, categoryOf, packLabel } from 
 import { importFromUrl } from '../../core/importer.js';
 import { preview as previewIntake, commit as commitIntake } from '../../core/intake.js';
 import { PreviewPlanStore } from '../../core/intake/plan-store.js';
-import { loadHealth, diagSource, recordHealthProbe } from '../health.js';
+import { loadHealth, healthStamp, diagSource, recordHealthProbe } from '../health.js';
+import { ctxId, registryId } from '../cache-key.js';
 import { pMap } from '../../repo/probe.js';
 import { bulkPatch } from '../bulk.js';
 import { loginPageOf } from '../pool.js';
@@ -21,10 +22,22 @@ import { headerWithCookie, headerWithCustom, headersFromInput, passwordLogin, st
 /** 分类字典的 id 列表，报错时直接告诉调用方能填什么。 */
 const CATEGORY_IDS = CATEGORIES.map((c) => c.id);
 
+const SOURCES_CACHE = new Map();
+
 export function registerSourceRoutes(router, ctx) {
   const { registry, gateway, config, logger } = ctx;
   // 预览快照只在内存里活 15 分钟：确认入库必须回到用户看过的那一份。
   const previewPlans = new PreviewPlanStore();
+
+  // 单条和批量翻页探测共用：探测成功才落 paging，失败不写，交给调用方决定是否记 pagingTried。
+  async function savePaging(entry, result) {
+    if (!result.strategy) return false;
+    registry.patch(entry.id, {
+      paging: { id: result.strategy, nth: result.nth, next: result.nextUrl, at: Date.now() }
+    });
+    await gateway.invalidate(entry.id);
+    return true;
+  }
 
   router.get('/api/v1/sources', async (req, url) => {
     const q = parseQuery(url);
@@ -35,33 +48,46 @@ export function registerSourceRoutes(router, ctx) {
     }
     // 管理台默认看全部（含成人），壳子/外部调用默认纯净：不带 channel 就是纯净
     const channel = String(q.channel || 'all').toLowerCase();
-    return registry.list({ mediaType: q.mediaType, engine: q.engine, group: q.group, board: q.board, channel }).map((e) => ({
-      id: e.id,
-      name: e.name,
-      engine: e.engine,
-      board: boardOf(e.engine),
-      mediaType: e.mediaType,
-      // 一级分类（字典 id + 显示名）：前端不再自己猜，分类口径只有 taxonomy 一份
-      group: e.group || '',
-      groupLabel: categoryLabel(e.group),
-      groupShort: categoryShort(e.group),
-      userGroup: e.userGroup || '',
-      pack: e.pack || '',
-      // 出口归属：管理台据此把源分到「纯净 / 成人」两个页签
-      channel: e.channel || 'pure',
-      module: e.module || '',
-      enabled: e.enabled !== false,
-      quality: qualityOf(e, healthRows[e.id]),
-      qualityLabel: qualityLabel(qualityOf(e, healthRows[e.id])),
-      t4Key: t4KeyOf(e.id),
-      origin: e.origin || '',
-      paging: e.paging?.id || '',
-      // 修过的源要能被前端认出来，才给得出「回滚」按钮
-      repairedAt: e.repaired?.at || '',
-      // 板块内每行都写一遍引擎名是废话（Legado 页签下 183 行全写 legado），
-      // 换成站点域名：同一个站有多个源时一眼能看出来，排查也方便
-      host: hostOf(e)
-    }));
+    // 源清单是大表（300+ 行、140KB）：rev/体检/筛选不变时直接复用同一份数组。
+    const key = [ctxId(ctx), registryId(registry), registry.revision || 0, await healthStamp(ctx), q.mediaType || '', q.engine || '', q.group || '', q.board || '', channel].join('|');
+    const cached = SOURCES_CACHE.get(key);
+    if (cached) return cached;
+    const items = registry.list({ mediaType: q.mediaType, engine: q.engine, group: q.group, board: q.board, channel }).map((e) => {
+      // qualityOf 每次都要看体检行，不能一个字段算两遍。
+      const quality = qualityOf(e, healthRows[e.id]);
+      return {
+        id: e.id,
+        name: e.name,
+        engine: e.engine,
+        board: boardOf(e.engine),
+        mediaType: e.mediaType,
+        // 一级分类（字典 id + 显示名）：前端不再自己猜，分类口径只有 taxonomy 一份
+        group: e.group || '',
+        groupLabel: categoryLabel(e.group),
+        groupShort: categoryShort(e.group),
+        userGroup: e.userGroup || '',
+        pack: e.pack || '',
+        // 出口归属：管理台据此把源分到「纯净 / 成人」两个页签
+        channel: e.channel || 'pure',
+        module: e.module || '',
+        enabled: e.enabled !== false,
+        quality,
+        qualityLabel: qualityLabel(quality),
+        t4Key: t4KeyOf(e.id),
+        origin: e.origin || '',
+        paging: e.paging?.id || '',
+        // 修过的源要能被前端认出来，才给得出「回滚」按钮
+        repairedAt: e.repaired?.at || '',
+        // 板块内每行都写一遍引擎名是废话（Legado 页签下 183 行全写 legado），
+        // 换成站点域名：同一个站有多个源时一眼能看出来，排查也方便
+        host: hostOf(e)
+      };
+    });
+    // 141KB 清单同样走稳定信封，缓存命中时不再重复序列化。
+    attachStable(items);
+    if (SOURCES_CACHE.size >= 16) SOURCES_CACHE.delete(SOURCES_CACHE.keys().next().value);
+    SOURCES_CACHE.set(key, items);
+    return items;
   });
 
   // 分类视角的汇总：首页/工具栏的筛选按钮只用这一份数据，不额外拉全表
@@ -549,13 +575,8 @@ export function registerSourceRoutes(router, ctx) {
       classId = home.classes?.[0]?.id;
     }
     const result = await rt.adapter.probePaging(classId);
-    if (result.strategy) {
-      registry.patch(entry.id, {
-        paging: { id: result.strategy, nth: result.nth, next: result.nextUrl, at: Date.now() }
-      });
-      await gateway.invalidate(entry.id);
-    }
-    return { id: entry.id, name: entry.name, ...result, saved: Boolean(result.strategy) };
+    const saved = await savePaging(entry, result);
+    return { id: entry.id, name: entry.name, ...result, saved };
   });
 
   // 批量：默认挑体检里「翻页重复 / 二页空」的源，试出来就落盘
@@ -587,11 +608,7 @@ export function registerSourceRoutes(router, ctx) {
         }
         const home = await gateway.home(entry.id);
         const result = await rt.adapter.probePaging(home.classes?.[0]?.id);
-        if (result.strategy) {
-          registry.patch(entry.id, {
-        paging: { id: result.strategy, nth: result.nth, next: result.nextUrl, at: Date.now() }
-      });
-          await gateway.invalidate(entry.id);
+        if (await savePaging(entry, result)) {
           return { id: entry.id, name: entry.name, strategy: result.strategy, label: result.label, ok: true };
         }
         // 记一笔「试过、没通」，下次批量直接跳过；成功的不记，成功已经写进 paging 了

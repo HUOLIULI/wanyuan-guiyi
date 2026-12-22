@@ -7,6 +7,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { lexists } from '../core/fs.js';
 
 export const UPDATE_ENTRIES = [
   'src',
@@ -27,10 +29,6 @@ export const UPDATE_ENTRIES = [
   '.env.example'
 ];
 
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 function alive(pid) {
   if (!pid) return false;
   try {
@@ -38,15 +36,6 @@ function alive(pid) {
     return true;
   } catch (err) {
     return err.code === 'EPERM';
-  }
-}
-
-async function exists(file) {
-  try {
-    await fs.lstat(file);
-    return true;
-  } catch {
-    return false;
   }
 }
 
@@ -91,8 +80,8 @@ export async function rollbackMoved(moved, note = () => {}) {
   let firstError = '';
   for (const item of [...moved].reverse()) {
     try {
-      if (await exists(item.target)) await fs.rm(item.target, { recursive: true, force: true });
-      if (item.backup && (await exists(item.backup))) await fs.rename(item.backup, item.target);
+      if (await lexists(item.target)) await fs.rm(item.target, { recursive: true, force: true });
+      if (item.backup && (await lexists(item.backup))) await fs.rename(item.backup, item.target);
       note(`已回滚：${item.rel}`);
     } catch (rollbackErr) {
       note(`回滚失败：${item.rel} · ${rollbackErr.message}`);
@@ -121,7 +110,7 @@ export async function applyStagedUpdate(job) {
     if (!pkg.version) throw new Error('新包 package.json 缺少 version');
     if (String(pkg.version) !== String(job.version)) throw new Error(`新包版本 ${pkg.version} 与目标 ${job.version} 不一致`);
     for (const rel of ['src/index.js', 'package.json']) {
-      if (!(await exists(path.join(job.stageRoot, rel)))) throw new Error(`新包缺少 ${rel}`);
+      if (!(await lexists(path.join(job.stageRoot, rel)))) throw new Error(`新包缺少 ${rel}`);
     }
 
     if (job.pid && alive(job.pid)) {
@@ -138,13 +127,13 @@ export async function applyStagedUpdate(job) {
 
     for (const rel of UPDATE_ENTRIES) {
       const from = path.join(job.stageRoot, rel);
-      if (!(await exists(from))) {
+      if (!(await lexists(from))) {
         note(`跳过（新包没有）：${rel}`);
         continue;
       }
       const target = path.join(job.root, rel);
       const backup = path.join(backupDir, rel);
-      if (await exists(target)) {
+      if (await lexists(target)) {
         await fs.mkdir(path.dirname(backup), { recursive: true });
         await fs.rename(target, backup);
         moved.push({ rel, target, backup, hadOld: true });

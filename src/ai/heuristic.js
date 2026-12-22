@@ -6,7 +6,7 @@
  * 而不是按钮点下去只弹一句“配 apiKey 后启用”。
  */
 import { categoryFromMedia } from '../core/taxonomy.js';
-import { canAutoClassify, CLASSIFY_CATEGORIES } from './classify-shared.js';
+import { canAutoClassify, CLASSIFY_CATEGORIES, classifyVerdict } from './classify-shared.js';
 
 const RULES = [
   { category: 'comic', re: /(漫画|漫畫|条漫|條漫|韩漫|日漫|漫咖|漫城|看漫|comic)/i, confidence: 0.9 },
@@ -65,31 +65,13 @@ export function classifyLocally({
       skipped++;
       continue;
     }
-    const row = {
-      id: entry.id,
-      name: entry.name,
-      from: entry.group || '',
-      to: verdict.category,
-      confidence: verdict.confidence,
-      reason: verdict.reason,
-      applied: false
-    };
-    if (verdict.confidence < minConfidence || verdict.category === entry.group) {
-      rows.push(row);
-      continue;
-    }
-    row.applied = true;
-    if (!dryRun) {
-      entry.group = verdict.category;
-      entry.groupSource = 'ai';
-      entry.aiClass = {
-        at: Date.now(),
-        confidence: verdict.confidence,
-        reason: verdict.reason,
+    rows.push(
+      classifyVerdict(entry, verdict, {
+        minConfidence,
+        dryRun,
         model: '本地规则'
-      };
-    }
-    rows.push(row);
+      })
+    );
   }
   const applied = rows.filter((r) => r.applied);
   const changed = applied.filter((r) => r.from !== r.to).length;

@@ -392,13 +392,75 @@ function pruneHealthRows(ctx, data) {
   return removed;
 }
 
+/**
+ * 体检文件缓存：`/t4.json`、`/api/v1/pool`、`/api/v1/shells` 每次请求都要读同一份
+ * 几百 KB 的 health.json。以前每个入口都 `readFile + JSON.parse + 全表 prune` 一遍，
+ * 单请求光这一项就要 10~20ms；并发时全卡在同一个文件上。
+ *
+ * 这里只缓存「解析后的原始快照」，每次调用仍复制一层 sources 再 prune：
+ *   - 源被删除时，prune 删的是副本，不会把缓存里的行也删掉；
+ *   - 外部直接改 health.json（脚本/手工）时，mtime/size 变化会自动失效；
+ *   - saveHealth 写盘后主动失效，避免同一毫秒内读到旧数据。
+ * 返回的 data 顶层和 sources 都是新对象，调用方可以放心增删行。
+ */
+const HEALTH_CACHE = new Map();
+const HEALTH_CACHE_MAX = 4;
+// 同一毫秒内两次写盘、文件大小又恰好相同时，mtime:size 可能不变。
+// 进程内再加一个只增不减的版本号，保证导出/源池/壳子缓存一定失效。
+const HEALTH_VERSION = new Map();
+
+async function statHealth(file) {
+  try {
+    const st = await fs.stat(file);
+    return `${st.mtimeMs}:${st.size}`;
+  } catch {
+    return '';
+  }
+}
+
+/** 给导出/源池做缓存键用：不需要读文件内容，只要知道体检有没有变。 */
+async function activeHealthFile(ctx = null) {
+  // 与 loadHealth 完全同序：主位置不存在时，老位置才是实际读到的那份。
+  for (const file of [healthFile(ctx), legacyHealthFile()]) {
+    const stamp = await statHealth(file);
+    if (stamp) return { file: path.resolve(file), stamp };
+  }
+  return { file: path.resolve(healthFile(ctx)), stamp: '' };
+}
+
+export async function healthStamp(ctx = null) {
+  const { file, stamp } = await activeHealthFile(ctx);
+  return `${stamp}:${HEALTH_VERSION.get(file) || 0}`;
+}
+
+function cloneHealthView(data) {
+  // 行也复制一层：probeSearchBatch / 单源复检会就地改 row 再 saveHealth，
+  // 如果和缓存共用同一行，保存失败时缓存里会留下没落盘的“已完成”证据。
+  const sources = {};
+  for (const [id, row] of Object.entries(data.sources || {})) {
+    sources[id] = row && typeof row === 'object'
+      ? { ...row, ...(Array.isArray(row.searchTried) ? { searchTried: [...row.searchTried] } : {}) }
+      : row;
+  }
+  return { ...data, sources };
+}
+
 export async function loadHealth(ctx) {
   for (const file of [healthFile(ctx), legacyHealthFile()]) {
+    const stamp = await statHealth(file);
+    if (!stamp) continue;
+    const key = path.resolve(file);
+    const hit = HEALTH_CACHE.get(key);
+    if (hit && hit.stamp === stamp) return cloneHealthView(hit.data);
     try {
       const data = JSON.parse(await fs.readFile(file, 'utf8'));
       if (data && typeof data.sources === 'object') {
-        pruneHealthRows(ctx, data);
-        return data;
+        // 只缓存原始行；prune 放在副本上做，源被重新加回来时还能从文件快照恢复。
+        if (HEALTH_CACHE.size >= HEALTH_CACHE_MAX) HEALTH_CACHE.delete(HEALTH_CACHE.keys().next().value);
+        HEALTH_CACHE.set(key, { stamp, data });
+        const view = cloneHealthView(data);
+        pruneHealthRows(ctx, view);
+        return view;
       }
     } catch {
       /* 换下一个位置 */
@@ -412,6 +474,10 @@ async function saveHealth(ctx, data) {
   const file = healthFile(ctx);
   await fs.mkdir(path.dirname(file), { recursive: true });
   await writeJsonAtomic(file, data);
+  // 写盘完成后再失效：下一次 loadHealth 会按新 mtime 重新建缓存。
+  const resolved = path.resolve(file);
+  HEALTH_CACHE.delete(resolved);
+  HEALTH_VERSION.set(resolved, (HEALTH_VERSION.get(resolved) || 0) + 1);
 }
 
 /**

@@ -17,6 +17,7 @@ import { AppError, ErrorCode } from './errors.js';
 import { fetchText } from './safe-fetch.js';
 import { parseLooseJson } from './json-loose.js';
 import { categoryOf, categoryFromMedia } from './taxonomy.js';
+import { exists } from './fs.js';
 
 // 应用根（src 的上一级）：config/、examples/ 都相对它，与启动目录无关
 const APP_ROOT = path.resolve(new URL('../..', import.meta.url).pathname);
@@ -145,6 +146,9 @@ export class SourceRegistry {
     this.logger = logger;
     this.persist = persist;
     this.entries = new Map();
+    // 单调递增的变更号：出口/源池缓存靠它判断“源集合或导出字段有没有变”，
+    // 比每次请求重新遍历 357 条源做指纹便宜得多。
+    this.revision = 1;
     this.quiet = false;
     this.runtimeFile = path.join(configDir, 'sources.runtime.json');
   }
@@ -286,6 +290,7 @@ export class SourceRegistry {
     entry.needsWebview = /@webjs:/i.test(safeStringify(entry.raw));
 
     this.entries.set(entry.id, entry);
+    this.revision += 1;
     if (this.persist) this.#scheduleSave();
     // 启动时一次注册上百个源，每个都打 info 会把壳子的日志窗刷满、也拖慢启动。
     // 批量加载期间走 debug，load() 结束后打一条汇总。
@@ -315,6 +320,7 @@ export class SourceRegistry {
       if (dedupe && key && known.has(key) && known.get(key) !== added.id) {
         // 同接入点已有别的源：回滚这次注册，保留先到的那条
         this.entries.delete(added.id);
+        this.revision += 1;
         skipped += 1;
         continue;
       }
@@ -356,6 +362,7 @@ export class SourceRegistry {
     ];
     await writeJsonAtomic(file, { version: 1, at: new Date().toISOString(), reason: 'csp site mistaken for drpy2', entries }, { backup: true });
     for (const e of bad) this.entries.delete(e.id);
+    this.revision += bad.length ? 1 : 0;
     if (this.persist) await this.save();
     this.logger?.warn('已摘除 csp 假源', { count: bad.length, archive: file });
     return bad.length;
@@ -450,6 +457,7 @@ export class SourceRegistry {
       merged.push(old.id);
     }
     if (merged.length) await this.save();
+    if (merged.length) this.revision += 1;
     return { keep: keep.id, merged };
   }
 
@@ -462,6 +470,7 @@ export class SourceRegistry {
     delete entry.aliasOf;
     delete entry.aliasWasEnabled;
     await this.save();
+    this.revision += 1;
     return { id: entry.id, keep, enabled: entry.enabled };
   }
 
@@ -470,6 +479,7 @@ export class SourceRegistry {
     const entry = this.get(id);
     if (!entry) return null;
     entry.enabled = Boolean(enabled);
+    this.revision += 1;
     if (this.persist) this.#scheduleSave();
     return entry;
   }
@@ -482,6 +492,7 @@ export class SourceRegistry {
       if (v === undefined) delete entry[k];
       else entry[k] = v;
     }
+    this.revision += 1;
     if (this.persist) this.#scheduleSave();
     return entry;
   }
@@ -489,6 +500,7 @@ export class SourceRegistry {
   remove(id) {
     const key = slug(id);
     const ok = this.entries.delete(key);
+    if (ok) this.revision += 1;
     if (ok && this.persist) this.#scheduleSave();
     return ok;
   }
@@ -833,15 +845,6 @@ function looksJson(text) {
 
 function stripBom(s) {
   return String(s).replace(/^\uFEFF/, '');
-}
-
-async function exists(file) {
-  try {
-    await fs.access(file);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 async function readJson(file) {

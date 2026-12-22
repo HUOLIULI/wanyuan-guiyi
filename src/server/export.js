@@ -16,11 +16,62 @@
  *   - ?channel=adult / ?channel=all 必须圣人出口已开，否则 403
  */
 import { AppError, ErrorCode } from '../core/errors.js';
-import { loadHealth, untrustedSourceIds, catSearchMissingIds } from './health.js';
+import { loadHealth, untrustedSourceIds, catSearchMissingIds, healthStamp } from './health.js';
 import { buildT4Config } from './t4.js';
 import { buildDsConfig } from './site-api.js';
 import { boardOf } from '../core/registry.js';
 import { categoryIdOf } from '../core/taxonomy.js';
+import { ctxId, registryId } from './cache-key.js';
+
+/**
+ * 导出/源池缓存键里的「运行时状态」。
+ *
+ * 出口配置是纯读模型：源集合、体检结论、模块在线状态、JX parses、壳子地址
+ * 六样不变时，同一份 JSON 可以反复发。以前 `/t4.json` 每次都重读 health.json、
+ * 重跑 357 条源的可信判定、重新拼 300 个站点；现在只在状态真正变化时重建。
+ */
+export function modulesFingerprint(ctx) {
+  const rows = ctx?.modules?.modules;
+  if (!rows || typeof rows.values !== 'function') return '';
+  let out = '';
+  for (const mod of rows.values()) {
+    out += `${mod.id}:${mod.enabled === false ? 0 : 1}:${mod.status || ''};`;
+  }
+  return out;
+}
+
+function moduleStatusSignature(ctx) {
+  return modulesFingerprint(ctx);
+}
+
+function qualityConfigSignature(ctx) {
+  const q = ctx?.config?.quality || {};
+  return `${q.requirePlayForVideo ? 1 : 0}:${q.allowNeedsParse === false ? 0 : 1}`;
+}
+
+function adultSignature(ctx) {
+  return ctx?.channels?.isOpen?.('adult') ? '1' : '0';
+}
+
+function parsesSignature(ctx, baseUrl, token) {
+  try {
+    return JSON.stringify(ctx?.jx?.t4Parses?.({ baseUrl, token }) || []);
+  } catch {
+    return '';
+  }
+}
+
+/** 按原始 query 排序做键：同名参数顺序不同不应该多建一份缓存。 */
+function queryKey(query) {
+  const params = new URLSearchParams(query || undefined);
+  return [...params.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}=${v}`).join('&');
+}
+
+function putBounded(map, key, value, max = 48) {
+  if (map.has(key)) map.delete(key);
+  map.set(key, value);
+  while (map.size > max) map.delete(map.keys().next().value);
+}
 
 /**
  * 按板块/分组/媒体类型/质量/出口挑源。
@@ -148,7 +199,39 @@ export const EXPORT_ROUTES = Object.freeze({
 });
 
 /** 从查询串生成一套完整导出参数；成人出口的闸门也在这里，所有入口共用。 */
+const EXPORT_OPTIONS_CACHE = new Map();
+
 export async function exportOptions(ctx, q, { baseUrl = '', forcedChannel = '' } = {}) {
+  const key = [
+    ctxId(ctx),
+    registryId(ctx.registry),
+    ctx.registry?.revision || 0,
+    await healthStamp(ctx),
+    qualityConfigSignature(ctx),
+    adultSignature(ctx),
+    moduleStatusSignature(ctx),
+    ctx.config?.token || '',
+    baseUrl,
+    forcedChannel,
+    queryKey(q)
+  ].join('|');
+  const hit = EXPORT_OPTIONS_CACHE.get(key);
+  if (hit?.data) return hit.data;
+  if (hit?.pending) return hit.pending;
+  const pending = computeExportOptions(ctx, q, { baseUrl, forcedChannel })
+    .then((out) => {
+      putBounded(EXPORT_OPTIONS_CACHE, key, { data: out }, 48);
+      return out;
+    })
+    .catch((err) => {
+      EXPORT_OPTIONS_CACHE.delete(key);
+      throw err;
+    });
+  putBounded(EXPORT_OPTIONS_CACHE, key, { pending }, 48);
+  return pending;
+}
+
+async function computeExportOptions(ctx, q, { baseUrl = '', forcedChannel = '' } = {}) {
   const rawChannel = String(forcedChannel || q.get('channel') || 'pure').toLowerCase();
   if (!['pure', 'adult', 'all'].includes(rawChannel)) {
     throw new AppError(ErrorCode.BAD_REQUEST, `未知出口：${rawChannel}（可用 pure/adult/all）`, 400);
@@ -203,6 +286,8 @@ export async function exportOptions(ctx, q, { baseUrl = '', forcedChannel = '' }
  * 统一 T4 请求适配层：/t4.json 和 /export/t4.json 都走这里。
  * 只做参数映射（cat→group、出口/质量闸门），真正的条数与配置由 buildExportPayload 出。
  */
+const T4_CONFIG_CACHE = new Map();
+
 export async function buildT4ForRequest(ctx, { baseUrl = '', query = null, forcedChannel = '', liveUrl = '' } = {}) {
   const params = new URLSearchParams(query || undefined);
   // 兼容旧参数：only_working=1 等价于只剔除明确失败、保留未测。
@@ -211,9 +296,48 @@ export async function buildT4ForRequest(ctx, { baseUrl = '', query = null, force
     const cat = categoryIdOf(params.get('cat'));
     if (cat) params.set('group', cat);
   }
-  const opts = await exportOptions(ctx, params, { baseUrl, forcedChannel });
-  if (liveUrl) opts.liveUrl = liveUrl;
-  return buildExportPayload(ctx, 't4', opts);
+  const token = ctx.config?.token || '';
+  const key = [
+    ctxId(ctx),
+    registryId(ctx.registry),
+    ctx.registry?.revision || 0,
+    await healthStamp(ctx),
+    qualityConfigSignature(ctx),
+    adultSignature(ctx),
+    moduleStatusSignature(ctx),
+    parsesSignature(ctx, baseUrl, token),
+    token,
+    baseUrl,
+    forcedChannel,
+    liveUrl,
+    queryKey(params)
+  ].join('|');
+  const hit = T4_CONFIG_CACHE.get(key);
+  if (hit?.data) {
+    // 非枚举的命中标记：只给 HTTP 层加可观测响应头，不污染壳子读到的 T4 JSON。
+    Object.defineProperty(hit.data, 'cacheHit', { value: true, enumerable: false, configurable: true });
+    return hit.data;
+  }
+  // 首次/源变更后并发拉配置，只让一个请求真正重建，其余等同一个结果。
+  if (hit?.pending) return hit.pending;
+  const pending = (async () => {
+    const baseOpts = await exportOptions(ctx, params, { baseUrl, forcedChannel });
+    // exportOptions 是共享缓存对象：不能直接改 liveUrl，否则并发请求会互相串地址。
+    const opts = liveUrl ? { ...baseOpts, liveUrl } : baseOpts;
+    const out = buildExportPayload(ctx, 't4', opts);
+    Object.defineProperty(out, 'cacheHit', { value: false, enumerable: false, configurable: true });
+    return out;
+  })()
+    .then((out) => {
+      putBounded(T4_CONFIG_CACHE, key, { at: Date.now(), data: out }, 32);
+      return out;
+    })
+    .catch((err) => {
+      T4_CONFIG_CACHE.delete(key);
+      throw err;
+    });
+  putBounded(T4_CONFIG_CACHE, key, { at: 0, pending }, 32);
+  return pending;
 }
 
 /** 裸导出入口：返回壳子能直接吃的 JSON，不套 {code,msg,data}。 */
@@ -223,7 +347,8 @@ export async function handleExport(ctx, pathname, url, baseUrl) {
   if (route.kind === 't4') {
     return buildT4ForRequest(ctx, { baseUrl, query: url.searchParams, forcedChannel: route.channel || '' });
   }
-  const opts = await exportOptions(ctx, url.searchParams, { baseUrl, forcedChannel: route.channel || '' });
+  // exportOptions 是共享缓存对象，非 T4 出口不能就地改 board。
+  const opts = { ...(await exportOptions(ctx, url.searchParams, { baseUrl, forcedChannel: route.channel || '' })) };
   // Legado 原始书源按板块挑；T4/TVBox 不强制板块，想切就带 ?board=
   if (route.kind === 'legado' && !opts.board) opts.board = 'legado';
   return buildExportPayload(ctx, route.kind, opts);
