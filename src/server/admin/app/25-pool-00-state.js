@@ -222,7 +222,7 @@
     list.forEach(function(f){ make(f.id, f.label, f.count); });
   }
 
-  /** 把“未测”变成可执行动作：切到智能页的未测范围，按 20 条一批深检。 */
+  /** 把“未测”变成可执行动作：切到维护页的未测范围，按 20 条一批深检。 */
   function poolCheckUntested(){
     var go = function(){
       if (typeof showTab === 'function') showTab('ai');

@@ -120,7 +120,7 @@
     });
   }
 
-  /** 只跑分类：供智能页和源池共用。ids 为空时按 limit 取。 */
+  /** 只跑分类：供源池批量调用。ids 为空时按 limit 取。 */
   function runAiClassify(ids, btn, limit){
     var body = { limit: Math.max(1, Math.min(500, Number(limit) || (ids && ids.length) || 120)) };
     if (Array.isArray(ids) && ids.length) body.ids = ids.slice(0, 500);
@@ -144,13 +144,6 @@
       .catch(function(err){ setAiClassState('AI 分类失败：' + (err.message || err), true); fail(err); })
       .finally(function(){ busy(btn, false); });
   }
-
-  var aiClassBtn = $('#btnAiClassify');
-  if (aiClassBtn) aiClassBtn.addEventListener('click', function(){
-    var scope = ($('#aiHealthScope') && $('#aiHealthScope').value) || 'all';
-    var list = typeof healthCandidates === 'function' ? healthCandidates(scope) : state.sources;
-    runAiClassify(list.map(function(e){ return e.id; }), aiClassBtn, 200);
-  });
 
   $('#clearLog').addEventListener('click', function(e){ e.preventDefault(); $('#logBody').textContent = '就绪。'; });
 

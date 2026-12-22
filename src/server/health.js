@@ -898,7 +898,16 @@ export async function recordHealthProbe(ctx, entry, report = {}) {
  * 单条几秒、并发 6，100 条大概半分钟。dropDead=true 时顺手把死的删掉——
  * 源库最怕的不是死源，是死源混在活源里让人以为「这软件不准」。
  */
-export async function runRecheck(ctx, { ids = null, board = '', engine = '', dropDead = false, concurrency = 6, deep = false, keyword = '测试' } = {}) {
+export async function runRecheck(ctx, {
+  ids = null,
+  board = '',
+  engine = '',
+  dropDead = false,
+  concurrency = 6,
+  deep = false,
+  keyword = '测试',
+  onProgress = null
+} = {}) {
   let all = ctx.registry.list();
   if (Array.isArray(ids) && ids.length) {
     const want = new Set(ids.map(String));
@@ -909,12 +918,20 @@ export async function runRecheck(ctx, { ids = null, board = '', engine = '', dro
   if (!all.length) return { total: 0, ok: 0, dead: 0, dropDead: !!dropDead, rows: [], dropped: [] };
 
   const t0 = Date.now();
+  let done = 0;
   // 用 probeEntry 而不是 checkOne：checkOne 只看 home，而 drpy / Python 这类源的 home
   // 是写死的分类表，不发请求也「通过」——18 个过期 drpy 源会全绿，一个都挑不出来。
   // probeEntry 走 init → home → category → search，跟「测一下」同一套。
   const rows = await pMap(all, async (entry) => {
     const report = await probeEntry(entry, { keyword, config: ctx.config, logger: ctx.logger, deep });
     const verdict = probeVerdict(report.status);
+    done += 1;
+    // 维护进度是纯展示：回调写错不能影响体检结果，所以单独吞掉异常。
+    try {
+      onProgress?.({ done, total: all.length, id: entry.id, name: entry.name });
+    } catch {
+      /* 进度不影响主流程 */
+    }
     return {
       id: entry.id,
       name: entry.name,

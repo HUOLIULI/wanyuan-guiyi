@@ -51,7 +51,17 @@ export function registerPrune(router, ctx) {
     const body = typeof raw === 'string' ? safeParse(raw) : raw || {};
     const boards = Array.isArray(body.boards) && body.boards.length ? body.boards.map(String) : null;
     const t0 = Date.now();
+    ctx.pruneState = null;
+    ctx.pruneProgress = {
+      running: true,
+      phase: 'scan',
+      label: '清理预检',
+      total: 0,
+      done: 0,
+      startedAt: t0
+    };
 
+    try {
     const enabled = ctx.registry.list({ enabled: true }).filter((e) => !boards || boards.includes(boardOf(e.engine)));
     // 半小时内刚测过、且结论是「正常」的源不再重跑：一次全量真探要五六分钟，
     // 手机上点两次「清理」就等两轮，体验上等于这功能坏了。沿用旧结论也会在返回里标数。
@@ -66,7 +76,12 @@ export function registerPrune(router, ctx) {
     const all = enabled.filter((e) => !reusedIds.has(e.id));
     // 直播源在另一套库里（不是 registry），判据也不同：拉不到播放列表就是废源
     const iptvRows = !boards || boards.includes('iptv') ? await probeIptv(ctx) : [];
+    if (ctx.pruneProgress) {
+      ctx.pruneProgress.total = all.length + iptvRows.length + reused.length;
+      ctx.pruneProgress.done = reused.length;
+    }
     if (!all.length && !iptvRows.length && !reused.length) {
+      ctx.pruneProgress = { ...ctx.pruneProgress, running: false, phase: 'done', finishedAt: Date.now() };
       return { at: now, total: 0, keep: 0, slow: [], remove: [], disable: [], reused: 0, ms: 0 };
     }
 
@@ -75,7 +90,12 @@ export function registerPrune(router, ctx) {
       // 默认并发 12：源都是不同站点，同一站很少超过两条，堆到 12 只是省时间
       concurrency: Math.max(2, Math.min(16, Number(body.concurrency) || 12)),
       deep: false,
-      keyword: body.keyword ? String(body.keyword) : '测试'
+      keyword: body.keyword ? String(body.keyword) : '测试',
+      onProgress: (p) => {
+        if (!ctx.pruneProgress) return;
+        ctx.pruneProgress.done = reused.length + (Number(p.done) || 0);
+        ctx.pruneProgress.total = all.length + iptvRows.length + reused.length;
+      }
     }) : { rows: [] };
 
     const remove = [];
@@ -111,9 +131,7 @@ export function registerPrune(router, ctx) {
       (v.action === 'remove' ? remove : disable).push(item);
     }
 
-    ctx.pruneState = { at: Date.now(), remove, disable, iptv: iptvRows };
-    ctx.logger?.info?.('清理失效源·预检', { total: all.length + iptvRows.length + reused.length, reused: reused.length, remove: remove.length, disable: disable.length });
-    return {
+    const result = {
       at: Date.now(),
       ms: Date.now() - t0,
       total: all.length + iptvRows.length + reused.length,
@@ -125,6 +143,45 @@ export function registerPrune(router, ctx) {
       // 按板块分组给前端做小标题，省得页面再算一遍
       byBoard: groupByBoard(remove, disable)
     };
+    // 预检清单要能被刷新后的页面重新取回：后台还在扫时用户关掉页面，
+    // 再回来不能只剩一个「完成」却看不到可删 / 可停用清单。
+    ctx.pruneState = { ...result, iptv: iptvRows };
+    ctx.logger?.info?.('清理失效源·预检', { total: result.total, reused: reused.length, remove: remove.length, disable: disable.length });
+    ctx.pruneProgress = {
+      ...ctx.pruneProgress,
+      running: false,
+      phase: 'done',
+      total: result.total,
+      done: result.total,
+      finishedAt: Date.now()
+    };
+    return result;
+    } catch (err) {
+      ctx.pruneProgress = {
+        ...(ctx.pruneProgress || {}),
+        running: false,
+        phase: 'error',
+        error: err?.message || String(err),
+        finishedAt: Date.now()
+      };
+      throw err;
+    }
+  });
+
+  /** 前端轮询预检进度：POST /prune/scan 还挂着时，这个请求能读到实时 done/total。 */
+  router.get('/api/v1/prune/status', async () => ctx.pruneProgress || { running: false });
+
+  /**
+   * 刷新页面后取回上一次预检清单：后台扫描时关掉页面，再回来还能接着删 / 停用。
+   * 清单和 apply 用同一条 30 分钟过期规则，过期就不返回，避免拿旧结论删源。
+   */
+  router.get('/api/v1/prune/plan', async () => {
+    const plan = ctx.pruneState;
+    const progress = ctx.pruneProgress || { running: false };
+    if (!plan || Date.now() - Number(plan.at || 0) > 30 * 60_000) {
+      return { progress, plan: null, expired: Boolean(plan) };
+    }
+    return { progress, plan, expired: false };
   });
 
   /** 第二步：按预检清单落盘。删除前归档，停用只改标志位。 */

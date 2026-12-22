@@ -10,6 +10,7 @@
 
     // 巡检状态要能被状态列读到（徽标要不要显示「受保护」），变化时重画一次列表
     var lastSig = '';
+    var lastProgressDone = 0;
     function syncState(d){
       state.patrol = d || null;
       // 签名只取会改变列表内容的部分，避免轮询每 5 秒重画一遍 285 行
@@ -26,6 +27,18 @@
       syncState(d);
       if (!d) { bar.hidden = true; return; }
       bar.hidden = false;
+      // 巡检进度统一进顶部维护进度条；巡检条本身只留一句状态，不塞第二根进度。
+      var pg = d.progress;
+      if (pg && window.__maintProgress) {
+        if (d.running) {
+          var pgLabel = '巡检 · ' + (pg.label || '进行中');
+          window.__maintProgress.start(pgLabel, Number(pg.total) || 0, pg.total ? ('已检 ' + (pg.done || 0) + ' / ' + pg.total) : '正在准备巡检…');
+          if (pg.total) window.__maintProgress.set(pg.done || 0, pg.total, '已检 ' + (pg.done || 0) + ' / ' + pg.total);
+        } else if (pg.phase === 'done' && pg.finishedAt && pg.finishedAt !== lastProgressDone) {
+          lastProgressDone = pg.finishedAt;
+          window.__maintProgress.finish('巡检完成：通过 ' + (pg.ok || 0) + ' / 未通过 ' + (pg.dead || 0));
+        }
+      }
       var s = d.summary;
       /* 汇总里板块批次和「优先复检那批」是分开统计的（防止同一源一轮被打两次），
          但用户只想知道「这轮查了多少、通过多少」。不加这一句，236 通过 184 未通过 52

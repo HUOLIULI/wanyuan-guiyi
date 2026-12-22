@@ -6,7 +6,7 @@
   var TOKEN = _q.get('token') || _q.get('pwd') || localStorage.getItem('wy.token') || '';
   if (TOKEN) localStorage.setItem('wy.token', TOKEN);
   // sub：Legado 板块里当前看的是 全部/书源/漫画源/订阅源；tbFilter：TVBox 板块影视站表的筛选词
-  var state = { sources: [], visible: [], health: {}, quality: {}, filter: '', qfilter: '', polling: false, sub: 'novel', tbFilter: '', tbDetail: '', channel: 'pure', channels: null, category: '', pack: '', facets: null };
+  var state = { sources: [], visible: [], health: {}, quality: {}, filter: '', qfilter: '', polling: false, sub: 'novel', tbFilter: '', tbDetail: '', channel: 'pure', channels: null, category: '', pack: '', facets: null, loaded: false };
   document.body.setAttribute('data-view', 'pool');
 
   // ---------------- 板块划分 ----------------

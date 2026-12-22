@@ -13,13 +13,15 @@
   if (taxBtn) {
     taxBtn.addEventListener('click', function(){
       busy(taxBtn, true);
+      if (window.__maintProgress) window.__maintProgress.start('题材标签', 0, '按站点分类表 + 站名重判题材…');
       api('/api/v1/taxonomy/scan', { method: 'POST', body: {} })
         .then(function(d){
           toast('重新分类：' + d.total + ' 条里 ' + d.tagged + ' 条有标签，改动 ' + d.changed + ' 条' +
             (d.kept ? '（跳过手改/AI 判定 ' + d.kept + ' 条）' : ''));
+          if (window.__maintProgress) window.__maintProgress.finish('题材标签完成：' + d.tagged + ' 条有标签，改动 ' + d.changed + ' 条');
           if (typeof loadSources === 'function') loadSources();
         })
-        .catch(fail)
+        .catch(function(e){ if (window.__maintProgress) window.__maintProgress.fail(e); fail(e); })
         .finally(function(){ busy(taxBtn, false); });
     });
   }
@@ -31,26 +33,41 @@
     var stopC = function(){ if (cTimer) clearInterval(cTimer); cTimer = null; };
     var pollC = function(){
       api('/api/v1/taxonomy/probe').then(function(d){
-        if (d.running) { cBtn.textContent = '内容判定 ' + d.done + '/' + d.total; return; }
+        if (d.running) {
+          cBtn.textContent = '内容判定 ' + d.done + '/' + d.total;
+          if (window.__maintProgress) {
+            window.__maintProgress.start('内容校准', d.total, '内容校准：' + d.done + ' / ' + d.total);
+            window.__maintProgress.set(d.done, d.total, '内容校准：' + d.done + ' / ' + d.total);
+          }
+          return;
+        }
         stopC();
         busy(cBtn, false);
-        cBtn.textContent = '内容判定';
+        cBtn.textContent = '内容校准';
         var lines = (d.last || []).slice(0, 3).map(function(x){
           return x.name + '：' + (x.tag ? x.tag + '（' + Math.round((x.share || 0) * 100) + '%）' : '不判');
         }).join('；');
         toast('内容判定完成：判定 ' + d.ok + ' 条 · 判不出 ' + d.none + ' 条' + (d.failed ? ' · 拉取失败 ' + d.failed : '') + (lines ? '。' + lines : ''));
+        if (window.__maintProgress) window.__maintProgress.finish('内容校准完成：判定 ' + d.ok + ' 条，判不出 ' + d.none + ' 条');
         if (typeof loadSources === 'function') loadSources();
       }).catch(function(){ /* 轮询失败继续等下一轮 */ });
     };
     cBtn.addEventListener('click', function(){
       busy(cBtn, true);
+      if (window.__maintProgress) window.__maintProgress.start('内容校准', 0, '真拉分类与条目，判断里面到底有什么…');
       api('/api/v1/taxonomy/probe', { method: 'POST', body: { limit: 20 } })
         .then(function(d){
-          if (!d.total) { busy(cBtn, false); toast('没有可判的源：手改/AI 判过的跳过'); return; }
+          if (!d.total) {
+            busy(cBtn, false);
+            if (window.__maintProgress) window.__maintProgress.finish('没有可判的源：手改/AI 判过的跳过');
+            toast('没有可判的源：手改/AI 判过的跳过');
+            return;
+          }
+          if (window.__maintProgress) window.__maintProgress.set(0, d.total, '内容校准：0 / ' + d.total);
           toast('开始内容判定：' + d.total + ' 条，约 ' + Math.ceil(d.total * 3) + ' 秒');
           stopC(); cTimer = setInterval(pollC, 3000);
         })
-        .catch(function(e){ busy(cBtn, false); fail(e); });
+        .catch(function(e){ if (window.__maintProgress) window.__maintProgress.fail(e); busy(cBtn, false); fail(e); });
     });
   }
 
@@ -75,30 +92,42 @@
   function poll() {
     api('/api/v1/classes').then(function (d) {
       if (d.scanning) {
-        if (d.progress && d.progress.total) btn.textContent = '体检 ' + d.progress.done + '/' + d.progress.total;
+        if (d.progress && d.progress.total) {
+          btn.textContent = '扫描 ' + d.progress.done + '/' + d.progress.total;
+          if (window.__maintProgress) {
+            window.__maintProgress.start('空分类扫描', d.progress.total, '空分类扫描：' + d.progress.done + ' / ' + d.progress.total);
+            window.__maintProgress.set(d.progress.done, d.progress.total, '空分类扫描：' + d.progress.done + ' / ' + d.progress.total);
+          }
+        }
         return;
       }
       stopPoll();
       busy(btn, false);
-      btn.textContent = '分类体检';
+      btn.textContent = '空分类扫描';
       toast('分类体检完成：扫了 ' + d.scanned + ' 个源，' +
         (d.emptyTotal ? '隐藏 ' + d.emptyTotal + ' 个空分类（' + perSourceText(d) + '）' : '没发现空分类'));
+      if (window.__maintProgress) window.__maintProgress.finish('空分类扫描完成：扫 ' + d.scanned + ' 个源，隐藏 ' + (d.emptyTotal || 0) + ' 个空分类');
       if (typeof loadSources === 'function') loadSources();
     }).catch(function () { /* 轮询失败继续等下一轮 */ });
   }
 
   function start(ids) {
     busy(btn, true);
+    if (window.__maintProgress) window.__maintProgress.start('空分类扫描', ids.length, '每个源探前 12 个分类，逐个拉第一页…');
     toast('分类体检开始：每个源探前 12 个分类，跑完这里会提示');
     api('/api/v1/classes/scan', { method: 'POST', body: { ids: ids } })
       .then(function (d) {
-        if (!d.started) { toast('已经有一轮在扫了'); busy(btn, false); return; }
+        if (!d.started) {
+          if (window.__maintProgress) window.__maintProgress.finish('已经有一轮在扫了');
+          toast('已经有一轮在扫了'); busy(btn, false); return;
+        }
         stopPoll();
         timer = setInterval(poll, 4000);
         poll();
       })
       .catch(function (e) {
         busy(btn, false);
+        if (window.__maintProgress) window.__maintProgress.fail(e);
         toast('分类体检没起来：' + e.message, true);
       });
   }
@@ -120,8 +149,9 @@
   api('/api/v1/classes').then(function (d) {
     if (d && d.scanning) {
       busy(btn, true);
-      if (d.progress && d.progress.total) btn.textContent = '体检 ' + d.progress.done + '/' + d.progress.total;
+      if (d.progress && d.progress.total) btn.textContent = '扫描 ' + d.progress.done + '/' + d.progress.total;
       timer = setInterval(poll, 4000);
+      poll();
     }
   }).catch(function () {});
 })();

@@ -169,10 +169,8 @@ header.topbar{height:78px}
 /* AI 工坊：四个面板加步骤编号，先体检→再造源→修坏源→模型 */
 #view-ai{counter-reset:ai-step}
 #view-ai .panel{counter-increment:ai-step}
-#view-ai .panel > h3::before{
-  content:"0" counter(ai-step);margin-right:8px;
-  font:600 9px/1 var(--mono);letter-spacing:.12em;color:var(--sk-acc);vertical-align:1px;
-}
+/* 维护中心的新卡片自己带 01/02/03 徽标，这里不再生成第二份编号。 */
+#view-ai .panel > h3::before{content:none;margin:0}
 #view-ai .panel > h3 .sub{opacity:.9}
 
 /* 直播工作区读数略提可读性 */

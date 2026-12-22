@@ -366,6 +366,7 @@
     ]).then(function(res){
       state.sources = res[0] || [];
       state.facets = res[3] || null;
+      state.loaded = true;
       renderCatChips();
       state.health = {};
       ((res[1] && res[1].sources) || []).forEach(function(h){ state.health[h.id] = h; });

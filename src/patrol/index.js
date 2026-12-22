@@ -94,6 +94,8 @@ export class Patrol {
       lastRunAt: 0,
       lastMs: 0,
       summary: null,
+      // 当前批次进度。只在内存里，不落盘：进程重启后 old progress 没有意义。
+      progress: null,
       boards: {},
       // id → 连续失败次数。成功一次就清零，连续达到 threshold 才动它
       streak: {},
@@ -145,6 +147,7 @@ export class Patrol {
       /* 没跑过就是空的 */
     }
     this.reconcile();
+    this.state.progress = null;
     return this;
   }
 
@@ -320,6 +323,7 @@ export class Patrol {
     return {
       ...this.conf,
       running: this.state.running,
+      progress: this.state.progress,
       lastRunAt: this.state.lastRunAt,
       lastMs: this.state.lastMs,
       summary: this.state.summary,
@@ -359,6 +363,16 @@ export class Patrol {
     if (this.state.running) return { reused: true, ...this.status() };
     this.state.running = true;
     const t0 = Date.now();
+    // 进度条不追求精确到每条，只要让人看见「现在在跑哪一块、走到哪了」。
+    // 真正的每条计数由 runRecheck 的 onProgress 回填，iptv 是整表拉取，按批记。
+    this.state.progress = {
+      running: true,
+      phase: 'prepare',
+      label: '准备巡检',
+      total: 0,
+      done: 0,
+      startedAt: t0
+    };
     const boards = board ? [board] : BOARDS.slice();
     const opts = {
       deep: Boolean(deep),
@@ -377,13 +391,37 @@ export class Patrol {
 
       // ② 板块全量。排除上一步已查的，避免同站一轮被打两次
       for (const b of boards) {
+        // 进度标签用用户能看懂的板块名；engine 名（legado/tvbox）在界面上太生。
+        const boardLabel = { legado: '阅读源', tvbox: '影视源', music: '音源', iptv: '直播源' }[b] || b;
+        this.state.progress = {
+          running: true,
+          phase: b,
+          label: boardLabel,
+          total: 0,
+          done: 0,
+          startedAt: t0
+        };
         // 音源探活是「下载脚本 + 初始化 + 搜索 + 换地址 + 拉字节」，一条顶采集站的五条请求。
         // 并发照 6 打，上游一律限流，探出来全是 fetch failed——那不是源坏，是我们自己打太狠
         const conc = b === 'music' ? Math.min(opts.concurrency, 2) : opts.concurrency;
         // iptv 不按条数并发：一条源就是一次整表拉取，串行拉既省流量也不会被上游当抓取
         const res = b === 'iptv'
           ? await this.recheckIptv({ ids: (this.rootCtx?.iptv?.listSources?.() || []).filter((x) => x?.enabled !== false).map((x) => x.id) })
-          : await this.recheck(this.rootCtx, { board: b, ...opts, concurrency: conc, exclude: [...done] });
+          : await this.recheck(this.rootCtx, {
+            board: b,
+            ...opts,
+            concurrency: conc,
+            exclude: [...done],
+            onProgress: (p) => {
+              if (!this.state.progress) return;
+              this.state.progress.done = Number(p.done) || 0;
+              this.state.progress.total = Number(p.total) || 0;
+            }
+          });
+        if (b === 'iptv' && this.state.progress) {
+          this.state.progress.total = Number(res.total) || 0;
+          this.state.progress.done = Number(res.total) || 0;
+        }
         summary.total += res.total || 0;
         summary.ok += res.ok || 0;
         summary.dead += res.dead || 0;
@@ -426,6 +464,18 @@ export class Patrol {
       this.state.running = false;
       this.state.lastRunAt = Date.now();
       this.state.lastMs = Date.now() - t0;
+      // 完成态保留下来给前端收尾（100%），下一次 start 会覆盖。
+      this.state.progress = {
+        running: false,
+        phase: 'done',
+        label: '巡检完成',
+        total: summary.total,
+        done: summary.total,
+        startedAt: t0,
+        finishedAt: Date.now(),
+        ok: summary.ok,
+        dead: summary.dead
+      };
       // 手动跑一次也顺延下次自动巡检：刚查完就没必要十分钟后再全量打一遍上游
       this.state.nextRunAt = this.timer
         ? Date.now() + (Number(this.conf.intervalMin) || DEFAULTS.intervalMin) * 60_000
@@ -517,8 +567,29 @@ export class Patrol {
     const regIds = ids.filter((id) => this.rootCtx?.registry?.get?.(id));
     const tvIds = ids.filter((id) => !this.rootCtx?.registry?.get?.(id));
     const rows = [];
-    if (regIds.length) rows.push(...((await this.recheck(this.rootCtx, { ids: regIds, ...opts })).rows || []));
-    if (tvIds.length) rows.push(...((await this.recheckIptv({ ids: tvIds })).rows || []));
+    this.state.progress = {
+      running: true,
+      phase: 'priority',
+      label: '优先复检',
+      total: ids.length,
+      done: 0,
+      startedAt: Date.now()
+    };
+    if (regIds.length) {
+      rows.push(...((await this.recheck(this.rootCtx, {
+        ids: regIds,
+        ...opts,
+        onProgress: (p) => {
+          if (this.state.progress?.phase !== 'priority') return;
+          this.state.progress.done = Number(p.done) || 0;
+          this.state.progress.total = ids.length;
+        }
+      })).rows || []));
+    }
+    if (tvIds.length) {
+      rows.push(...((await this.recheckIptv({ ids: tvIds })).rows || []));
+      if (this.state.progress?.phase === 'priority') this.state.progress.done = ids.length;
+    }
     const back = new Set(this.state.disabledByPatrol);
     const revived = [];
     for (const r of rows) {

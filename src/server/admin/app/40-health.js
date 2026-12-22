@@ -1,4 +1,4 @@
-  // 体检不再绑在某一个板块的工具栏上：源池选一部分、智能页按范围跑，都走这里。
+  // 体检不再绑在某一个板块的工具栏上：源池选一部分、维护页按范围跑，都走这里。
   // 每 20 条一批，批间回填，用户能看到进度，也不会一次挂几分钟。
   function healthCandidates(scope){
     var list = state.sources.filter(function(e){ return e.enabled !== false; });
@@ -35,6 +35,7 @@
     state.checking = true;
     busy(btn, true);
     setAiClassState(label + '进行中：0 / ' + list.length);
+    if (window.__maintProgress) window.__maintProgress.start(label, list.length, '正在建立体检批次…');
     var chunks = [];
     for (var i = 0; i < list.length; i += 20) chunks.push(list.slice(i, i + 20).map(function(x){ return x.id; }));
     var done = 0;
@@ -58,6 +59,9 @@
           d.repairPlan.plan.forEach(function(p){ planCounts[p.group] = (planCounts[p.group] || 0) + Number(p.count || 0); });
         }
         done += ids.length;
+        if (window.__maintProgress) {
+          window.__maintProgress.set(Math.min(done, list.length), list.length, label + '：' + Math.min(done, list.length) + ' / ' + list.length);
+        }
         renderSources();
         setAiClassState(label + '进行中：' + Math.min(done, list.length) + ' / ' + list.length);
         toast(label + ' ' + Math.min(done, list.length) + ' / ' + list.length);
@@ -76,14 +80,20 @@
       log(label + '完成', { total: mine.length, bad: bad.length, ai: aiSummary, repairPlan: planCounts, enqueued: enqueued });
       await loadSources();
       if (typeof loadPool === 'function') loadPool();
+      if (window.__maintProgress) {
+        window.__maintProgress.finish(label + '完成：' + mine.length + ' 条，异常 ' + bad.length + ' 条');
+      }
       return { total: mine.length, bad: bad.length, ai: aiSummary };
+    } catch (err) {
+      if (window.__maintProgress) window.__maintProgress.fail(err);
+      throw err;
     } finally {
       state.checking = false;
       busy(btn, false);
     }
   }
 
-  /** 智能页：按范围体检，是否顺手 AI 分类由开关决定。 */
+  /** 维护页：按范围体检，是否顺手 AI 分类由开关决定。 */
   function aiHealthRun(){
     var scope = ($('#aiHealthScope') && $('#aiHealthScope').value) || 'all';
     var list = healthCandidates(scope);
@@ -102,6 +112,7 @@
     state.checking = true;
     var btn = $('#btnPlayProbe');
     busy(btn, true);
+    if (window.__maintProgress) window.__maintProgress.start('播放深检', list.length, '正在验证 m3u8 / 直链首段…');
     var chunks = [];
     for (var i = 0; i < list.length; i += 20) chunks.push(list.slice(i, i + 20).map(function(x){ return x.id; }));
     var done = 0, ok = 0, fail = 0;
@@ -122,6 +133,7 @@
         done += ids.length;
         ok += r.ok || 0;
         fail += r.fail || 0;
+        if (window.__maintProgress) window.__maintProgress.set(Math.min(done, list.length), list.length, '播放深检：' + Math.min(done, list.length) + ' / ' + list.length);
         renderSources();
         setAiClassState('播放深检进行中：' + Math.min(done, list.length) + ' / ' + list.length);
         toast('播放深检 ' + Math.min(done, list.length) + ' / ' + list.length);
@@ -131,6 +143,10 @@
       log('播放深检完成', { total: list.length, ok: ok, fail: fail });
       await loadSources();
       if (typeof loadPool === 'function') loadPool();
+      if (window.__maintProgress) window.__maintProgress.finish('播放深检完成：可播 ' + ok + '，失败 ' + fail);
+    } catch (err) {
+      if (window.__maintProgress) window.__maintProgress.fail(err);
+      throw err;
     } finally {
       state.checking = false;
       busy(btn, false);
@@ -207,6 +223,7 @@
     if (!n) return;
     busy(btn, true);
     toast('实测中：每条换三个词，别动…');
+    if (window.__maintProgress) window.__maintProgress.start('搜不到分流', 0, '共 ' + n + ' 条候选，每条换三个词实测…');
     api('/api/v1/sources/probe-search-batch', { method: 'POST', body: { limit: n } })
       .then(function(r){
         log('搜不到分流', r);
@@ -220,8 +237,9 @@
         // 回了一大页却解析不出条目，这才是真该修的；空结果页的别动
         var worth = (r.rows || []).filter(function(x){ return x.hint === 'parsed'; });
         if (worth.length) log('搜索有内容没解析出，值得修', worth.map(function(x){ return x.id; }));
+        if (window.__maintProgress) window.__maintProgress.finish('搜不到分流完成：实测 ' + (r.checked || 0) + ' 条，能搜到 ' + (b.works || 0) + ' 条');
         loadSources();
-      }).catch(fail).finally(function(){ busy(btn, false); });
+      }).catch(function(e){ if (window.__maintProgress) window.__maintProgress.fail(e); fail(e); }).finally(function(){ busy(btn, false); });
   });
 
   // 批量修：后端先探活扫一批、挑出真跑不通的，再逐个重建规则。
@@ -241,12 +259,14 @@
     if (!fix) return;
     busy(btn, true);
     toast('扫描中：' + scan + ' 条…');
+    if (window.__maintProgress) window.__maintProgress.start('批量修复', 0, '先扫 ' + scan + ' 条探活，再修最多 ' + fix + ' 条…');
     api('/api/v1/ai/fix-batch', { method: 'POST', body: { limit: scan, fixLimit: fix, deep: Boolean($('#fixDeep') && $('#fixDeep').checked) } })
       .then(function(r){
         log('批量修', r);
         toast('扫 ' + r.scanned + ' 条，坏源 ' + r.broken + '：修好 ' + r.fixed + '，站点挂了 ' + r.siteDown + '，没修动 ' + r.failed);
+        if (window.__maintProgress) window.__maintProgress.finish('批量修复完成：坏源 ' + r.broken + '，修好 ' + r.fixed + '，站点挂 ' + r.siteDown);
         loadSources();
-      }).catch(fail).finally(function(){ busy(btn, false); });
+      }).catch(function(e){ if (window.__maintProgress) window.__maintProgress.fail(e); fail(e); }).finally(function(){ busy(btn, false); });
   });
 
   function showQueue(detail){
@@ -264,12 +284,14 @@
     var btn = this;
     busy(btn, true);
     toast('按最近一次体检生成修复计划…');
+    if (window.__maintProgress) window.__maintProgress.start('按体检入队', 0, '读取最近一次体检，筛选规则可修源…');
     api('/api/v1/health/enqueue-repairs', { method: 'POST', body: { limit: 100 } })
       .then(function(r){
         log('体检可修源入队', r);
         toast(r.ok === false ? (r.error || 'AI 服务未启用') : ('可修 ' + (r.candidates || 0) + ' 条，新入队 ' + (r.added || 0) + ' 条'), r.ok === false);
+        if (window.__maintProgress) window.__maintProgress.finish(r.ok === false ? ('入队未执行：' + (r.error || 'AI 服务未启用')) : ('入队完成：可修 ' + (r.candidates || 0) + '，新入队 ' + (r.added || 0)), r.ok === false);
         showQueue(false);
-      }).catch(fail).finally(function(){ busy(btn, false); });
+      }).catch(function(e){ if (window.__maintProgress) window.__maintProgress.fail(e); fail(e); }).finally(function(){ busy(btn, false); });
   });
 
   var qRun = $('#btnAiQueueRun');
@@ -278,12 +300,14 @@
     var n = Number(prompt('这次消费几条队列里的坏源？', '5')) || 0;
     if (!n) return;
     busy(btn, true); toast('消费修源队列…');
+    if (window.__maintProgress) window.__maintProgress.start('消费修源队列', 0, '这次最多 ' + n + ' 条，逐条修复 + 复验…');
     api('/api/v1/ai/queue/process', { method: 'POST', body: { limit: n } })
       .then(function(r){
         log('消费修源队列', r);
         toast('队列：修好 ' + r.repaired + '，复验通过 ' + r.verified + '，失败 ' + r.failed);
+        if (window.__maintProgress) window.__maintProgress.finish('队列完成：修好 ' + r.repaired + '，复验通过 ' + r.verified + '，失败 ' + r.failed);
         showQueue(false); loadSources();
-      }).catch(fail).finally(function(){ busy(btn, false); });
+      }).catch(function(e){ if (window.__maintProgress) window.__maintProgress.fail(e); fail(e); }).finally(function(){ busy(btn, false); });
   });
   setTimeout(function(){ showQueue(false); }, 1200);
 
@@ -291,6 +315,7 @@
     var btn = $('#btnFixPaging');
     if (!confirm('对翻页失效的源逐个试常见写法（每个源最多试十几次请求，跑起来要五到十分钟），开始？\n\n试过没通的源七天内自动跳过，不会每次重跑。')) return;
     busy(btn, true);
+    if (window.__maintProgress) window.__maintProgress.start('修翻页', 60, '逐个试常见翻页写法，最多 60 条…');
     var fixed = [], failed = [], empty = 0;
     function step(){
       return api('/api/v1/sources/probe-paging', { method: 'POST', body: { limit: 6 } }).then(function(r){
@@ -304,6 +329,7 @@
           return null;
         }
         toast('修翻页：已通 ' + fixed.length + ' / 已试 ' + (fixed.length + failed.length));
+        if (window.__maintProgress) window.__maintProgress.set(fixed.length + failed.length, 60, '修翻页：已通 ' + fixed.length + '，已试 ' + (fixed.length + failed.length));
         if (failed.length + fixed.length >= 60) return null;
         return step();
       });
@@ -311,7 +337,8 @@
     step().then(function(){
       log('修翻页完成：成功 ' + fixed.length + ' 条，未通 ' + failed.length + ' 条', { fixed: fixed, failed: failed });
       toast('修翻页：成功 ' + fixed.length + ' 条' + (failed.length ? '，未通 ' + failed.length : ''));
+      if (window.__maintProgress) window.__maintProgress.finish('修翻页完成：成功 ' + fixed.length + ' 条' + (failed.length ? '，未通 ' + failed.length : ''));
       return loadSources();
-    }).catch(fail).finally(function(){ busy(btn, false); });
+    }).catch(function(e){ if (window.__maintProgress) window.__maintProgress.fail(e); fail(e); }).finally(function(){ busy(btn, false); });
   }
   $('#btnReload').addEventListener('click', function(){ loadSources().then(function(){ toast('已刷新'); }); });

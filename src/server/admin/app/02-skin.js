@@ -94,7 +94,7 @@
       { g: '源', label: 'AI 分类当前筛选', hint: '按模型或本地规则归档', keys: 'ai classify 分类 源池', run: function(){ showTab('pool'); later('#poolAi'); } },
       { g: '源', label: '刷新源池', hint: '重新汇总全部板块', keys: 'refresh reload 刷新 源池', run: function(){ showTab('pool'); later('#poolReload'); } },
       { g: '维护', label: '开始体检', hint: '阅读源全量体检并回写', keys: 'ai health 体检 修复', run: function(){ showTab('ai'); later('#btnAiHealth'); } },
-      { g: '维护', label: '只跑分类', hint: '不跑体检，先给源归位', keys: 'ai classify 分类', run: function(){ showTab('ai'); later('#btnAiClassify'); } },
+      { g: '维护', label: '清理失效源', hint: '先预检，再删除或停用', keys: 'prune clean 清理 失效 删除', run: function(){ showTab('ai'); later('#btnPrune'); } },
       { g: '维护', label: '修复翻页', hint: '对翻页失效的源试常见写法', keys: 'fix paging 翻页 修复', run: function(){ showTab('ai'); later('#btnFixPaging'); } },
       { g: '维护', label: '批量修源', hint: '诊断真坏源并重建规则', keys: 'fix batch 批量 修源', run: function(){ showTab('ai'); later('#btnFixBatch'); } },
       { g: '维护', label: 'AI 造源', hint: '输入站点地址，探测结构', keys: 'make create 造源 新建', run: function(){ showTab('ai'); later('#makeUrl', 'focus'); } },

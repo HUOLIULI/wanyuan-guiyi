@@ -499,11 +499,30 @@
 
 
   <section class="view" id="view-ai">
+    <div class="maint-hero">
+      <div class="mh-copy">
+        <span class="mh-kicker">MAINTENANCE / 维护中心</span>
+        <div class="mh-title"><h2>源维护</h2><span id="maintSummary" class="mh-summary">—</span></div>
+        <p>只保留三条线：<b>体检</b>确认能不能用，<b>修复</b>处理坏源，<b>清理</b>删掉真失效的。所有动作共用下方进度条；巡检、清理、分类扫描在后台跑，关页面也会继续。</p>
+      </div>
+      <div class="mh-steps" aria-label="维护步骤">
+        <button type="button" data-maint-jump="maintHealthPanel"><i>01</i><b>体检</b><span>先看状态</span></button>
+        <button type="button" data-maint-jump="maintRepairPanel"><i>02</i><b>修复</b><span>只动坏源</span></button>
+        <button type="button" data-maint-jump="maintCleanPanel"><i>03</i><b>清理</b><span>预检后执行</span></button>
+      </div>
+      <div id="maintProgress" class="maint-progress" hidden role="status" aria-live="polite">
+        <div class="mp-head"><b id="maintProgressTitle">准备中</b><em id="maintProgressPct">0%</em></div>
+        <div class="mp-bar" id="maintProgressTrack"><i id="maintProgressBar"></i></div>
+        <div class="mp-foot"><span id="maintProgressDetail">—</span><time id="maintProgressTime">0s</time></div>
+      </div>
+    </div>
+
     <div id="patrolBar" class="patrolbar" hidden></div>
-    <div class="grid2">
-      <div class="panel" style="margin-top:0">
-        <h3>体检与自动分类 <span class="muted sub">Inspect + classify</span></h3>
-        <p class="hint" style="margin-top:2px">体检抓首屏时顺手判断源类型：有大模型交给模型，没配 Key 就按站名 / 媒体类型 / 首屏分类走本地规则。手改过的源不覆盖，证据不足不写。</p>
+
+    <div class="grid2 maint-grid">
+      <div class="panel maint-card" id="maintHealthPanel" style="margin-top:0">
+        <h3><span class="maint-no">01</span>体检 <span class="muted sub">先确认源能不能用</span></h3>
+        <p class="hint" style="margin-top:2px">按范围跑首屏 / 翻页 / 搜索 / 详情 / 正文；抓首屏时顺手分类。手改过的分类不覆盖，证据不足不写。</p>
         <div class="row" style="margin-top:10px">
           <select id="aiHealthScope" style="flex:1;min-width:150px">
             <option value="all">全部启用的源</option>
@@ -512,20 +531,62 @@
             <option value="untested">只看没体检过的</option>
             <option value="bad">只看有问题的</option>
           </select>
-          <label class="row chk" title="体检每批 20 条，抓完首屏就分类；不额外再打一遍站点"><input type="checkbox" id="aiAutoClass" checked/> 体检中自动 AI 分类</label>
-          <label class="row chk" title="只把 toc/content/detail/script 这类规则可修的 Legado 源加入持久队列，不会立刻调用模型"><input type="checkbox" id="aiAutoEnqueue"/> 体检后把可修源入队</label>
+          <label class="row chk" title="体检每批 20 条，抓完首屏就分类；不额外再打一遍站点"><input type="checkbox" id="aiAutoClass" checked/> 体检中自动分类</label>
         </div>
         <div class="row" style="margin-top:10px">
           <button class="btn primary" id="btnAiHealth">开始体检</button>
           <button class="btn" id="btnPlayProbe" title="只对基础体检通过的影视/听书源，验证 m3u8 清单和第一段字节；不改源">播放深检</button>
-          <button class="btn" id="btnAiClassify" title="不跑体检，按站名/分类/媒体类型判一轮（有模型走模型，没模型走本地规则）">只跑分类</button>
-          <a class="btn ghost" href="#pool">去源池看结果</a>
         </div>
         <div id="aiClassState" class="hint" style="margin-top:8px">等待开始</div>
-        <p class="hint">没配模型也能分类（本地规则）；在下方或 config/sources.json 配置后，自动升级为模型分类。</p>
+        <details class="maint-fold">
+          <summary>更多体检选项</summary>
+          <label class="row chk" title="只把 toc/content/detail/script 这类规则可修的 Legado 源加入持久队列，不会立刻调用模型"><input type="checkbox" id="aiAutoEnqueue"/> 体检后把可修源入队</label>
+          <p class="hint">不配模型也能分类（本地规则）；需要模型时在页面底部「模型与技能」里配置。</p>
+        </details>
       </div>
-      <div class="panel" style="margin-top:0">
-        <h3>AI 造源</h3>
+
+      <div class="panel maint-card" id="maintRepairPanel" style="margin-top:0">
+        <h3><span class="maint-no">02</span>修复 <span class="muted sub">只处理真的坏源</span></h3>
+        <p class="hint" style="margin-top:2px">先批量修：后端会先诊断挑出真坏的，再逐个重建规则并当场复验；站点本身挂了的只记一笔，不硬修。</p>
+        <div class="row" style="margin-top:10px">
+          <button class="btn primary" id="btnFixBatch" title="先诊断挑出真坏的，再逐个重建规则并当场复验；站点本身挂了的只记一笔，不硬修">批量修复</button>
+          <button class="btn" id="btnAiQueueRun" title="消费排队中的坏源，修完再深探；重启后接着上次的队列">消费队列</button>
+          <button class="btn ghost" id="btnAiQueue" title="看修源队列：排队/已修/复验通过/站点坏各多少">队列状态</button>
+        </div>
+        <div id="aiQueueState" class="hint" style="margin-top:8px">—</div>
+        <div class="row" style="margin-top:8px">
+          <button class="btn ghost" id="btnQueueHealth" title="把最近一次体检里规则可修的源加入队列；只入队，不立刻调用模型">按最近体检入队</button>
+          <span class="hint" style="margin:0">只入队，不立刻烧模型</span>
+        </div>
+        <details class="maint-fold">
+          <summary>按症状单独修</summary>
+          <div class="row">
+            <button class="btn" id="btnProbeSearch" title="体检说「搜不到」的先别删：一次三词实测，分成 能搜到/规则不对/被站点挡/搜不动，搜到的当场回填">搜不到分流</button>
+            <button class="btn" id="btnFixPaging" title="对翻页失效的源逐个试常见写法，试通了记到源上">修翻页</button>
+            <label class="hint" style="display:inline-flex;align-items:center;gap:4px"><input type="checkbox" id="fixDeep"/>深检详情/播放</label>
+          </div>
+          <div class="row" style="margin-top:8px">
+            <button class="btn" id="btnClassScan" title="逐个分类拉第一页，找出「分类存在但一条内容都没有」的空壳类，下发时自动去掉（结果存 14 天）">空分类扫描</button>
+            <button class="btn" id="btnTaxonomy" title="按站点分类表 + 站名重新判题材标签；手改过的不会被覆盖">题材标签</button>
+            <button class="btn" id="btnContentTax" title="真拉每个源的分类与条目，按「里面到底有什么」判题材，慢但准">内容校准</button>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <div class="grid2 maint-grid">
+      <div class="panel maint-card" id="maintCleanPanel" style="margin-top:0">
+        <h3><span class="maint-no">03</span>清理 <span class="muted sub">先预检，再执行</span></h3>
+        <p class="hint" style="margin-top:2px">巡检是慢慢观察（连续失败才停用）；这里是主动清一次：域名 / 路径已废的直接删，超时和空内容只停用。</p>
+        <div class="row" style="margin-top:10px">
+          <button class="btn danger" id="btnPrune" title="真探一遍全部源：域名/路径已废的直接删（先归档），超时和空内容的只停用">清理失效源</button>
+          <span class="hint" style="margin:0">删除前自动归档，删错能捞回来。</span>
+        </div>
+        <div id="prunePanel" class="prune-panel" hidden style="margin-top:10px"></div>
+      </div>
+
+      <div class="panel maint-card" id="maintMakePanel" style="margin-top:0">
+        <h3><span class="maint-no">AI</span>造源 <span class="muted sub">从站点生成规则</span></h3>
         <label class="fld">站点地址（首页或搜索页）</label>
         <input id="makeUrl" placeholder="https://example.com" style="width:100%"/>
         <label class="fld">造源类型</label>
@@ -540,32 +601,8 @@
       </div>
     </div>
 
-    <div class="grid2 ai-split">
-    <div class="panel" style="margin-top:0">
-      <h3>修复与整理 <span class="muted sub">只处理真的坏源，不碰正常源</span></h3>
-      <div class="row">
-        <button class="btn" id="btnProbeSearch" title="体检说「搜不到」的先别删：一次三词实测，分成 能搜到/规则不对/被站点挡/搜不动，搜到的当场回填">搜不到分流</button>
-        <button class="btn" id="btnFixPaging" title="对翻页失效的源逐个试常见写法，试通了记到源上">修翻页</button>
-        <button class="btn" id="btnFixBatch" title="先诊断挑出真坏的，再逐个重建规则并当场复验；站点本身挂了的只记一笔，不硬修">批量修</button>
-        <label class="hint" style="display:inline-flex;align-items:center;gap:4px;margin-left:2px"><input type="checkbox" id="fixDeep"/>深检详情/播放</label>
-        <span class="spacer"></span>
-        <button class="btn" id="btnClassScan" title="逐个分类拉第一页，找出「分类存在但一条内容都没有」的空壳类，下发时自动去掉（结果存 14 天）">分类体检</button>
-        <button class="btn" id="btnTaxonomy" title="按站点分类表 + 站名重新判题材标签；手改过的不会被覆盖">快速分类</button>
-        <button class="btn" id="btnContentTax" title="真拉每个源的分类与条目，按「里面到底有什么」判题材，慢但准">内容判定</button>
-        <button class="btn danger" id="btnPrune" title="真探一遍全部源：域名/路径已废的直接删（先归档），超时和空内容的只停用">清理失效源</button>
-      </div>
-      <div class="row" style="margin-top:8px">
-        <button class="btn ghost" id="btnAiQueue" title="看修源队列：排队/已修/复验通过/站点坏各多少">修源队列</button>
-        <button class="btn" id="btnAiQueueRun" title="消费排队中的坏源，修完再深探；重启后接着上次的队列">消费队列</button>
-        <button class="btn" id="btnQueueHealth" title="把最近一次体检里规则可修的源加入队列；只入队，不立刻调用模型">体检可修源入队</button>
-        <span id="aiQueueState" class="hint"></span>
-      </div>
-      <div id="prunePanel" class="prune-panel" hidden style="margin-top:10px"></div>
-      <p class="hint">这些动作用来整理源质量，不再散落在阅读页的工具条里；结果仍回写到同一份源池。</p>
-    </div>
-
-    <div class="panel" style="margin-top:0">
-      <h3>技能与大模型</h3>
+    <details class="panel maint-model" id="maintModel" style="margin-top:14px">
+      <summary><b>模型与技能</b><span class="muted">高级设置</span></summary>
       <div id="aiSkills" class="hint">加载中…</div>
       <div class="grid2" style="margin-top:10px">
         <div>
@@ -586,8 +623,7 @@
         <span id="aiConfigState" class="hint" role="status" aria-live="polite"></span>
       </div>
       <p class="hint">接口地址只填到 <code>/v1</code>，不要带 <code>/chat/completions</code>；Key 只写进本机 <code>config/sources.json</code>，页面不回显；也可以继续用环境变量 <code>WANYUAN_AI_BASE</code> / <code>WANYUAN_AI_KEY</code> / <code>WANYUAN_AI_MODEL</code>。</p>
-    </div>
-    </div>
+    </details>
   </section>
 
   <section class="view" id="view-tv">

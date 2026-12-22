@@ -101,12 +101,20 @@ export function registerRevive(router, ctx) {
       return state.result;
     }
 
-    state.progress = { phase: 'probe', total: list.length, done: 0 };
+    state.progress = { phase: 'probe', total: list.length, done: 0, startedAt: Date.now() };
     const res = await runRecheck(ctx, {
       ids: list.map((e) => e.id),
       concurrency: Math.max(1, Math.min(8, Number(opts.concurrency) || 4)),
       keyword: opts.keyword || '测试',
-      deep: opts.deep === true
+      deep: opts.deep === true,
+      onProgress: (p) => {
+        state.progress = {
+          phase: 'probe',
+          total: Number(p.total) || list.length,
+          done: Number(p.done) || 0,
+          startedAt: state.progress?.startedAt || Date.now()
+        };
+      }
     });
 
     const rows = res.rows || [];
@@ -132,7 +140,7 @@ export function registerRevive(router, ctx) {
         });
       }
     }
-    state.progress = { phase: 'done', total: list.length, done: list.length };
+    state.progress = { phase: 'done', total: list.length, done: list.length, startedAt: state.progress?.startedAt || 0, finishedAt: Date.now() };
     if (!opts.dryRun && revived.length) await ctx.registry.save();
 
     state.result = {
