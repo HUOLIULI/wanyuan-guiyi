@@ -18,6 +18,9 @@ RUNTIME="$ROOT/.runtime"
 PID_FILE="$RUNTIME/serve.pid"
 LOG_FILE="$RUNTIME/serve.log"
 mkdir -p "$RUNTIME"
+# 先建日志文件：首次启动时 wc -c < 一个不存在的文件会在控制台留一行
+# “No such file or directory”，看起来像启动失败，其实只是日志还没创建。
+touch "$LOG_FILE"
 
 APP_NAME="wanyuan"
 CMD="${1:-start}"

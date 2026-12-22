@@ -14,7 +14,7 @@ import { endpointKey } from '../core/registry.js';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { Supervisor, trackSupervisor } from './supervisor.js';
-import { ensureExecutable } from './exec-bin.js';
+import { isAndroidRuntime, resolveExecutable } from './exec-bin.js';
 import { createBridge, proxyUpgrade } from './bridge.js';
 import { importSourcePack, describePack, listPackAssets } from './pack.js';
 import { escapeHtml } from '../core/text.js';
@@ -357,23 +357,24 @@ export class ServiceModule extends BaseModule {
         reason: `只支持 ${svc.requireArch.join('/')}，当前是 ${process.arch}。可装到手机/arm64 设备上运行。`
       };
     }
+    this.execPaths.clear();
     for (const bin of svc.requireBins) {
       const file = path.resolve(svc.cwd, bin);
-      try {
-        await fs.access(file);
-      } catch {
-        return { ok: false, status: MODULE_STATUS.MISSING, reason: `缺少可执行体：${bin}` };
-      }
-      // Android 的 /sdcard 是 noexec：补 0755 也没用，access(X_OK) 仍会 EACCES。
-      // 先尝试原地执行；不行就复制到 tmp/应用目录，返回真正可执行的路径。
-      const exec = await ensureExecutable(file, {
+      // 绿色包同时带 x64 与 *-arm64：按 process.arch 选对那份；
+      // Android 的 /sdcard 是 noexec，resolveExecutable 会复制到可执行目录。
+      const picked = await resolveExecutable(file, {
+        arch: process.arch,
         dataDir: this.dataDir,
-        forceCopy: process.platform === 'android'
+        forceCopy: isAndroidRuntime()
       });
-      if (!exec) {
-        return { ok: false, status: MODULE_STATUS.ERROR, reason: `可执行体没有执行权限：${bin}` };
+      if (!picked.path) {
+        return {
+          ok: false,
+          status: picked.mismatch ? MODULE_STATUS.UNSUPPORTED : MODULE_STATUS.ERROR,
+          reason: picked.reason || `可执行体没有执行权限：${bin}`
+        };
       }
-      this.execPaths.set(bin, exec);
+      this.execPaths.set(bin, picked.path);
     }
     if (svc.requireDeps.length) {
       const missing = [];
