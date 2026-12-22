@@ -438,12 +438,14 @@ curl -X POST 'http://127.0.0.1:7788/api/v1/repo/sync' \
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/ai` | 是否接了大模型、技能统计；Key 只回显 `hasKey` 与末四位 |
+| GET | `/ai` | 是否接了大模型、技能统计；`skills.builtin` 为内置技能统计，`builtinSkills` 为摘要列表；Key 只回显 `hasKey` 与末四位 |
+| GET | `/ai/builtin-skills` | 内置技能列表：`{items:[{id,name,title,version,refs,refsCount,chars,guideChars,sha1,preview}]}` |
+| GET | `/ai/builtin-skills/:id` | 内置技能详情：`{item:{...元数据,content,guide,refs}}`；`content` 为 SKILL.md 全文，`guide` 为运行提示 |
 | PUT | `/ai/config` | 保存模型配置：`{baseUrl,model,apiKey}`；`apiKey` 省略或空表示保留原值，保存后立即生效 |
 | POST | `/ai/test` | 测试连接：同样字段；只发一条最小 JSON 请求，不落盘 |
 
 `GET /ai` 的 `llm.keySource` 为 `config` / `env` / `none`，用于区分 Key 来自本机配置还是环境变量。`/ai/test` 返回 `{ok,ms,error,message}`，失败时 `error` 会带 HTTP 状态或底层错误码（如 `ECONNREFUSED`）。`baseUrl` 必须带主机名；误填到 `/chat/completions` 会返回 400 并提示只填到 `/v1`。`apiKey` 可带 `Bearer ` 前缀，服务端会去掉。保存时配置文件按 `0600` 落盘；`apiKey` 省略或空字符串表示保留原值。
-| POST | `/ai/make` | 造源：`{url,searchUrl,name,mediaType,keyword,register,dryRun}` |
+| POST | `/ai/make` | 造源：`{url,searchUrl,name,mediaType,keyword,register,dryRun,engine}`；`engine` 为 `legado` / `json-rule` / `drpy3`，`drpy3` 会真实跑 search→detail→play 后才入库 |
 | POST | `/ai/fix` | 修源：`{id,keyword,dryRun}`；返回 `cause`（`site` 表示站点侧故障、未重建）+ `triage.evidence` |
 | POST | `/ai/diagnose` | 只诊断不修：`{id,keyword}`；返回 `failing` + `cause` + `triage` |
 | POST | `/ai/self-check` | 全量体检：`{mediaType,engine,keyword,triage,concurrency}`；`triage:true` 附 `cause/note`，默认并发 4 |

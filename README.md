@@ -154,7 +154,7 @@ apps/
 |---|---|---|
 | **统一网关** | 多种源装进一个进程，对外一套接口 | `/api/v1/*`、`/t4.json`、`/api.php` |
 | **源仓库** | 给上游地址（JSON 清单、脚本、或 yck 那种索引页），自动拉取、去重、探活、只把活源入库；站点正常但规则坏时自动修；长同步可后台跑 | `repo bootstrap` / `repo add` / `repo sync` / `/api/v1/repo/*` |
-| **AI 助手** | 给站点地址自动造源（目录入口会二次探测）；源坏了先分「站点坏 / 规则坏」，站点坏只报告，规则坏自动重建并沉淀经验；`source.setVariable` 写的变量落盘复用 | `ai make` / `ai fix` / `ai check --triage` / `/api/v1/ai/*` |
+| **AI 助手** | 给站点地址自动造源（目录入口会二次探测）；源坏了先分「站点坏 / 规则坏」，站点坏只报告，规则坏自动重建并沉淀经验；内置 `drpy-node-coder` 技能，drpy3 造源/修源按 L1/L2/L3 证据链真跑；`source.setVariable` 写的变量落盘复用 | `ai make` / `ai fix` / `ai check --triage` / `/api/v1/ai/*` |
 
 ## 怎么装（两条路，按手里的机器选）
 

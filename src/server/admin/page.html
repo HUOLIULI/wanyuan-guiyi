@@ -591,13 +591,14 @@
         <input id="makeUrl" placeholder="https://example.com" style="width:100%"/>
         <label class="fld">造源类型</label>
         <select id="makeEngine" class="btn" style="width:100%">
-          <option value="legado">Legado 书源</option>
+          <option value="drpy3">drpy3 脚本（内置技能引导）</option>
           <option value="json-rule">采集规则 JSON（影视）</option>
+          <option value="legado">Legado 书源</option>
         </select>
         <label class="fld">试搜关键词</label>
         <input id="makeKw" value="测试" style="width:100%"/>
         <div class="row" style="margin-top:10px"><button class="btn primary" id="btnMake">探测结构并造源</button></div>
-        <p class="hint">造完自动自检，过了才入库；采集规则 JSON 会真跑首页/详情，不过会给出失败步骤。</p>
+        <p class="hint">内置 <b>drpy-node-coder</b> 技能：先判站点，再按 L1/L2/L3 证据链生成；drpy3 会真实跑首页/搜索/详情/播放，过了才入库。</p>
       </div>
     </div>
 

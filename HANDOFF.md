@@ -8,13 +8,13 @@
 | 项目 | 值 |
 |---|---|
 | 项目名 | 万源归一（Wanyuan） |
-| 当前版本 | **1.2.1** |
-| Git 基线 | 上一基线 `1b66a02`；本轮提交见 `git log -1`（版本仍 1.2.1） |
-| 工作树状态 | 本轮改动已提交到 `main`；以 `git status` 实时结果为准 |
-| 生成时间 | 2026-12-21（Asia/Shanghai） |
+| 当前版本 | **1.2.2** |
+| Git 基线 | 上一基线 `8798caf`（v1.2.1）；本轮提交见 `git log -1`（版本 1.2.2） |
+| 工作树状态 | 本轮改动提交到 `main`；以 `git status` 实时结果为准 |
+| 生成时间 | 2026-12-22（Asia/Shanghai） |
 | 运行态参考 | 本地 `7788`；源池 367 / 注册 357 / 纯净 336 / T4 307；模块 9 个，运行 5 个 |
-| 绿色包 | 源码包之外单独交付，`dist/wanyuan-1.2.1-green.zip`；**本交接包不包含 dist、node_modules、运行数据** |
-| Git 发布状态 | 已提交并推送 `main`；版本不变，未打新标签、未上传 Release |
+| 绿色包 | 源码包之外单独交付，`dist/wanyuan-1.2.2-green.zip`；**本交接包不包含 dist、node_modules、运行数据** |
+| Git 发布状态 | 以 GitHub Release 页面为准；发布标签见 `v1.2.2` |
 
 运行数字会随体检、模块启停、上游变化而变；不要把这些数字写死到新逻辑里，先用 `/api/v1/pool`、`/api/v1/modules` 重新取。
 
@@ -211,4 +211,4 @@ npm start
 - `data/`、`.runtime/`、`config/sources.runtime.json` 等运行数据
 - `.env`、Cookie、API Key、用户凭证
 
-如果接收方需要“开箱即跑”，请同时给它 `dist/wanyuan-1.2.1-green.zip`；如果只需要改代码，本包就够了。
+如果接收方需要“开箱即跑”，请同时给它 `dist/wanyuan-1.2.2-green.zip`；如果只需要改代码，本包就够了。

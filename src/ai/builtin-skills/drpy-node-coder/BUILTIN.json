@@ -1,0 +1,11 @@
+{
+  "id": "drpy-node-coder",
+  "name": "drpy-node-coder",
+  "title": "drpy-node 造源与修源",
+  "version": "2026.12.22",
+  "description": "drpy-node 爬虫源全生命周期：建源、诊断、修复、测试、播放调试与仓库发布。维护页的 AI 造源/修源会把它作为硬约束加载。",
+  "entry": "SKILL.md",
+  "prompt": "PROMPT.md",
+  "tags": ["造源", "修源", "drpy", "影视源"],
+  "source": "user-skill:drpy-node-coder"
+}

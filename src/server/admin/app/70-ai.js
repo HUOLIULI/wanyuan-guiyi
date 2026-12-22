@@ -5,12 +5,36 @@
     node.textContent = text;
     node.className = 'hint' + (kind ? ' ' + kind : '');
   }
+  function renderAiSkills(s, sk, mode, llmState){
+    var node = $('#aiSkills');
+    if (!node) return;
+    var builtin = (s && Array.isArray(s.builtinSkills)) ? s.builtinSkills : [];
+    var html = '';
+    if (!builtin.length) {
+      html += '<div class="hint">没有发现内置技能包；仍会使用站点经验库。</div>';
+    }
+    builtin.forEach(function(it){
+      var kb = Math.max(1, Math.round((Number(it.chars) || 0) / 1024));
+      html += '<div class="builtin-skill">'
+        + '<div class="builtin-skill-head"><b>' + escHtml(it.title || it.name || '内置技能') + '</b>'
+        + '<span class="builtin-badge">内置</span>'
+        + (it.version ? '<span class="muted">v' + escHtml(it.version) + '</span>' : '')
+        + '</div>'
+        + '<p>' + escHtml(it.description || '') + '</p>'
+        + '<div class="hint">' + (Number(it.refsCount) || 0) + ' 篇参考 · ' + kb + ' KB · 造源/修源自动加载</div>'
+        + '<details><summary>查看摘要</summary><pre class="builtin-preview">' + escHtml(it.preview || '') + '</pre></details>'
+        + (it.sha1 ? '<div class="hint mono">sha ' + escHtml(String(it.sha1).slice(0, 12)) + '</div>' : '')
+        + '</div>';
+    });
+    html += '<div class="hint" style="margin-top:8px">站点经验 ' + sk + ' 条 · 分类 ' + escHtml(mode) + ' · ' + escHtml(llmState) + '</div>';
+    node.innerHTML = html;
+  }
   function loadAi(force){
     api('/api/v1/ai').then(function(s){
       var sk = (s.skills && s.skills.total) || 0;
       var mode = s.classify && s.classify.mode === 'llm' ? ('大模型 ' + (s.classify.label || '已接入')) : '本地规则';
       var llmState = s.llm && s.llm.enabled ? '造源/修源走大模型' : (s.llm && s.llm.hasKey ? '造源/修源已停用' : '造源/修源需配 Key');
-      if ($('#aiSkills')) $('#aiSkills').textContent = '技能库 ' + sk + ' 条 · 分类 ' + mode + ' · ' + llmState;
+      renderAiSkills(s, sk, mode, llmState);
       if (s.llm && (force || !aiLoaded)) {
         if ($('#aiBase') && s.llm.baseUrl) $('#aiBase').value = s.llm.baseUrl;
         if ($('#aiModel') && s.llm.model) $('#aiModel').value = s.llm.model;

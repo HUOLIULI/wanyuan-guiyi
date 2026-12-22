@@ -464,3 +464,26 @@ main{max-width:100%}
   details.panel summary{min-height:36px;display:flex;align-items:center;gap:4px}
 }
 
+
+/* 内置技能：和“站点经验”分开呈现，避免用户以为只有几十条补丁经验 */
+.builtin-skill{
+  margin:8px 0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;
+  background:linear-gradient(180deg,rgba(70,120,255,.06),rgba(70,120,255,.02));
+}
+.builtin-skill-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.builtin-skill-head b{font-size:14px}
+.builtin-badge{
+  display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;
+  background:var(--accent,#3b82f6);color:#fff;font-size:11px;font-weight:650;letter-spacing:.02em;
+}
+.builtin-skill p{margin:6px 0;color:var(--text-2,#5b6472);font-size:12.5px;line-height:1.6}
+.builtin-skill details{margin-top:6px}
+.builtin-skill summary{cursor:pointer;color:var(--accent,#3b82f6);font-size:12px}
+.builtin-preview{
+  max-height:180px;overflow:auto;margin:6px 0 0;padding:8px 10px;border-radius:8px;
+  background:rgba(15,23,42,.06);font-size:11.5px;line-height:1.55;white-space:pre-wrap;word-break:break-word;
+}
+@media (max-width:560px){
+  .builtin-skill{padding:9px 10px}
+  .builtin-preview{max-height:140px}
+}

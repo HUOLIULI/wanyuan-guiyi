@@ -347,6 +347,14 @@ export function registerRepo(router, ctx) {
     });
   });
 
+  router.get('/api/v1/ai/builtin-skills', async () => needAi().listBuiltinSkills());
+
+  router.get('/api/v1/ai/builtin-skills/:id', async (req, url, params) => {
+    const item = needAi().builtinSkill(params.id);
+    if (!item) throw new AppError(ErrorCode.NOT_FOUND, `内置技能不存在：${params.id}`, 404);
+    return { item };
+  });
+
   router.get('/api/v1/ai/skills', async (req, url) => {
     const q = parseQuery(url);
     return needAi().listSkills({ kind: q.kind, host: q.host, limit: Number(q.limit) || 100 });

@@ -70,6 +70,7 @@ export async function makeJsonRule({
   keyword = '测试',
   mediaType = 'video',
   config = {},
+  guide = '',
   client = null,
   logger = null
 } = {}) {
@@ -146,7 +147,7 @@ export async function makeJsonRule({
     try {
       result = await chatJsonResult(
         [
-          { role: 'system', content: JSON_MAKE_PROMPT },
+          { role: 'system', content: `${JSON_MAKE_PROMPT}\n\n【内置技能：drpy-node-coder 硬约束】\n${String(guide || '').slice(0, 12_000)}` },
           {
             role: 'user',
             content: `请根据真实页面生成一份采集规则 JSON。只输出规则对象。输入：\n${JSON.stringify(payload)}\n`

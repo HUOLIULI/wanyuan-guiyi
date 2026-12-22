@@ -1,6 +1,6 @@
 {
   "name": "wanyuan",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "private": true,
   "type": "module",
   "description": "万源归一：Legado 书源/漫画源/订阅源与影视 drpy/py/json/xml 源统一转 T4 接口，内置源仓库与 AI 造源/修源",

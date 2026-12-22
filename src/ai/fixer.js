@@ -191,7 +191,8 @@ export async function fixSource({
   keyword = '测试',
   dryRun = false,
   logger = null,
-  client = null
+  client = null,
+  guide = ''
 } = {}) {
   if (!entry) throw new AppError(ErrorCode.BAD_REQUEST, '缺少源', 400);
   const engine = String(entry.engine || '');
@@ -285,6 +286,7 @@ export async function fixSource({
         rebuilt: rebuilt.source,
         config,
         keyword,
+        guide,
         attempt,
         feedback: {
           reason: lastVerify?.reason || '',
@@ -436,7 +438,7 @@ function usableSearchUrl(url) {
 
 
 /** LLM 兜底：给它失败点 + 现规则 + 一版参考规则，只让它输出改写后的规则块。 */
-export async function aiPatch(rules, { before, rebuilt, config, attempt = 1, feedback = {} }) {
+export async function aiPatch(rules, { before, rebuilt, config, attempt = 1, feedback = {}, guide = '' }) {
   const payload = {
     failing: before.failing,
     stage: before.stage,
@@ -451,7 +453,7 @@ export async function aiPatch(rules, { before, rebuilt, config, attempt = 1, fee
   };
   const result = await chatJsonResult(
     [
-      { role: 'system', content: AI_SYSTEM_PROMPT },
+      { role: 'system', content: `${AI_SYSTEM_PROMPT}\n\n【内置技能：drpy-node-coder 硬约束】\n${String(guide || '').slice(0, 12_000)}` },
       {
         role: 'user',
         content: `这个 Legado 书源跑不通，请修正规则。第 ${attempt} 轮：上一轮没过时，lastFailure 会说明原因，不要原样重复。输入 JSON：\n${JSON.stringify(payload)}\n只输出 {"ruleSearch":{}, "ruleBookInfo":{}, "ruleToc":{}, "ruleContent":{}, "searchUrl":""} 这样的 JSON。`

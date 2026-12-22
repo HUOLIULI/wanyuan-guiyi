@@ -10,6 +10,8 @@ import { fixSource, diagnoseSource } from './fixer.js';
 import { triageFailure } from './triage.js';
 import { classifySources } from './classify.js';
 import { SkillBook } from './skills.js';
+import { BuiltinSkills } from './builtin-skills.js';
+import { makeDrpySource } from './drpy-maker.js';
 import { aiSettings } from './provider.js';
 import { pMap, probeEntry } from '../repo/probe.js';
 import { RepairQueue } from './queue.js';
@@ -40,11 +42,13 @@ export class AiService {
     this.config = config;
     this.logger = logger;
     this.skills = new SkillBook({ file: path.join(configDir, 'ai-skills.json'), logger });
+    this.builtin = new BuiltinSkills({ logger });
     this.queue = new RepairQueue({ file: path.join(configDir, 'ai-queue.json'), logger });
   }
 
   async load() {
     await this.skills.load();
+    await this.builtin.load();
     await this.queue.load();
     this.settings = aiSettings(this.config);
     return this;
@@ -69,12 +73,46 @@ export class AiService {
         keySource
       },
       classify: { ready: true, mode: enabled ? 'llm' : 'local', label: enabled ? (this.settings?.model || '大模型') : '本地规则' },
-      skills: this.skills.stats()
+      skills: { ...this.skills.stats(), builtin: this.builtin.stats() },
+      builtinSkills: this.builtin.list()
     };
   }
 
   /** 造源：给站点地址，产出一份 Legado 书源或采集规则 JSON 并自检，可选直接入库。 */
   async make({ url, searchUrl = '', name = '', mediaType = 'novel', engine = 'legado', keyword = '测试', register = true, dryRun = false } = {}) {
+    if (engine === 'drpy3' || engine === 'drpy') {
+      const made = await makeDrpySource({
+        url,
+        searchUrl,
+        name,
+        mediaType: mediaType === 'novel' ? 'video' : mediaType,
+        keyword,
+        guide: this.builtin.guide('drpy-node-coder'),
+        config: this.config,
+        logger: this.logger
+      });
+      let entry = null;
+      if (made.ok && made.source && register && !dryRun) {
+        entry = await this.registry.register({
+          engine: 'drpy3',
+          mediaType: mediaType === 'novel' ? 'video' : mediaType,
+          raw: made.source,
+          origin: 'ai-make'
+        });
+        await this.registry.save();
+        this.gateway?.invalidate?.(entry.id);
+      }
+      return {
+        ok: Boolean(made.ok),
+        entry: entry && { id: entry.id, name: entry.name },
+        source: made.source,
+        report: made.report,
+        cause: made.cause,
+        reason: made.reason,
+        engine: 'drpy3',
+        skill: made.skill
+      };
+    }
     if (engine === 'json-rule' || engine === 'json') {
       const made = await makeJsonRule({
         url,
@@ -83,6 +121,7 @@ export class AiService {
         mediaType: mediaType === 'novel' ? 'video' : mediaType,
         keyword,
         config: this.config,
+        guide: this.builtin.guide('drpy-node-coder'),
         logger: this.logger
       });
       let entry = null;
@@ -168,6 +207,7 @@ export class AiService {
       gateway: this.gateway,
       skills: this.skills,
       config: this.config,
+      guide: this.builtin.guide('drpy-node-coder'),
       keyword,
       dryRun,
       logger: this.logger
@@ -243,6 +283,7 @@ export class AiService {
             gateway: this.gateway,
             skills: this.skills,
             config: this.config,
+            guide: this.builtin.guide('drpy-node-coder'),
             keyword,
             dryRun,
             logger: this.logger
@@ -380,6 +421,7 @@ export class AiService {
           gateway: this.gateway,
           skills: this.skills,
           config: this.config,
+          guide: this.builtin.guide('drpy-node-coder'),
           keyword,
           dryRun,
           logger: this.logger
@@ -509,6 +551,14 @@ export class AiService {
 
   listSkills(query = {}) {
     return this.skills.list(query);
+  }
+
+  listBuiltinSkills() {
+    return { items: this.builtin.list(), summary: this.builtin.stats() };
+  }
+
+  builtinSkill(id) {
+    return this.builtin.detail(id);
   }
 
   distillSkills() {
