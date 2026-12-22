@@ -1,0 +1,110 @@
+{
+  "id": "duoju",
+  "name": "多聚三合一（短剧 / 阅听 / 音乐）",
+  "desc": "把多聚短剧、多聚阅听、MusicK 合并为一个 Go 后端进程：三套前端按 /drama/、/read/、/music/ 挂载，共用同一套红果/番茄/抖音内容接口与数据目录。后端路由取 MusicK 超集，不再重复跑三个进程。",
+  "dir": "../../../vendor/projects/duoju",
+  "bin": "duoju",
+  "args": [
+    "-port",
+    "{port}",
+    "-dir",
+    "{dataDir}"
+  ],
+  "healthPath": "/health",
+  "startMs": 35000,
+  "order": 30,
+  "version": "1.0.0",
+  "tags": [
+    "短剧",
+    "阅听",
+    "音乐",
+    "三合一",
+    "Go"
+  ],
+  "bridgeRewrite": false,
+  "keepPrefix": false,
+  "infoRoot": false,
+  "web": false,
+  "webEntry": "/m/duoju/",
+  "outlets": [
+    {
+      "label": "多聚入口",
+      "path": "/m/duoju/",
+      "desc": "三合一入口页"
+    },
+    {
+      "label": "多聚短剧",
+      "path": "/m/duoju/drama/",
+      "desc": "聚推 / 剧场 / 我的，15 平台短剧"
+    },
+    {
+      "label": "多聚阅听",
+      "path": "/m/duoju/read/",
+      "desc": "阅读 / 漫画 / 听书"
+    },
+    {
+      "label": "MusicK",
+      "path": "/m/duoju/music/",
+      "desc": "六源音乐、MV、歌词、下载与本地曲库"
+    }
+  ],
+  "apiIndex": [
+    {
+      "path": "/m/duoju/health",
+      "desc": "健康检查与版本"
+    },
+    {
+      "path": "/m/duoju/api/hongguo/feed",
+      "desc": "红果短剧信息流"
+    },
+    {
+      "path": "/m/duoju/api/cinema/home",
+      "desc": "影视/剧场首页"
+    },
+    {
+      "path": "/m/duoju/api/novel/home?platform=fanqie",
+      "desc": "小说首页"
+    },
+    {
+      "path": "/m/duoju/api/ting/home?platform=fanqie",
+      "desc": "听书首页"
+    },
+    {
+      "path": "/m/duoju/api/music/search?source=kw&keyword=晴天",
+      "desc": "音乐搜索"
+    },
+    {
+      "path": "/duoju/cms/cinema?ac=list&t=cinema:CHANNEL_USK&pg=1",
+      "desc": "CMS 适配：影院列表"
+    },
+    {
+      "path": "/duoju/cms/theatre?ac=list&t=theatre:weiguan&pg=1",
+      "desc": "CMS 适配：剧场列表"
+    }
+  ],
+  "sources": [
+    {
+      "name": "多聚影院",
+      "engine": "tvbox-json",
+      "api": "http://127.0.0.1:{mainPort}/duoju/cms/cinema",
+      "mediaType": "video",
+      "channel": "pure",
+      "group": "film",
+      "searchable": false
+    },
+    {
+      "name": "多聚剧场",
+      "engine": "tvbox-json",
+      "api": "http://127.0.0.1:{mainPort}/duoju/cms/theatre",
+      "mediaType": "video",
+      "channel": "pure",
+      "group": "film",
+      "searchable": true
+    }
+  ],
+  "requireArch": [
+    "x64",
+    "arm64"
+  ],
+  "group": "drama"
+}

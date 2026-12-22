@@ -44,6 +44,8 @@ cp -r src "$APP/"
 [ -d examples ] && cp -r examples "$APP/" || true
 [ -d scripts ] && cp -r scripts "$APP/" || true
 cp package.json "$APP/"
+# 构建时间随包走：同版本覆盖发布时，自更新靠它区分新构建。
+printf '{"version":"%s","builtAt":"%s"}\n' "$VER" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$APP/build-info.json"
 [ -f package-lock.json ] && cp package-lock.json "$APP/" || true
 [ -f README.md ] && cp README.md "$APP/" || true
 [ -f 使用说明.md ] && cp 使用说明.md "$APP/" || true
@@ -94,6 +96,11 @@ if [ -d vendor/projects ]; then
           [ -f "$d/music-dl-arm64" ] || { echo "! 缺少 $name 的 arm64 二进制，先跑 scripts/build-music-dl.sh --arm64" >&2; exit 1; }
           install -m 0755 "$d/music-dl-arm64" "$P/music-dl"
           rm -f "$P/music-dl-arm64"
+          ;;
+        duoju)
+          [ -f "$d/duoju-arm64" ] || { echo "! 缺少 $name 的 arm64 二进制，先跑 scripts/build-duoju.sh --arm64" >&2; exit 1; }
+          install -m 0755 "$d/duoju-arm64" "$P/duoju"
+          rm -f "$P/duoju-arm64"
           ;;
         djnode)
           # 聚多多是纯 Node，但依赖里带了 koffi/nice 的多平台原生包：只留 arm64，别把 x64/win 塞进手机包
@@ -197,17 +204,23 @@ for (const f of [
   }
   // 通用应用只有 app.json：漏掉它们，装到壳子里会看到子服务「没装」。
   // 这里必须扫打包后的 app 目录，而不是源仓库，否则 --arm64 删掉的 x64 模块又会被写回来。
+  // autostart:false / channel:adult 的应用出厂必须关；只按 id !== 'adult' 判断会漏掉 PikPak。
+  const appOff = new Set();
   for (const base of ['apps/builtin', 'apps/local']) {
     const dir = path.join(app, base);
     if (!fs.existsSync(dir)) continue;
     for (const name of fs.readdirSync(dir)) {
       const f = path.join(dir, name, 'app.json');
       if (!fs.existsSync(f)) continue;
-      try { const d = JSON.parse(fs.readFileSync(f, 'utf8')); if (d.id) ids.push(d.id); } catch {}
+      try {
+        const d = JSON.parse(fs.readFileSync(f, 'utf8'));
+        if (d.id) ids.push(d.id);
+        if (d.id && (d.autostart === false || String(d.channel || '').toLowerCase() === 'adult')) appOff.add(d.id);
+      } catch {}
     }
   }
   const modules = {};
-  for (const id of new Set(ids)) modules[id] = { installed: true, enabled: id !== 'adult', origin: 'builtin' };
+  for (const id of new Set(ids)) modules[id] = { installed: true, enabled: id !== 'adult' && !appOff.has(id), origin: 'builtin' };
   fs.writeFileSync(path.join(app, 'config/modules.json'), JSON.stringify({ version: 1, modules }, null, 2));
 }
 
@@ -231,7 +244,9 @@ if (fs.existsSync(hsrc)) {
   parse: {
     let data;
     try { data = JSON.parse(fs.readFileSync(hsrc, 'utf8')); } catch { break parse; }
-    const ids = new Set(kept.map((x) => x.id));
+    // 模块源自带 app.json 声明，运行时才登记，不在 repo.json 里；
+    // 若只按 repo 源过滤，多聚/PikPak 的体检证据会被丢掉，首装 T4 就不出源。
+    const ids = new Set([...kept.map((x) => x.id), ...Object.keys(data.sources || {})]);
     const picked = {};
     for (const [id, row] of Object.entries(data.sources || {})) if (ids.has(id)) picked[id] = row;
     fs.mkdirSync(path.join(app, '.runtime'), { recursive: true });

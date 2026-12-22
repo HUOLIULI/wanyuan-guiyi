@@ -1,0 +1,73 @@
+{
+  "id": "pikpak",
+  "name": "PikPak 网盘资源（成人）",
+  "desc": "PikPak Fans 目录的 T4 / 苹果 CMS 接口，4217 条、8 类。播放地址是 PikPak 分享页而不是 m3u8/mp4 直链，必须由支持网页/客户端的壳子打开。默认关闭，只进圣人出口。",
+  "dir": "../../../vendor/projects/pikpak-t4",
+  "entry": "server.mjs",
+  "args": [
+    "--port",
+    "{port}"
+  ],
+  "healthPath": "/health",
+  "startMs": 20000,
+  "order": 61,
+  "version": "1.0.0",
+  "autostart": false,
+  "channel": "adult",
+  "tags": [
+    "PikPak",
+    "网盘",
+    "成人",
+    "T4"
+  ],
+  "env": {
+    "PIKPAK_CACHE": "{dataDir}/data.json",
+    "PIKPAK_PUBLIC_PREFIX": "/m/pikpak",
+    "PIKPAK_REFRESH_ON_START": "0"
+  },
+  "bridgeRewrite": false,
+  "infoRoot": false,
+  "web": false,
+  "webEntry": "/m/pikpak/",
+  "outlets": [
+    {
+      "label": "PikPak 目录",
+      "path": "/m/pikpak/",
+      "desc": "人工浏览与搜索，点条目跳 PikPak 官方页"
+    },
+    {
+      "label": "T4 接口",
+      "path": "/m/pikpak/api.php/provide/vod/",
+      "desc": "标准苹果 CMS / T4 采集地址"
+    }
+  ],
+  "apiIndex": [
+    {
+      "path": "/m/pikpak/api.php/provide/vod/?ac=list&limit=10",
+      "desc": "分类与列表"
+    },
+    {
+      "path": "/m/pikpak/api.php/provide/vod/?ac=detail&ids=19",
+      "desc": "按 id 取详情"
+    },
+    {
+      "path": "/m/pikpak/api.php/provide/vod/?ac=list&wd=关键词",
+      "desc": "多语言标题搜索"
+    },
+    {
+      "path": "/m/pikpak/health",
+      "desc": "条数、加载时间与来源"
+    }
+  ],
+  "sources": [
+    {
+      "name": "PikPak 网盘资源",
+      "engine": "tvbox-json",
+      "api": "http://127.0.0.1:{port}/api.php/provide/vod/",
+      "mediaType": "video",
+      "channel": "adult",
+      "group": "adult"
+    }
+  ],
+  "group": "adult"
+}

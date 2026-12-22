@@ -23,16 +23,19 @@
     if (flavor) flavor.textContent = d.flavorLabel || d.flavor || '—';
     var latest = $('#updLatest');
     if (latest) latest.textContent = d.latest
-      ? ('v' + d.latest.version + (d.latestStatus === 'newer' ? ' · 有新版' : d.latestStatus === 'older' ? ' · 上游较旧' : ' · 已是最新'))
+      ? ('v' + d.latest.version + (d.latestStatus === 'newer' ? ' · 有新版'
+        : d.latestStatus === 'overwrite' ? ' · 可覆盖更新'
+        : d.latestStatus === 'older' ? ' · 上游较旧' : ' · 已是最新'))
       : '未检查';
     var checked = $('#updChecked');
     if (checked) checked.textContent = d.checkedAt ? agoText(d.checkedAt) : '还没检查';
     var desc = $('#updDesc');
     if (desc && d.latest) {
       desc.textContent = '当前安装 v' + d.currentVersion + '，上游最新 v' + d.latest.version +
-        (d.updateAvailable ? '。下载后会校验 SHA256，再备份并替换当前程序。'
-          : d.latestStatus === 'older' ? '。当前版本比上游 Release 新，不会降级。'
-            : '。现在就是最新版本。');
+        (d.latestStatus === 'overwrite' ? '。版本号相同，但上游资产更新时间更晚，可覆盖重装。'
+          : d.updateAvailable ? '。下载后会校验 SHA256，再备份并替换当前程序。'
+            : d.latestStatus === 'older' ? '。当前版本比上游 Release 新，不会降级。'
+              : '。现在就是最新版本。');
     }
     var release = $('#updRelease');
     if (release && d.htmlUrl) release.href = d.htmlUrl;
@@ -57,7 +60,7 @@
     var apply = $('#updApply');
     if (apply) {
       apply.disabled = !d.updateAvailable || updActive(job);
-      apply.textContent = updActive(job) ? (updPhaseText(job.phase) + '…') : '立即更新并重启';
+      apply.textContent = updActive(job) ? (updPhaseText(job.phase) + '…') : (d.latestStatus === 'overwrite' ? '覆盖更新并重启' : '立即更新并重启');
     }
     var check = $('#updCheck');
     if (check) check.disabled = updActive(job) || (job && job.phase === 'checking');
@@ -230,7 +233,7 @@
       busy(check, true);
       check.textContent = '检查中…';
       api('/api/v1/system/update/check', { method: 'POST' })
-        .then(function(d){ renderUpdate(d); toast(d.updateAvailable ? ('发现新版本 v' + d.latest.version) : '已经是最新版本'); })
+        .then(function(d){ renderUpdate(d); toast(d.latestStatus === 'overwrite' ? ('发现同版本新构建 v' + d.latest.version) : d.updateAvailable ? ('发现新版本 v' + d.latest.version) : '已经是最新版本'); })
         .catch(fail)
         .finally(function(){ busy(check, false); check.textContent = '检查更新'; });
     });
@@ -238,7 +241,7 @@
     if (apply) apply.addEventListener('click', function(){
       var d = updState.data;
       if (!d || !d.updateAvailable) return;
-      if (!confirm('更新到 v' + d.latest.version + '？\n\n会下载 ' + (d.latest.sizeText || '') + ' 的发布包，校验后备份并重启服务。\n重启期间这个页面会短暂断开，通常 10–30 秒内自动恢复。')) return;
+      if (!confirm((d.latestStatus === 'overwrite' ? '覆盖重装 v' : '更新到 v') + d.latest.version + '？\n\n会下载 ' + (d.latest.sizeText || '') + ' 的发布包，校验后备份并重启服务。\n重启期间这个页面会短暂断开，通常 10–30 秒内自动恢复。')) return;
       busy(apply, true);
       updState.restartAt = 0;
       api('/api/v1/system/update/apply', { method: 'POST' })

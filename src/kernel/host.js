@@ -534,11 +534,33 @@ export class ModuleHost {
       socket.destroy();
       return;
     }
+    // 成人业务模块的页面/WS 也必须受圣人闸门约束；闸门模块自身除外，否则无法打开开关。
+    if (this.#adultBlocked(mod)) {
+      try { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); } catch { /* ignore */ }
+      socket.destroy();
+      return;
+    }
     mod.handleUpgrade(req, socket, head, rest || '/');
+  }
+
+  /** 成人模块在闸门关闭时一律不可达，避免「只启用了 PikPak，却顺带把成人出口顶开」。 */
+  #adultBlocked(mod) {
+    return Boolean(
+      mod &&
+      mod.manifest?.channel === 'adult' &&
+      mod.id !== 'adult' &&
+      this.channels &&
+      !this.channels.isOpen('adult')
+    );
   }
 
   async handleBridge(id, req, res, rest) {
     const mod = this.modules.get(id);
+    if (this.#adultBlocked(mod)) {
+      res.writeHead(403, { 'content-type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ code: 'ADULT_CLOSED', msg: '圣人出口未启用，成人模块不可访问' }));
+      return;
+    }
     if (!mod || !mod.enabled) {
       // 停用的模块也让人能打开根页面看「为什么没通、去哪开」，其余接口仍按 503 回 JSON。
       const rootGet = mod && mod.manifest && mod.manifest.infoRoot && (req.method === 'GET' || req.method === 'HEAD') && (!rest || rest === '/');
@@ -553,7 +575,7 @@ export class ModuleHost {
   /** 把圣人出口开关交给频道服务：模块状态是唯一真相，不要两处各记一份。 */
   async syncChannels() {
     if (!this.channels) return;
-    const adult = [...this.modules.values()].find((m) => m.channel === 'adult');
+    const adult = this.modules.get('adult');
     // 服务型模块还得真的在跑：进程没起来却把出口判成「开」，用户拉到的是一份空配置
     const running = !adult || adult.manifest.kind !== 'service' || adult.status === MODULE_STATUS.RUNNING;
     const open = Boolean(adult && adult.enabled && adult.installed && running);

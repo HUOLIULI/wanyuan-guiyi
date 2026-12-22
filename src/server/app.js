@@ -30,6 +30,7 @@ import { registerMusicMv } from './music-mv.js';
 import { buildDsConfig, buildSingleConfig, handleSiteApi } from './site-api.js';
 import { handleCms } from './cms.js';
 import { handleJddCms, handleJddPlay } from './routes/jdd.js';
+import { handleDuojuCms } from './routes/duoju.js';
 import { handleHgCms, handleHgPlay, hgRiskStatus } from './routes/hongguo.js';
 import { registerJx, handleJxParse } from './routes/jx.js';
 import { registerShelf } from './routes/shelf.js';
@@ -419,6 +420,13 @@ export function createServer(ctx) {
       }
       if (isRead && pathname === '/jdd/play') {
         return await handleJddPlay(ctx, url, req, res);
+      }
+
+      // ---- 多聚三合一适配层：影院 / 剧场 JSON → CMS，进总源池与 T4 ----
+      if (isRead && (pathname === '/duoju/cms/cinema' || pathname === '/duoju/cms/theatre')) {
+        const kind = pathname.endsWith('/theatre') ? 'theatre' : 'cinema';
+        const data = await handleDuojuCms(ctx, url, req, kind);
+        return sendJson(res, 200, data);
       }
 
       // ---- 多平台短剧网关（hongguo）→ CMS ----

@@ -101,7 +101,7 @@ function guessCapabilities(entry, searchOff = null) {
     if (entry.mediaType === 'video') {
       // 猫源条目自带 searchable 标记（site.searchable === false）；以前这里固定 true，
       // 把站方明确不支持搜索的源也导成了可搜索，壳子里点搜索永远是空。
-      return { search: entry.raw?.searchable !== false, category: true, home: true };
+      return { search: entry.searchable !== false && entry.raw?.searchable !== false, category: true, home: true };
     }
     if (entry.engine === 'legado') {
       const searchable = Boolean(entry.raw?.searchUrl);

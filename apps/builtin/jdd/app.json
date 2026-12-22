@@ -1,7 +1,7 @@
 {
   "id": "jdd",
   "name": "聚多多聚合（短剧 / 漫画 / 听书 / 音乐）",
-  "desc": "原 djnode 项目：一个进程四合一聚合。原包启动，端口由总服务分配并收口；界面与接口统一从 7788 出。",
+  "desc": "原 djnode 项目：33 个长尾短剧平台 + 漫画/听书/音乐网页版。短剧已提取为一条「聚多多·长尾」T4 源，只保留多聚剧场没有、且实测列表/详情/播放都通的橙果、星星、薏米；其余平台仍可在网页版逛。",
   "dir": "../../../vendor/projects/djnode",
   "entry": "index.js",
   "args": [
@@ -45,40 +45,6 @@
       "desc": "短剧 / 漫画 / 听书 / 音乐，浏览器直接看（原项目自带前端）"
     }
   ],
-  "sources": [
-    {
-      "name": "聚多多短剧",
-      "engine": "tvbox-json",
-      "api": "http://127.0.0.1:{mainPort}/jdd/cms",
-      "mediaType": "video",
-      "channel": "pure",
-      "group": "film"
-    },
-    {
-      "name": "聚多多·七猫",
-      "engine": "tvbox-json",
-      "api": "http://127.0.0.1:{mainPort}/jdd/cms/qimao",
-      "mediaType": "video",
-      "channel": "pure",
-      "group": "film"
-    },
-    {
-      "name": "聚多多·百度",
-      "engine": "tvbox-json",
-      "api": "http://127.0.0.1:{mainPort}/jdd/cms/baidu",
-      "mediaType": "video",
-      "channel": "pure",
-      "group": "film"
-    },
-    {
-      "name": "聚多多·西饭",
-      "engine": "tvbox-json",
-      "api": "http://127.0.0.1:{mainPort}/jdd/cms/xifan",
-      "mediaType": "video",
-      "channel": "pure",
-      "group": "film"
-    }
-  ],
   "apiIndex": [
     {
       "path": "/api/home",
@@ -110,5 +76,16 @@
     }
   ],
   "rewriteUrls": true,
-  "group": "drama"
+  "group": "drama",
+  "sources": [
+    {
+      "name": "聚多多·长尾",
+      "engine": "tvbox-json",
+      "api": "http://127.0.0.1:{mainPort}/jdd/cms?multi=1",
+      "mediaType": "video",
+      "channel": "pure",
+      "group": "film",
+      "searchable": false
+    }
+  ]
 }

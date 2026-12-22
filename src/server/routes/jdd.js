@@ -140,25 +140,45 @@ function parseType(t, fallback = DEFAULT_PLAT) {
   return { plat: fallback, cat: raw };
 }
 
+/** 平台清单只取一次：33 平台源和普通平台的分类都复用它。 */
+async function platformsOf(ctx) {
+  if (platformCache.list.length && Date.now() - platformCache.at < 600_000) return platformCache.list;
+  const data = await jddGet(ctx, '/api/platform');
+  const list = data?.data?.platforms || [];
+  if (list.length) platformCache = { at: Date.now(), list };
+  return list;
+}
+
 /** 分类字典给壳子用：T4 的 class 列表就是从这里来的。 */
 async function classesOf(ctx, plat) {
   if (CLASS_OVERRIDES[plat]) return CLASS_OVERRIDES[plat];
-  if (platformCache.list.length && Date.now() - platformCache.at < 600_000) {
-    const hit = platformCache.list.find((p) => p.key === plat);
-    if (hit) return (hit.cats || []).slice(0, CLASS_LIMIT);
-  }
   try {
-    const data = await jddGet(ctx, '/api/platform');
-    const list = data?.data?.platforms || [];
-    if (list.length) platformCache = { at: Date.now(), list };
+    const list = await platformsOf(ctx);
     return (list.find((p) => p.key === plat)?.cats || []).slice(0, CLASS_LIMIT);
   } catch {
     return [];
   }
 }
 
+/** T4 只收「实测能出列表、能进详情、能播放」，且多聚剧场没有的平台。
+ *  33 个网页平台里大部分是镜像或已挂的站点；把它们全塞进一条 T4 源，
+ *  用户点进去只会看到空列表或七猫兜底的假结果。这里保留三个真正增量：
+ *  橙果、星星、薏米；其余平台仍在 /m/jdd/ 网页版里可逛。 */
+const T4_PLATFORMS = [
+  { id: 'chengguo', name: '橙果' },
+  { id: 'xingxing', name: '星星' },
+  { id: 'yimi', name: '薏米' }
+];
+
+/** 长尾源：一个 class = 一个已验证平台，点进去走该平台的默认首页。
+ *  不再动态读 33 平台表，避免上游抖动时 T4 分类整块消失。 */
+async function allPlatformClasses() {
+  return T4_PLATFORMS.map((p) => ({ id: p.id, name: p.name }));
+}
+
 export async function handleJddCms(ctx, url, req, forcedPlat = '') {
   const fallback = PLATFORM_KEYS.has(forcedPlat) ? forcedPlat : DEFAULT_PLAT;
+  const multi = url.searchParams.get('multi') === '1';
   const ac = String(url.searchParams.get('ac') || 'list').toLowerCase();
   const idsParam = String(url.searchParams.get('ids') || url.searchParams.get('id') || '').trim();
   // MacCMS 的 ac=detail 有两种含义：带 ids 是详情，不带 ids（带 t/wd/pg）是分类/搜索列表。
@@ -214,6 +234,10 @@ export async function handleJddCms(ctx, url, req, forcedPlat = '') {
   const wd = String(url.searchParams.get('wd') || url.searchParams.get('q') || '').trim();
   const tRaw = String(url.searchParams.get('t') || '').trim();
   const { plat, cat } = parseType(tRaw, fallback);
+  // `all` 不是每个平台都认的分类：聚多多的 /api/category 会用 defaultCat(plat)
+  // 把空分类补成该平台真正的首页（黄果 updates、七猫 0、围观 all……）。
+  // 以前这里硬传 all，25 个长尾平台因此全返回空列表。
+  const upstreamCat = cat === 'all' ? '' : cat;
   const explicitPlat = tRaw.includes(':') ? tRaw.split(':')[0] : (PLATFORM_KEYS.has(tRaw) ? tRaw : '');
   // 搜索只问一个平台：上游的「全平台聚合」会被单个超时平台拖死，而且围观搜索
   // 会把首页推荐当结果返回。默认走七猫（搜索是精确的），失败再退西饭。
@@ -255,7 +279,7 @@ export async function handleJddCms(ctx, url, req, forcedPlat = '') {
       try {
         const data = await jddGet(ctx, '/api/category', {
           plat: candidate,
-          cat: candidate === plat ? (cat || 'all') : 'all',
+          cat: candidate === plat ? upstreamCat : '',
           page: pg
         }, LIST_TIMEOUT);
         if (!data || data.code !== 200 || !data.data) throw new Error(data?.msg || '上游列表暂不可用');
@@ -284,7 +308,8 @@ export async function handleJddCms(ctx, url, req, forcedPlat = '') {
     pagecount: list.length >= 20 ? pg + 1 : pg,
     limit: 20,
     total: list.length,
-    class: (await classesOf(ctx, usedPlat)).map((c) => ({ type_id: String(c.id), type_name: String(c.name) })),
+    class: (multi ? await allPlatformClasses(ctx) : await classesOf(ctx, usedPlat))
+      .map((c) => ({ type_id: String(c.id), type_name: String(c.name) })),
     list
   };
   if (list.length) listCache.set(cacheKey, { at: Date.now(), data: result });

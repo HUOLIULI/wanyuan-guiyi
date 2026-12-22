@@ -20,6 +20,7 @@ function releasePayload(version, zip, flavor = 'green') {
       name: `wanyuan-${version}-${flavor}.zip`,
       size: zip.length,
       digest: `sha256:${crypto.createHash('sha256').update(zip).digest('hex')}`,
+      updated_at: '2026-12-20T00:00:00Z',
       browser_download_url: `https://example.test/wanyuan-${version}-${flavor}.zip`
     }]
   };
@@ -118,6 +119,7 @@ test('自更新：公开 Release 资产页能补回官方 SHA256，限流时仍�
       return new Response(`
         <a href="/HUOLIULI/wanyuan-guiyi/releases/download/v1.0.1/wanyuan-1.0.1-green.zip">green</a>
         <clipboard-copy aria-label="Copy to clipboard digest for wanyuan-1.0.1-green.zip" type="button" value="${digest}"></clipboard-copy>
+        <relative-time datetime="2026-12-22T08:39:03Z">2026-12-22T08:39:03Z</relative-time>
       `, { status: 200 });
     }
     throw new Error(`unexpected ${url}`);
@@ -127,6 +129,101 @@ test('自更新：公开 Release 资产页能补回官方 SHA256，限流时仍�
   assert.equal(s.latest.source, 'public');
   assert.equal(s.latest.digest, digest);
   assert.equal(s.latest.digestMissing, false);
+  assert.equal(s.latest.assetUpdatedAt, '2026-12-22T08:39:03Z');
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test('自更新：同版本新构建按资产时间判定可覆盖', async () => {
+  const root = await setup('1.0.0');
+  await fs.writeFile(path.join(root, 'build-info.json'), JSON.stringify({ version: '1.0.0', builtAt: '2026-12-20T00:00:00Z' }));
+  await fs.writeFile(path.join(root, 'config/self-update.json'), JSON.stringify({
+    flavor: 'green', autoCheck: false, installedAt: '2026-12-20T00:00:00Z'
+  }));
+  const next = makeZip([
+    { name: 'wanyuan/package.json', data: PKG('1.0.0') },
+    { name: 'wanyuan/build-info.json', data: JSON.stringify({ version: '1.0.0', builtAt: '2026-12-22T08:36:00Z' }) },
+    { name: 'wanyuan/src/index.js', data: 'export default 2;\n' }
+  ]);
+  const payload = releasePayload('1.0.0', next);
+  payload.assets[0].updated_at = '2026-12-22T08:39:03Z';
+  const fetchImpl = async (url) => {
+    if (String(url).includes('api.github.com')) return new Response(JSON.stringify(payload), { status: 200 });
+    return new Response(next, { status: 200, headers: { 'content-length': String(next.length) } });
+  };
+  const m = await new SelfUpdateManager({ root, version: '1.0.0', fetchImpl, config: { selfUpdate: { autoCheck: false } } }).load();
+  const checked = await m.check();
+  assert.equal(checked.latestStatus, 'overwrite');
+  assert.equal(checked.overwriteAvailable, true);
+  assert.equal(checked.updateAvailable, true);
+  assert.equal(Date.parse(checked.installedAt), Date.parse('2026-12-20T00:00:00Z'));
+
+  const applied = await m.apply();
+  assert.equal(applied.accepted, true);
+  const s = await waitPhase(m, ['ready', 'error', 'done']);
+  assert.equal(s.job.phase, 'ready', s.job.error);
+  assert.equal(s.job.version, '1.0.0');
+  assert.equal(s.job.assetUpdatedAt, '2026-12-22T08:39:03Z');
+  assert.equal(JSON.parse(await fs.readFile(path.join(s.job.stageRoot, 'package.json'), 'utf8')).version, '1.0.0');
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test('自更新：同版本但远端资产在宽限期内或更旧，不提示覆盖', async () => {
+  const root = await setup('1.0.0');
+  await fs.writeFile(path.join(root, 'build-info.json'), JSON.stringify({ version: '1.0.0', builtAt: '2026-12-22T08:35:00Z' }));
+  await fs.writeFile(path.join(root, 'config/self-update.json'), JSON.stringify({
+    flavor: 'green', autoCheck: false, installedAt: '2026-12-22T08:35:00Z'
+  }));
+  const payload = releasePayload('1.0.0', makeZip([{ name: 'wanyuan/package.json', data: PKG('1.0.0') }]));
+  payload.assets[0].updated_at = '2026-12-22T08:39:03Z';
+  const fetchImpl = async () => new Response(JSON.stringify(payload), { status: 200 });
+  const m = await new SelfUpdateManager({ root, version: '1.0.0', fetchImpl, config: { selfUpdate: { autoCheck: false } } }).load();
+  const s = await m.check();
+  assert.equal(s.latestStatus, 'same');
+  assert.equal(s.overwriteAvailable, false);
+  assert.equal(s.updateAvailable, false);
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test('自更新：同版本重启但缺少本轮成功凭据时不冒充更新成功', async () => {
+  const root = await setup('1.0.0');
+  await fs.mkdir(path.join(root, '.runtime', 'updates'), { recursive: true });
+  await fs.writeFile(path.join(root, 'config/self-update.json'), JSON.stringify({
+    flavor: 'green',
+    autoCheck: false,
+    installedAt: '2026-12-20T00:00:00Z',
+    job: { id: 'up-same-new', phase: 'restarting', fromVersion: '1.0.0', version: '1.0.0', assetUpdatedAt: '2026-12-22T08:39:03Z', progress: 98 },
+    latest: { version: '1.0.0', assetUpdatedAt: '2026-12-22T08:39:03Z' }
+  }));
+  await fs.writeFile(path.join(root, '.runtime', 'updates', 'result.json'), JSON.stringify({
+    jobId: 'up-old', ok: false, error: '上一轮失败'
+  }));
+  const m = await new SelfUpdateManager({ root, version: '1.0.0', fetchImpl: async () => new Response('{}'), config: { selfUpdate: { autoCheck: false } } }).load();
+  const s = await m.summary();
+  assert.equal(s.job.phase, 'error');
+  assert.match(s.job.error, /成功凭据/);
+  assert.equal(s.lastResult.ok, false);
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test('自更新：同版本覆盖重启后用资产时间推进安装基线', async () => {
+  const root = await setup('1.0.0');
+  await fs.mkdir(path.join(root, '.runtime', 'updates'), { recursive: true });
+  await fs.writeFile(path.join(root, 'config/self-update.json'), JSON.stringify({
+    flavor: 'green',
+    autoCheck: false,
+    installedAt: '2026-12-20T00:00:00Z',
+    job: { id: 'up-same', phase: 'restarting', fromVersion: '1.0.0', version: '1.0.0', assetUpdatedAt: '2026-12-22T08:39:03Z', progress: 98 },
+    latest: { version: '1.0.0', assetUpdatedAt: '2026-12-22T08:39:03Z' }
+  }));
+  await fs.writeFile(path.join(root, '.runtime', 'updates', 'result.json'), JSON.stringify({
+    jobId: 'up-same', ok: true, version: '1.0.0', finishedAt: '2026-12-22T08:41:00Z'
+  }));
+  const m = await new SelfUpdateManager({ root, version: '1.0.0', fetchImpl: async () => new Response('{}'), config: { selfUpdate: { autoCheck: false } } }).load();
+  const s = await m.summary();
+  assert.equal(s.job.phase, 'done');
+  assert.equal(s.lastResult.ok, true);
+  assert.ok(Date.parse(s.installedAt) >= Date.parse('2026-12-22T08:39:03Z'));
+  assert.equal(s.updateAvailable, false);
   await fs.rm(root, { recursive: true, force: true });
 });
 
@@ -214,7 +311,7 @@ test('自更新：重启后版本已变，不被上一轮 result 卡在 restarti
   await fs.writeFile(path.join(root, 'config/self-update.json'), JSON.stringify({
     flavor: 'green',
     autoCheck: false,
-    job: { id: 'up-new', phase: 'restarting', version: '1.0.1', progress: 98 },
+    job: { id: 'up-new', phase: 'restarting', fromVersion: '1.0.0', version: '1.0.1', progress: 98 },
     latest: { version: '1.0.1' }
   }));
   await fs.writeFile(path.join(root, '.runtime', 'updates', 'result.json'), JSON.stringify({

@@ -28,6 +28,9 @@ const DEFAULT_MIRRORS = [
 ];
 const PROBE_TIMEOUT_MS = 4_000;
 const PROBE_BYTES = 512 * 1024;
+// 同版本覆盖发布：打包完成到上传资产通常有几分钟间隔，给 10 分钟宽限，
+// 避免刚装完新包又立刻提示“有更新”。
+const OVERWRITE_GRACE_MS = 10 * 60 * 1000;
 
 function isGithubAsset(url) {
   try {
@@ -78,15 +81,26 @@ function parsePublicAssets(html) {
   const digests = new Map();
   const digestRe = /aria-label="Copy to clipboard digest for ([^"]+)"[^>]*value="(sha256:[a-f0-9]{64})"/gi;
   for (let m; (m = digestRe.exec(html));) digests.set(m[1], m[2]);
+  // GitHub 资产页每个 zip 后跟一个 <relative-time datetime="...">；按出现顺序对齐。
+  const times = [];
+  const timeRe = /<relative-time[^>]*datetime="([^"]+)"/gi;
+  for (let m; (m = timeRe.exec(html));) times.push(m[1]);
   const assets = [];
   const seen = new Set();
   const hrefRe = /href="([^"]*\/releases\/download\/[^"]+\/([^"/]+\.zip))"/gi;
-  for (let m; (m = hrefRe.exec(html));) {
+  let index = 0;
+  for (let m; (m = hrefRe.exec(html)); index += 1) {
     const name = m[2];
     if (seen.has(name)) continue;
     seen.add(name);
     const url = /^https?:\/\//i.test(m[1]) ? m[1] : `https://github.com${m[1].startsWith('/') ? '' : '/'}${m[1]}`;
-    assets.push({ name, size: 0, digest: digests.get(name) || '', browser_download_url: url });
+    assets.push({
+      name,
+      size: 0,
+      digest: digests.get(name) || '',
+      updated_at: times[index] || '',
+      browser_download_url: url
+    });
   }
   return assets;
 }
@@ -136,6 +150,7 @@ export class SelfUpdateManager {
       autoCheck: conf.autoCheck !== false,
       autoApply: conf.autoApply === true,
       flavor: conf.flavor || '',
+      installedAt: '',
       job: null,
       lastResult: null,
       history: []
@@ -154,12 +169,50 @@ export class SelfUpdateManager {
       };
     }
     if (!this.state.flavor) this.state.flavor = await this.detectFlavor();
+    // 安装基线时间：包内 build-info.json 优先；老包没有 build-info 时退回
+    // package.json / src/index.js 的 mtime。保留状态里的更晚时间，兼容手工覆盖安装。
+    const detected = await this.#detectInstalledAt();
+    if (!this.state.installedAt || Date.parse(detected) > Date.parse(this.state.installedAt)) {
+      this.state.installedAt = detected;
+    }
     await this.#reconcile();
+    await this.#save().catch(() => {});
     return this;
   }
 
   async #save() {
     await writeJsonAtomic(this.stateFile, this.state);
+  }
+
+  /** 安装基线：优先用包内 build-info.json 的构建时间，老包退回关键文件 mtime。 */
+  async #detectInstalledAt() {
+    const info = await fs.readFile(path.join(this.root, 'build-info.json'), 'utf8').then(JSON.parse).catch(() => null);
+    const infoAt = Date.parse(info?.builtAt || '');
+    const candidates = [Date.parse(this.state.installedAt || '')].filter(Number.isFinite);
+    if (Number.isFinite(infoAt)) {
+      // 有新包自带的构建时间就信它；文件 mtime 会被解压/拷贝刷新，不能混入。
+      candidates.push(infoAt);
+    } else {
+      for (const rel of ['package.json', 'src/index.js']) {
+        const st = await fs.stat(path.join(this.root, rel)).catch(() => null);
+        if (st?.mtimeMs) candidates.push(st.mtimeMs);
+      }
+    }
+    return candidates.length ? new Date(Math.max(...candidates)).toISOString() : new Date(0).toISOString();
+  }
+
+  /** 同版本但上游资产更新时间晚于本地安装时间（留 10 分钟宽限）才算可覆盖。 */
+  #overwriteAvailable(latest) {
+    if (!latest || compareVersions(latest.version, this.version) !== 0) return false;
+    const remote = Date.parse(latest.assetUpdatedAt || latest.publishedAt || '');
+    const local = Date.parse(this.state.installedAt || '');
+    return Number.isFinite(remote) && Number.isFinite(local) && remote > local + OVERWRITE_GRACE_MS;
+  }
+
+  #canApply(latest) {
+    const cmp = compareVersions(latest?.version, this.version);
+    if (cmp > 0) return true;
+    return cmp === 0 && this.#overwriteAvailable(latest);
   }
 
   async detectFlavor() {
@@ -184,14 +237,33 @@ export class SelfUpdateManager {
     const resultFile = path.join(this.updateRoot, 'result.json');
     const result = await fs.readFile(resultFile, 'utf8').then(JSON.parse).catch(() => null);
     if (cleanVersion(this.version) === cleanVersion(job.version)) {
-      // 版本已经对上就是成功了：即使 result.json 还是上一轮的残留，也不能让界面永远停在「重启中」。
+      // 正常升版：目标版本已经跑起来，就是替换成功。
+      // 同版本覆盖：版本号本来就不变，必须拿本轮 result.json 的成功凭据，
+      // 否则更新进程还没换文件、服务先起来时会被误判成成功。
+      const overwrite = job.fromVersion && cleanVersion(job.fromVersion) === cleanVersion(job.version);
+      const proof = result && result.jobId === job.id && result.ok === true;
+      if (overwrite && !proof) {
+        this.state.job = {
+          ...job,
+          phase: 'error',
+          error: '没有找到本轮替换成功凭据，服务可能提前重启；请重新执行更新',
+          message: '覆盖更新未确认',
+          updatedAt: now()
+        };
+        this.state.lastResult = { ok: false, version: job.version, error: '缺少本轮成功凭据', at: now() };
+        await this.#save();
+        return;
+      }
       this.state.job = { ...job, phase: 'done', progress: 100, message: '更新完成，服务已重启', updatedAt: now() };
       this.state.lastResult = result && result.jobId === job.id ? result : { ok: true, version: job.version, at: now() };
+      // 覆盖更新版本号不变，用资产时间推进本地基线；但不能把 build-info 更新的安装时间往回拨。
+      const marks = [Date.parse(this.state.installedAt || ''), Date.parse(job.assetUpdatedAt || '')].filter(Number.isFinite);
+      if (marks.length) this.state.installedAt = new Date(Math.max(...marks)).toISOString();
       this.state.latest = this.state.latest ? { ...this.state.latest, applied: true } : this.state.latest;
       await this.#save();
       return;
     }
-    if (result && result.ok === false) {
+    if (result && result.jobId === job.id && result.ok === false) {
       this.state.job = { ...job, phase: 'error', error: result.error || '更新失败', updatedAt: now() };
       this.state.lastResult = result;
       await this.#save();
@@ -211,14 +283,18 @@ export class SelfUpdateManager {
 
   async summary() {
     const latest = this.state.latest;
-    const available = Boolean(latest && compareVersions(latest.version, this.version) > 0);
+    const newer = Boolean(latest && compareVersions(latest.version, this.version) > 0);
+    const overwrite = this.#overwriteAvailable(latest);
+    const available = newer || overwrite;
     const latestStatus = !latest
       ? 'unknown'
-      : available
+      : newer
         ? 'newer'
-        : compareVersions(latest.version, this.version) === 0
-          ? 'same'
-          : 'older';
+        : overwrite
+          ? 'overwrite'
+          : compareVersions(latest.version, this.version) === 0
+            ? 'same'
+            : 'older';
     return {
       currentVersion: this.version,
       flavor: this.state.flavor,
@@ -227,6 +303,8 @@ export class SelfUpdateManager {
       htmlUrl: latest?.htmlUrl || `https://github.com/${this.repo.owner}/${this.repo.repo}/releases`,
       latest,
       latestStatus,
+      overwriteAvailable: overwrite,
+      installedAt: this.state.installedAt || '',
       updateAvailable: available,
       checkedAt: this.state.checkedAt || '',
       autoCheck: this.state.autoCheck !== false,
@@ -322,6 +400,7 @@ export class SelfUpdateManager {
         name: assetName,
         size: 0,
         digest: '',
+        updated_at: '',
         browser_download_url: `https://github.com/${this.repo.owner}/${this.repo.repo}/releases/download/v${tag}/${assetName}`
       }];
     }
@@ -365,6 +444,7 @@ export class SelfUpdateManager {
         digestMissing: !String(asset.digest || '').startsWith('sha256:'),
         source: fallback || 'api',
         url: asset.browser_download_url || asset.url,
+        assetUpdatedAt: asset.updated_at || '',
         publishedAt: data.published_at || '',
         htmlUrl: data.html_url || `https://github.com/${this.repo.owner}/${this.repo.repo}/releases/tag/${data.tag_name || tag}`,
         body: String(data.body || '').slice(0, 4_000),
@@ -432,14 +512,14 @@ export class SelfUpdateManager {
     let dir = '';
     try {
       let latest = this.state.latest;
-      if (!latest || compareVersions(latest.version, this.version) <= 0) {
+      if (!latest || !this.#canApply(latest)) {
         this.busy = false;
         await this.check();
         this.busy = true;
         latest = this.state.latest;
       }
       if (!latest) throw new Error('没有可用的 Release 信息');
-      if (compareVersions(latest.version, this.version) <= 0) {
+      if (!this.#canApply(latest)) {
         await this.#progress(job, { phase: 'done', progress: 100, message: '已经是最新版本' }, true);
         this.busy = false;
         return;
@@ -447,6 +527,7 @@ export class SelfUpdateManager {
       Object.assign(job, {
         version: latest.version,
         assetName: latest.assetName,
+        assetUpdatedAt: latest.assetUpdatedAt || '',
         total: latest.size,
         phase: 'downloading',
         message: `正在下载 ${latest.assetName}`
@@ -739,9 +820,9 @@ export class SelfUpdateManager {
       this.timer = null;
       try {
         await this.check();
-        if (this.state.autoApply && this.state.latest && compareVersions(this.state.latest.version, this.version) > 0) {
+        if (this.state.autoApply && this.#canApply(this.state.latest)) {
           const last = this.state.lastResult;
-          // 失败后下个周期允许重试；成功后同版本不再重复更新。
+          // 失败后下个周期允许重试；成功后同一次资产不再重复更新。
           if (!last || last.version !== this.state.latest.version || last.ok === false) await this.apply();
         }
       } catch (err) {

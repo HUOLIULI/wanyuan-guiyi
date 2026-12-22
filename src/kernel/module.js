@@ -524,6 +524,7 @@ export class ServiceModule extends BaseModule {
           mediaType: def.mediaType,
           group: def.group,
           channel: def.channel,
+          searchable: def.searchable !== false,
           enabled: true
         });
         if (!this.sourceIds.includes(id)) this.sourceIds.push(id);
@@ -537,6 +538,7 @@ export class ServiceModule extends BaseModule {
         url: api,
         group: def.group,
         channel: def.channel,
+        searchable: def.searchable !== false,
         module: this.id,
         pack: this.id,
         enabled: true

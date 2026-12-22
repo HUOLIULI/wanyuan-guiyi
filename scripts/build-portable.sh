@@ -50,6 +50,8 @@ if [ "$NO_SOURCES" = "0" ] && [ -d examples ]; then cp -r examples "$APP/"; fi
 [ -d jx ] && cp -r jx "$APP/" || true
 cp -r install "$APP/"
 cp package.json package-lock.json "$APP/" 2>/dev/null || cp package.json "$APP/"
+# 构建时间随包走：同版本覆盖发布时，自更新靠它区分新构建。
+printf '{"version":"%s","builtAt":"%s"}\n' "$VER" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$APP/build-info.json"
 [ -f README.md ] && cp README.md "$APP/"
 [ -f 使用说明.md ] && cp 使用说明.md "$APP/"
 [ -f CHANGELOG.md ] && cp CHANGELOG.md "$APP/"
@@ -157,15 +159,22 @@ for (const f of ['modules.json', 'channels.json']) {
         if (fs.existsSync(path.join(dir, name, 'manifest.json'))) ids.push(name);
       }
     }
-    // 通用应用（jdd / danmu / music / musicbox / hongguo）没有 manifest，只有 app.json；
-    // 漏掉它们，出厂配置会把四个子服务全判成「没装」，装完只剩一个空壳。
+    // 通用应用（jdd / danmu / music / musicbox / hongguo / duoju / pikpak）没有 manifest，只有 app.json；
+    // 漏掉它们，出厂配置会把子服务全判成「没装」，装完只剩一个空壳。
+    // 同时读取 autostart/channel：声明「默认不启动」或「成人」的应用，出厂必须是关的，
+    // 否则首次启动会绕过 app.json 直接拉起（PikPak 这类成人源尤其不能漏）。
+    const appOff = new Set();
     for (const base of ['apps/builtin', 'apps/local']) {
       const dir = path.join(root, base);
       if (!fs.existsSync(dir)) continue;
       for (const name of fs.readdirSync(dir)) {
         const f = path.join(dir, name, 'app.json');
         if (!fs.existsSync(f)) continue;
-        try { const d = JSON.parse(fs.readFileSync(f, 'utf8')); if (d.id) ids.push(d.id); } catch {}
+        try {
+          const d = JSON.parse(fs.readFileSync(f, 'utf8'));
+          if (d.id) ids.push(d.id);
+          if (d.id && (d.autostart === false || String(d.channel || '').toLowerCase() === 'adult')) appOff.add(d.id);
+        } catch {}
       }
     }
     const modules = {};
@@ -174,8 +183,8 @@ for (const f of ['modules.json', 'channels.json']) {
       const sourceModules = new Set(['packs-cn', 'adult', 'music', ...moduleManaged]);
       modules[id] = {
         installed: true,
-        // 只有成人模块默认关，其余内置模块首次启动即可用
-        enabled: id !== 'adult' && !(noSources && sourceModules.has(id)),
+        // 成人模块与声明 autostart:false 的应用默认关，其余内置模块首次启动即可用
+        enabled: id !== 'adult' && !appOff.has(id) && !(noSources && sourceModules.has(id)),
         origin: 'builtin',
       };
     }
@@ -233,7 +242,9 @@ if (fs.existsSync(hsrc)) {
   parse: {
     let data;
     try { data = JSON.parse(fs.readFileSync(hsrc, 'utf8')); } catch { break parse; }
-    const ids = new Set(kept.map((x) => x.id));
+    // 模块源自带 app.json 声明，运行时才登记，不在 repo.json 里；
+    // 若只按 repo 源过滤，多聚/PikPak 的体检证据会被丢掉，首装 T4 就不出源。
+    const ids = new Set([...kept.map((x) => x.id), ...Object.keys(data.sources || {})]);
     const picked = {};
     for (const [id, row] of Object.entries(data.sources || {})) if (ids.has(id)) picked[id] = row;
     fs.mkdirSync(path.join(app, '.runtime'), { recursive: true });

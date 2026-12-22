@@ -196,6 +196,9 @@ export function normalizeManifest(raw = {}, { dir = '', origin = '' } = {}) {
               engine: String(s.engine || 'tvbox-json'),
               api: String(s.api || s.url),
               mediaType: String(s.mediaType || 'video'),
+              // 子服务自带的接口不保证支持搜索（多聚影院、部分聚合 API 只给列表）；
+              // 清单显式写 false 时，T4 不要给壳子一个按下去必空的搜索入口。
+              searchable: s.searchable !== false,
               channel: ['pure', 'adult'].includes(String(s.channel || '').toLowerCase())
                 ? String(s.channel).toLowerCase()
                 : channel,

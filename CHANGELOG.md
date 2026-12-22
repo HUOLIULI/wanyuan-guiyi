@@ -1,5 +1,14 @@
 ## 1.2.2（2026-12-22）
 
+- 新增「多聚三合一」模块 `duoju`：把多聚短剧、多聚阅听、MusicK 三套 Go 项目收敛为一个后端进程。MusicK 的 146 条路由严格包含另外两套的 129 条，因此只保留 MusicK 作为唯一后端，三套前端按 `/drama/`、`/read/`、`/music/` 挂载；`/` 是赛博霓虹三合一入口。前端写死的 `location.origin` 在构建期由 `scripts/patch-duoju-web.mjs` 改成带 `/m/duoju` 前缀的基址，桥接后 API 不再打回主站根路径；x64 / arm64 由 `scripts/build-duoju.sh` 一次构建。
+- 新增 `duoju` CMS 适配层 `src/server/routes/duoju.js`：影院 `/api/cinema/*`、剧场 `/api/theatre/*` 翻译成 `ac=list/detail`，向总源池注入「多聚影院」「多聚剧场」两条 T4 源。列表分页使用上游 `total/pagecount`，12 秒缓存按请求基址隔离；详情没有分集时不再伪造「正片」，避免壳子点开必 404。`normalizeManifest` / `syncServiceSources` / T4 能力判定补上 `searchable` 透传，实测多聚影院 `searchable=0`、多聚剧场 `searchable=1`。
+- 新增 `pikpak` 应用：把上游 Python `t4api.py` 移植成 Node 标准库服务，保留苹果 CMS/T4 的 list/detail/search、`/tvbox`、`/go` 跳转和 `/refresh`；4217 条数据随包，启动只读本地、不联网，搜索串与分类计数预计算，`byId` 用 Map 做 O(1)。播放地址是 PikPak 分享页而不是 m3u8/mp4 直链，源声明按网页/客户端处理；页面链接改为同源 `/m/pikpak/...` 前缀，HTML 转义补单引号，缓存损坏自动回退内置数据。
+- 成人闸门补 P0：`host.syncChannels` 只认专门的 `adult` 模块，不再让 PikPak 这类 `channel=adult` 业务模块抢到「圣人模块」身份；闸门关闭时 `/m/pikpak/`、`/t4-adult.json` 与成人模块 WebSocket 统一 403 `ADULT_CLOSED`。`build-portable.sh` / `build-plugin.sh` 读取 `autostart:false` 与 `channel:adult`，出厂一律关闭 PikPak，不再绕过清单首启。
+- 合并聚多多重叠并提取长尾接口：`jdd` 的「聚多多短剧 / 七猫 / 百度 / 西饭」4 条 T4 源全部是 duoju 剧场 13 个平台的子集，已摘除；新增一条 `聚多多·长尾` T4 源，只收多聚没有、且实测列表/详情/播放都通的橙果、星星、薏米三个平台（`/jdd/cms?multi=1`，3 个 class）。另外修复长尾平台默认分类被硬传 `all` 导致 25 个平台空列表的问题；其余平台仍保留在 `/m/jdd/` 网页，JDD 默认启动以承载该源。实测 `/t4.json` 306 条，`聚多多·长尾` 在列；橙果/星星返回 HLS、薏米返回 MP4。
+- 修复首装不出源：模块源在运行时才由 `app.json` 登记，旧打包只按 `repo.json` 过滤 `health.json`，会把多聚/PikPak 的体检证据丢掉。`build-portable.sh` / `build-plugin.sh` 改为保留模块源健康行；绿色包首装 `/t4.json` 实测 306 条，多聚影院/剧场与聚多多长尾在列；开启成人后 `/t4-adult.json` 3 条，PikPak 在列。
+- 回归：`npm test` 338/338；`npm run lint` 275 个文件；`npm run arch` 375 条跨层 import / 11 个模块；`npm run ui` 340 个 id / 301 处引用 / 111 条接口对 183 条路由。新增 `test/duoju-cms.test.js`（分页、无分集、searchable）与 `test/pikpak-t4.test.js`（列表/详情/搜索/302/TVBox/页面转义）。绿色包 `/t4.json` 306 条，聚多多长尾 3 类。
+
+- 应用内更新支持同版本覆盖发布：包内新增 `build-info.json`（`version` + `builtAt`），更新器以构建时间/安装时间为本地基线，对比 Release 资产 `updated_at`；同版本但远端资产晚于本地 10 分钟以上时显示「可覆盖更新」，允许下载、校验、替换并重启，版本号不变也能更新。GitHub API 限流走公开资产页时同步解析 `relative-time` 时间。补充同版本可覆盖、宽限期、重启后基线推进等 4 条用例；`npm test` 333/333。
 - 管理台「自动化」「更新」合并为「系统 / 自动化与更新」：定时作业、应用内更新、更新策略与内置音乐音源同页；旧深链 `#update` 仍落到合并页。
 - 造源类型统一为 T4 出口：管理台提供 **T4 / JavaScript（drpy3）**、**T4 / JSON（采集规则）**、**T4 / Python（BaseSpider）**；新增 Python 造源器与 `site-sample` 共用站点样本采集，三种类型都真实跑 search→detail，JS / Python 再验 play 后才入库。管理台默认 `drpy3`；API 不传 `engine` 时仍保留 `legado` 兼容默认。
 - 新增 `test/ai-py-maker.test.js`：用本地站点和 mock 模型真实跑 Python 源的搜索、详情、播放；`npm test` 329/329。
