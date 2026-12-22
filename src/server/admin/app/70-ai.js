@@ -117,7 +117,7 @@
     var url = $('#makeUrl').value.trim();
     if (!url) return toast('先填站点地址', true);
     busy(makeBtn, true); toast('探测中，约 10~40 秒');
-    var engine = ($('#makeEngine') && $('#makeEngine').value) || 'legado';
+    var engine = ($('#makeEngine') && $('#makeEngine').value) || 'drpy3';
     api('/api/v1/ai/make', { method: 'POST', body: { url: url, engine: engine, keyword: $('#makeKw').value || '测试', register: true } })
       .then(function(r){
         log('造源：' + url, r);

@@ -106,7 +106,7 @@
       { g: '系统', label: '扫描新项目', hint: '登记 apps/local 下的 Node 项目', keys: 'scan project 扫描 模块', run: function(){ showTab('modules'); later('#btnModScan'); } },
       { g: '系统', label: '全部启动模块', hint: '启动所有已登记模块', keys: 'start all 启动 模块', run: function(){ showTab('modules'); later('#btnModStartAll'); } },
       { g: '接入', label: '查看接入地址', hint: 'T4 / DSPlayer / 模块入口', keys: 'api route 接口 出口 t4 dsplayer', run: function(){ showTab('api'); } },
-      { g: '系统', label: '查看自动化', hint: '定时体检与恢复作业', keys: 'auto cron 自动化 定时', run: function(){ showTab('auto'); } },
+      { g: '系统', label: '查看自动化与更新', hint: '定时体检、恢复作业与本体更新', keys: 'auto cron 自动化 更新 update 定时', run: function(){ showTab('auto'); } },
       { g: '外观', label: '极光主题', hint: '冷青 + 电紫，默认', keys: 'theme aurora 极光 主题', run: function(){ applySkin('aurora'); } },
       { g: '外观', label: '黑金主题', hint: '炭黑 + 香槟金', keys: 'theme obsidian gold 黑金 主题', run: function(){ applySkin('obsidian'); } },
       { g: '外观', label: '霓虹主题', hint: '深黑 + 酸绿 / 电蓝', keys: 'theme neon 霓虹 主题', run: function(){ applySkin('neon'); } }

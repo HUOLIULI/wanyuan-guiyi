@@ -6,12 +6,10 @@
  * 跑首页/搜索/详情/播放。只有 L3 拿到内容才允许入库，避免“生成了代码”就报成功。
  */
 import { HttpClient, hostLabel } from '../core/http.js';
-import { resolveUrl } from '../core/text.js';
 import { AppError, ErrorCode } from '../core/errors.js';
-import { analyzeList, detectSearchForm, guessSearchUrls } from './detect.js';
-import { parseSearchRequest, fillSearchRequest } from '../adapters/legado/search-request.js';
 import { aiSettings, chatJsonResult } from './provider.js';
 import { probeEntry } from '../repo/probe.js';
+import { clip, cleanHtml, discover, probePass } from './site-sample.js';
 
 export const DRPY_MAKE_PROMPT = `你是 drpy-node 源工程师。严格按内置技能工作：先判站点，再定建源路线，最后用真实链路验证。
 只输出 JSON，不要 Markdown 代码围栏，不要解释。输出结构：
@@ -37,71 +35,6 @@ export default {
 - play 返回的 url 必须是真实直链或可交给壳子解析的地址；不能把 play.html 当播放地址。
 - 不要编造选择器；所有选择器必须来自给定 HTML 样本。站点需要登录/验证码/纯 JS 渲染时，直接返回 {"blocked":"原因"}，不要硬写。`;
 
-function clip(text, max = 6_000) {
-  return String(text || '').slice(0, max);
-}
-
-/** 去掉脚本/样式，保留结构；模型看 HTML 比看整页 JS 更省 token。 */
-function cleanHtml(html, max = 6_000) {
-  return clip(
-    String(html || '')
-      .replace(/<script\b[\s\S]*?<\/script>/gi, '')
-      .replace(/<style\b[\s\S]*?<\/style>/gi, '')
-      .replace(/<!--[\s\S]*?-->/g, '')
-      .replace(/\s{2,}/g, ' '),
-    max
-  );
-}
-
-function fillTemplate(template, keyword, page = 1) {
-  const kw = encodeURIComponent(keyword);
-  return String(template || '')
-    .replace(/\*\*/g, kw)
-    .replace(/\{\{?\s*(?:key|wd|word)\s*\}?\}/gi, kw)
-    .replace(/\{\{?\s*(?:page|pg)\s*\}?\}/gi, String(page));
-}
-
-async function fetchTemplate(http, template, base, keyword) {
-  const request = fillSearchRequest(parseSearchRequest(fillTemplate(template, keyword)), { keyword, page: 1 });
-  const target = resolveUrl(base, request.url);
-  const res = request.method === 'POST'
-    ? await http.post(target, request.body, { headers: request.headers })
-    : await http.get(target, { headers: request.headers });
-  return { res, target, method: request.method };
-}
-
-async function discover(http, { base, homeHtml, keyword, searchUrl = '', logger = null }) {
-  const templates = [];
-  const push = (value) => {
-    const text = String(value || '').trim();
-    if (text && !templates.includes(text)) templates.push(text);
-  };
-  push(searchUrl);
-  const form = detectSearchForm(homeHtml, base);
-  push(form?.template);
-  for (const value of guessSearchUrls(base)) push(value);
-
-  const attempts = [];
-  let homeGroups = analyzeList(homeHtml, base);
-  for (const template of templates.slice(0, 8)) {
-    try {
-      const { res, target, method } = await fetchTemplate(http, template, base, keyword);
-      const groups = analyzeList(res.text, res.url);
-      attempts.push({ template, target, method, groups: groups.length, sample: groups[0]?.sample?.title || '' });
-      if (groups.length) return { template, html: res.text, pageUrl: res.url, group: groups[0], groups, attempts };
-    } catch (err) {
-      attempts.push({ template, error: err.message });
-      logger?.warn?.('drpy 造源搜索样本失败', { template, error: err.message });
-    }
-  }
-
-  // 没有搜索入口时，首页本身可能就是分类/列表页；允许用它做样本。
-  if (homeGroups.length) {
-    return { template: '', html: homeHtml, pageUrl: base, group: homeGroups[0], groups: homeGroups, attempts };
-  }
-  return { template: '', html: homeHtml, pageUrl: base, group: null, groups: [], attempts };
-}
-
 function parseCandidate(data, { name, base }) {
   if (!data || typeof data !== 'object') return null;
   if (data.blocked) return { blocked: String(data.blocked) };
@@ -111,13 +44,6 @@ function parseCandidate(data, { name, base }) {
   if (!code || !/export\s+default/.test(code)) return null;
   if (!/async\s+home\s*\(/.test(code) && !/home\s*[:(]/.test(code)) return null;
   return { code, title, host, notes: String(data.notes || '').slice(0, 300) };
-}
-
-function probePass(report) {
-  const detail = report?.detail || {};
-  const hasDetail = Number(detail.lines || 0) > 0 || Number(detail.chapters || 0) > 0 || Number(detail.contentLength || 0) > 0;
-  const hasPlayable = Boolean(detail.playUrl) || Number(detail.contentLength || 0) > 0;
-  return ['alive', 'slow'].includes(report?.status) && Number(report?.count || 0) > 0 && hasDetail && hasPlayable;
 }
 
 /**

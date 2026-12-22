@@ -306,7 +306,7 @@
     if (ev.key === 'Escape') document.querySelectorAll('details.advmenu[open]').forEach(function(d){ d.open = false; });
   });
 
-  var SYSTEM_TABS = { modules: 1, auto: 1, update: 1 };
+  var SYSTEM_TABS = { modules: 1, auto: 1 };
   // 顶层只留「源 / 接入 / 系统」：
   //   - 源池是唯一源清单，阅读源、影视源、直播降为“单条源详情”，不再与源池并列；
   //   - 接入是 T4 / DSPlayer 地址与模块入口；
@@ -315,21 +315,23 @@
   var HUB_PARENT = { sources: 'pool', ai: 'pool', tv: 'pool', tvbox: 'pool' };
   var SOURCE_HUBS = { pool: 1, ai: 1 };
 
-  /** 全局页签切换：系统三页共用一个顶层入口，不再让「模块/接口/自动化」各占一格。 */
+  /** 全局页签切换：系统只保留「模块」和「自动化与更新」两个二级页。 */
   var VIEW_META = {
     pool: { k: '01 / SOURCE INDEX', title: '全部源', desc: '所有格式的源只在这一张表：导入、启停、分类、体检、凭证都在行内完成。', short: '一张表管全部源' },
     sources: { k: '01 / SOURCE · SYNC', title: '源仓库', desc: '从上游拉源，去重、探活后写回同一份源池；阅读源不再单独列一张表。', short: '上游源仓库' },
     tvbox: { k: '01 / SOURCE · CINEMA', title: '源详情 / 影视源', desc: '影视源详情；猫源按包管理，CMS / drpy 单源在下方列表。', short: '影视源详情' },
     tv: { k: '01 / SOURCE · LIVE', title: '源详情 / 直播', desc: '从源池点「管理」进入的直播源详情；上游、频道与测速都在这里。', short: '直播源详情' },
     ai: { k: '01 / SOURCE · MAINTAIN', title: '维护', desc: '体检、分类、修源、造源、仓库与清理；所有维护动作回写同一份源池。', short: '维护同一份源池' },
-    modules: { k: '03 / SYSTEM', title: '系统 / 模块', desc: '只管模块启停、上游更新和自动化；不再和接口地址混在一页。', short: '模块生命周期' },
+    modules: { k: '03 / SYSTEM', title: '系统 / 模块', desc: '只管模块启停和上游更新；定时作业与本体更新在「自动化与更新」页。', short: '模块生命周期' },
     api: { k: '02 / ACCESS', title: '接入', desc: '给 DSPlayer 的一条 T4 地址为主；TVBox/Legado 只作兼容导出。', short: 'T4 / DSPlayer' },
-    auto: { k: '03 / SYSTEM', title: '系统 / 自动化', desc: '内置调度器；定时体检、分类归位和恢复都在这里。', short: '定时作业' },
-    update: { k: '03 / SYSTEM', title: '系统 / 更新', desc: '应用内检查、下载、校验、备份、替换与重启；不用再去仓库手动下载。', short: '本体与音源更新' }
+    auto: { k: '03 / SYSTEM', title: '系统 / 自动化与更新', desc: '一页管定时作业、应用内更新和内置音源：体检、分类归位、恢复与本体升级都在这里。', short: '定时作业与本体更新' },
+    update: { k: '03 / SYSTEM', title: '系统 / 自动化与更新', desc: '旧「更新」入口已并入自动化页；应用内检查、下载、校验、备份、替换与重启仍在同一页。', short: '并入自动化页' }
   };
   function showTab(tab, opts){
     opts = opts || {};
     if (!tab || tab === 'system') tab = 'modules';
+    // 「更新」已并入「自动化与更新」：旧深链 #update 继续可用，但只落这一页。
+    if (tab === 'update') tab = 'auto';
     // 从导航进影视源默认看列表；goPool() 会在这之后设置单条详情。
     if (tab === 'tvbox' && !opts.keepDetail) state.tbDetail = '';
     var sys = !!SYSTEM_TABS[tab];
@@ -360,6 +362,11 @@
     document.querySelectorAll('.view').forEach(function(v){ v.classList.remove('on'); });
     var view = $('#view-' + tab);
     if (view) view.classList.add('on');
+    // 更新内容保留独立 section（利于旧脚本与轮询），但和自动化同页显示。
+    if (tab === 'auto') {
+      var updView = $('#view-update');
+      if (updView) updView.classList.add('on');
+    }
     var sysBar = $('#sysBar');
     if (sysBar) sysBar.classList.toggle('hidden', !sys);
     if (sys) document.querySelectorAll('#sysSub button').forEach(function(b){
@@ -377,8 +384,7 @@
     if (tab === 'tv' && typeof loadTv === 'function') loadTv();
     if (tab === 'tvbox') { loadCat(); renderTvboxSources(); }
     if (tab === 'modules') loadModules();
-    if (tab === 'auto') loadAuto();
-    if (tab === 'update' && typeof loadUpdate === 'function') loadUpdate();
+    if (tab === 'auto') { loadAuto(); if (typeof loadUpdate === 'function') loadUpdate(); }
     // 源池有自己的 KPI，顶部那排通用指标收起来；系统页也不看源指标
     var boardMap = { sources: '__none__', tvbox: '__none__', tv: '__none__', ai: 'tools', api: '__none__', pool: '__none__' };
     showBoardCards(boardMap[tab] || (sys ? '__none__' : 'tools'));

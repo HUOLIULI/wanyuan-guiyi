@@ -1,3 +1,9 @@
+## 未发布
+
+- 管理台「自动化」「更新」合并为「系统 / 自动化与更新」：定时作业、应用内更新、更新策略与内置音乐音源同页；旧深链 `#update` 仍落到合并页。
+- 造源类型统一为 T4 出口：管理台提供 **T4 / JavaScript（drpy3）**、**T4 / JSON（采集规则）**、**T4 / Python（BaseSpider）**；新增 Python 造源器与 `site-sample` 共用站点样本采集，三种类型都真实跑 search→detail，JS / Python 再验 play 后才入库。管理台默认 `drpy3`；API 不传 `engine` 时仍保留 `legado` 兼容默认。
+- 新增 `test/ai-py-maker.test.js`：用本地站点和 mock 模型真实跑 Python 源的搜索、详情、播放；`npm test` 329/329。
+
 ## 1.2.2（2026-12-22）
 
 - 维护板块内置 `drpy-node-coder` 造源技能：把技能 `SKILL.md` 与 22 篇参考复制进 `src/ai/builtin-skills/drpy-node-coder/`，新增 `PROMPT.md` 运行提示和 `BuiltinSkills` 加载器；造源、采集规则 JSON、AI 修源三条链路都注入同一套硬约束。新增 drpy3 造源器：先抓真实首页/搜索/详情，再让模型产出 ESM，最后用真实适配器跑 search→detail→play，L3 通过才入库，最多两轮并带失败原因重试。管理台造源下拉默认 drpy3，新增「采集规则 JSON」「Legado 书源」，模型与技能区显示内置技能版本、参考篇数、体积和 sha；新增 `GET /api/v1/ai/builtin-skills` 与 `/:id`。新增 2 条用例（内置加载、本地站点 drpy3 真实 L3），`npm test` 328/328。

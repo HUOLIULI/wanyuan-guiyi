@@ -14,16 +14,16 @@ TVBox Python 源（BaseSpider）    │                        /api.php 兼容
 
 - 运行环境：Node 20+（无框架、无数据库，纯 `node:http`）
 - 依赖只有 6 个：cheerio、jsonpath-plus、xpath、@xmldom/xmldom、iconv-lite、lodash
-- 测试：`npm test` —— 本包含模块内核、分类体系、模块桥、T4 播放契约、网页前端、发现聚合、音乐/MV 前端、外部应用托管与端口收口、批量改源、源池聚合、外部接口解析、脚本解包、Python 宿主兼容、AI 源分类（无 Key 时本地规则兜底）、自动化、架构与界面接线、ZIP 解包、自更新替换/回滚回归 321 个用例；绿色包按体积约定不带 `test/`，上游完整回归套件在源码仓库
+- 测试：`npm test` —— 本包含模块内核、分类体系、模块桥、T4 播放契约、网页前端、发现聚合、音乐/MV 前端、外部应用托管与端口收口、批量改源、源池聚合、外部接口解析、脚本解包、Python 宿主兼容、AI 源分类（无 Key 时本地规则兜底）、自动化、架构与界面接线、ZIP 解包、自更新替换/回滚回归 329 个用例；绿色包按体积约定不带 `test/`，上游完整回归套件在源码仓库
 - **只开一个端口**：对外只监听 `7788`，增强服务（聚多多 / 弹幕 / 音乐同步 / 圣人）启动时各拿一个**随机回环端口**（不再固定 7790/7793/7794），经 `/m/<id>/` 桥对外；子服务随包自动起，绿色包和无源包都带齐各自 `node_modules`
 - 模块化：**一个大模块（万源套件）+ 8 个子模块**，共 9 个模块，按 内核 / 内容源 / 增强服务 / 圣人专区 分组；源管理分 **纯净 / 圣人两个出口**，子模块可一键卸载
-- 应用内自更新：管理台「系统 → 更新」从固定 GitHub Release 检查 → 下载 → 校验 SHA256 → 备份 → 独立进程替换 → 重启，按安装形态选包，保留 `config / data / .env / .runtime / apps/local`，失败自动回滚；默认只自动检查，可开自动更新
-- 音乐音源：随包念心 + 星澜聚合音源（支持汽水），启动按 id 补齐、不覆盖用户源；星澜可在更新页检查上游、更新、回滚，旧版进 `data/modules/music/source-backups/`
+- 应用内自更新：管理台「系统 → 自动化与更新」从固定 GitHub Release 检查 → 下载 → 校验 SHA256 → 备份 → 独立进程替换 → 重启，按安装形态选包，保留 `config / data / .env / .runtime / apps/local`，失败自动回滚；默认只自动检查，可开自动更新
+- 音乐音源：随包念心 + 星澜聚合音源（支持汽水），启动按 id 补齐、不覆盖用户源；星澜可在「自动化与更新」页检查上游、更新、回滚，旧版进 `data/modules/music/source-backups/`
 - 模块上游：`danmu`、`music`、`musicbox` 已绑定 GitHub 仓库，管理台可「检查上游 / 更新」；更新只替换本地没改过的文件，手机补丁与 `data/` 配置不会被覆盖。`jdd` 暂无公开同构仓库，保持未绑定。详见 `docs/15-模块上游更新.md`
 - 分类：一级 8 类（影视·短剧 / 小说·书籍 / 听书·电台 / 漫画 / 直播 / 网页·订阅 / 音源 / 圣人专区），源列表带分类筛选条，口径只有 `src/kernel/taxonomy.js` 一份
 - 模块化：五层单向依赖（core → kernel → server），`npm run arch` 检查依赖方向与模块清单，见 `docs/13-模块化地图.md`
 - 界面接线：`npm run ui` 核对页面 id、按钮落点与前端调用 ↔ 后端路由，打包前自动跑，见 `scripts/check-ui.mjs`
-- 自动化：**内置调度器**（配置备份 / 分类归位 / 自动停用死源 / 上游同步），管理台「系统 → 自动化」开关与「跑一次」，不依赖系统 cron
+- 自动化：**内置调度器**（配置备份 / 分类归位 / 自动停用死源 / 上游同步），管理台「系统 → 自动化与更新」开关与「跑一次」，不依赖系统 cron
 - 源池：管理台首屏 **全部源** 把注册源 / 直播源 / 猫源包汇成一张表，先按阅读 / 影视 / 直播分板块，猫源作为影视下的类型 chip，再按类型筛选，支持跨板块批量启停、改分类、选中体检与 AI 分类，单条「管理」会带着源 ID 落到对应板块；源维护统一进「维护」，只保留 **01 体检 / 02 修复 / 03 清理** 三条主线（分类体检、播放深检、批量修复与症状分修、清理失效源先预检后归档），巡检按体检唤醒停用源；顶部一条进度条实时显示巡检、体检、批量修复、分类扫描、清理预检的进度，模型与技能收进折叠的高级设置；上游同步支持预览差异与一键回滚
 - 外部接口：影视源详情页内置「外部接口」面板，管理嗷呜主接口 / 备用 1 / 备用 2 / 凯速 / 防失联；自动识别 PNG 尾部 base64、JSON 配置和发布页，按并集显示 88 站点 / 7 直播。`classes.dex` spider 在 Node 里不冒充可播放源，但可一键导出 TVBox / 影视仓 JSON，交给带 Android 运行时的壳子。
 - 源兼容审计：`GET /api/v1/compat` 会真初始化脚本源，区分已解包、可执行、TVBox JS spider、空钩子和初始化失败；`csp_Xxx` 假源已归档，不再进可执行清单。
@@ -154,7 +154,7 @@ apps/
 |---|---|---|
 | **统一网关** | 多种源装进一个进程，对外一套接口 | `/api/v1/*`、`/t4.json`、`/api.php` |
 | **源仓库** | 给上游地址（JSON 清单、脚本、或 yck 那种索引页），自动拉取、去重、探活、只把活源入库；站点正常但规则坏时自动修；长同步可后台跑 | `repo bootstrap` / `repo add` / `repo sync` / `/api/v1/repo/*` |
-| **AI 助手** | 给站点地址自动造源（目录入口会二次探测）；源坏了先分「站点坏 / 规则坏」，站点坏只报告，规则坏自动重建并沉淀经验；内置 `drpy-node-coder` 技能，drpy3 造源/修源按 L1/L2/L3 证据链真跑；`source.setVariable` 写的变量落盘复用 | `ai make` / `ai fix` / `ai check --triage` / `/api/v1/ai/*` |
+| **AI 助手** | 给站点地址自动造源（目录入口会二次探测）；源坏了先分「站点坏 / 规则坏」，站点坏只报告，规则坏自动重建并沉淀经验；内置 `drpy-node-coder` 技能；造源类型统一为 T4，可选 JavaScript（drpy3）/ JSON / Python，三种都真跑 search→detail，JS / Python 再验 play 后才入库；`source.setVariable` 写的变量落盘复用 | `ai make` / `ai fix` / `ai check --triage` / `/api/v1/ai/*` |
 
 ## 怎么装（两条路，按手里的机器选）
 
@@ -333,7 +333,7 @@ node src/index.js ai skills            # 看已沉淀的技能（--distill 压�
 | POST | `/repo/candidates/:fp/import`、`/ignore` | 手动入库 / 忽略 |
 | POST | `/repo/probe` | 批量探活 |
 | GET | `/ai` | AI 状态（是否接了大模型、技能统计） |
-| POST | `/ai/make` | 造源：`{url,searchUrl,name,mediaType,keyword,register,dryRun}` |
+| POST | `/ai/make` | 造源：`{url,searchUrl,name,mediaType,keyword,register,dryRun,engine}`；`engine=drpy3` / `json-rule` / `python` 均走 T4 出口 |
 | POST | `/ai/fix`、`/ai/diagnose`、`/ai/self-check` | 修源 / 诊断 / 全量体检 |
 | GET | `/ai/skills`、`POST /ai/skills/distill` | 技能库查询与压缩 |
 
@@ -394,7 +394,7 @@ wanyuan/
 │   ├── core/        http（编码/重试/Cookie）、cache、registry、gateway、model、errors
 │   ├── adapters/    legado（书/漫/订阅 + 规则引擎 + JS 桥）、drpy（沙箱+规则）、tvbox、python
 │   ├── repo/        identity（指纹）、pull（上游拉取）、probe（探活）、manager（仓库编排）
-│   ├── ai/          detect（结构识别）、generator（造源）、fixer（修源）、skills（技能库）、provider（可选大模型）
+│   ├── ai/          detect（结构识别）、generator（Legado 结构造源）、drpy-maker / py-maker（T4 脚本造源）、site-sample（站点样本）、fixer（修源）、skills（技能库）、provider（可选大模型）
 │   └── server/      app（路由/代理）、v1、repo（仓库+AI 路由）、t4、cms、admin（管理台）
 ├── vendor/          projects/（合并进来的子项目源码）、collections/（源集合）
 ├── config/          sources.json（手写）、sources.runtime.json（导入落盘）、modules.json / channels.json（模块与出口状态）

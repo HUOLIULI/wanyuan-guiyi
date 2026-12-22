@@ -75,8 +75,7 @@
     <span class="syslabel">系统</span>
     <div class="subtabs" id="sysSub">
       <button data-sys="modules" class="on">模块</button>
-      <button data-sys="auto">自动化</button>
-      <button data-sys="update">更新</button>
+      <button data-sys="auto">自动化与更新</button>
     </div>
   </div>
 
@@ -247,6 +246,12 @@
   </section>
 
   <section class="view" id="view-update">
+    <div class="bar merged-section-head">
+      <strong style="font-size:14px">更新</strong>
+      <span class="muted">应用本体 · 内置音源</span>
+      <span class="spacer"></span>
+      <span class="muted">与自动化同页</span>
+    </div>
     <div class="update-hero panel" id="updHero">
       <div class="uh-copy">
         <span class="update-kicker">SELF UPDATE / 应用内更新</span>
@@ -586,19 +591,19 @@
       </div>
 
       <div class="panel maint-card" id="maintMakePanel" style="margin-top:0">
-        <h3><span class="maint-no">AI</span>造源 <span class="muted sub">从站点生成规则</span></h3>
+        <h3><span class="maint-no">AI</span>造源 <span class="muted sub">从站点生成 T4 源</span></h3>
         <label class="fld">站点地址（首页或搜索页）</label>
         <input id="makeUrl" placeholder="https://example.com" style="width:100%"/>
-        <label class="fld">造源类型</label>
+        <label class="fld">造源类型（统一 T4 出口）</label>
         <select id="makeEngine" class="btn" style="width:100%">
-          <option value="drpy3">drpy3 脚本（内置技能引导）</option>
-          <option value="json-rule">采集规则 JSON（影视）</option>
-          <option value="legado">Legado 书源</option>
+          <option value="drpy3">T4 / JavaScript（drpy3）</option>
+          <option value="json-rule">T4 / JSON（采集规则）</option>
+          <option value="python">T4 / Python（BaseSpider）</option>
         </select>
         <label class="fld">试搜关键词</label>
         <input id="makeKw" value="测试" style="width:100%"/>
         <div class="row" style="margin-top:10px"><button class="btn primary" id="btnMake">探测结构并造源</button></div>
-        <p class="hint">内置 <b>drpy-node-coder</b> 技能：先判站点，再按 L1/L2/L3 证据链生成；drpy3 会真实跑首页/搜索/详情/播放，过了才入库。</p>
+        <p class="hint">三种产物都从同一套 T4 出口对外：JS、JSON、Python 只决定源的实现语言。造完会真实跑搜索 / 详情；JS、Python 还会验播放，拿到内容才入库。内置 <b>drpy-node-coder</b> 仍负责 JS 路线的站点判断与 L1/L2/L3 证据链。</p>
       </div>
     </div>
 

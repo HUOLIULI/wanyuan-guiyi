@@ -12,6 +12,7 @@ import { classifySources } from './classify.js';
 import { SkillBook } from './skills.js';
 import { BuiltinSkills } from './builtin-skills.js';
 import { makeDrpySource } from './drpy-maker.js';
+import { makePySource } from './py-maker.js';
 import { aiSettings } from './provider.js';
 import { pMap, probeEntry } from '../repo/probe.js';
 import { RepairQueue } from './queue.js';
@@ -78,7 +79,7 @@ export class AiService {
     };
   }
 
-  /** 造源：给站点地址，产出一份 Legado 书源或采集规则 JSON 并自检，可选直接入库。 */
+  /** 造源：给站点地址，产出 T4 可用的 JS / JSON / Python 源并自检，可选直接入库。 */
   async make({ url, searchUrl = '', name = '', mediaType = 'novel', engine = 'legado', keyword = '测试', register = true, dryRun = false } = {}) {
     if (engine === 'drpy3' || engine === 'drpy') {
       const made = await makeDrpySource({
@@ -111,6 +112,38 @@ export class AiService {
         reason: made.reason,
         engine: 'drpy3',
         skill: made.skill
+      };
+    }
+    if (engine === 'python' || engine === 'py' || engine === 'tvbox-py') {
+      const made = await makePySource({
+        url,
+        searchUrl,
+        name,
+        keyword,
+        config: this.config,
+        logger: this.logger
+      });
+      let entry = null;
+      if (made.ok && made.source && register && !dryRun) {
+        entry = await this.registry.register({
+          engine: 'tvbox-py',
+          mediaType: 'video',
+          name: made.report?.title || name || undefined,
+          raw: made.source,
+          origin: 'ai-make'
+        });
+        await this.registry.save();
+        this.gateway?.invalidate?.(entry.id);
+      }
+      return {
+        ok: Boolean(made.ok),
+        entry: entry && { id: entry.id, name: entry.name },
+        source: made.source,
+        report: made.report,
+        cause: made.cause,
+        reason: made.reason,
+        engine: 'tvbox-py',
+        runtime: 'python'
       };
     }
     if (engine === 'json-rule' || engine === 'json') {

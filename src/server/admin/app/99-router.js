@@ -5,7 +5,7 @@
     var parts = raw.split('/');
     // 源仓库归 Legado 之后，老地址 #repo 还要能打开，只是落点换成 #sources/repo
     if (parts[0] === 'repo') parts = ['sources', 'repo'];
-    // 系统三页共用顶层「系统」入口：#api / #auto 不能再靠 nav 按钮找
+    // 系统页共用顶层「系统」入口；#update 会自动并到 #auto
     if (typeof showTab === 'function') showTab(parts[0], { noHash: true });
     else {
       var btn = document.querySelector('nav button[data-tab="' + parts[0] + '"]');
