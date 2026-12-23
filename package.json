@@ -25,10 +25,12 @@
     "pack:plugin:arm64": "bash scripts/build-plugin.sh --arm64",
     "pack:green": "bash scripts/build-portable.sh",
     "arch": "node scripts/check-arch.mjs",
-    "ui": "node scripts/check-ui.mjs && node scripts/check-features.mjs",
+    "ui": "node scripts/check-ui.mjs && node scripts/check-features.mjs && node scripts/check-docs-numbers.mjs",
     "pack:nosource": "bash scripts/build-portable.sh --no-sources",
     "pack:release": "npm run pack:green && npm run pack:nosource",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "metrics": "node scripts/collect-metrics.mjs",
+    "metrics:refresh": "node scripts/collect-metrics.mjs --refresh-docs"
   },
   "dependencies": {
     "@xmldom/xmldom": "^0.9.12",

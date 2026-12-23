@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "generatedAt": "2026-12-23T11:55:37.407Z",
+  "gitHead": "65b1b14fe32d539b0cfd13923efb39e006d31022",
+  "arch": {
+    "edges": 459,
+    "modules": 11,
+    "violations": 0
+  },
+  "ui": {
+    "ids": 336,
+    "refs": 297,
+    "calls": 111,
+    "routes": 183
+  },
+  "features": {
+    "features": 190,
+    "entries": 383,
+    "actions": 377,
+    "auto": 6
+  },
+  "visibility": {
+    "defaultVisible": 58,
+    "needsExpand": 320,
+    "deepLinkOnly": 5,
+    "unreachable": 0
+  },
+  "lint": {
+    "files": 288
+  },
+  "test": {
+    "pass": 370,
+    "fail": 0,
+    "total": 370
+  }
+}
