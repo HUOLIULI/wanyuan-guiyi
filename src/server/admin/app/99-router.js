@@ -5,6 +5,12 @@
     var parts = raw.split('/');
     // 源仓库归 Legado 之后，老地址 #repo 还要能打开，只是落点换成 #sources/repo
     if (parts[0] === 'repo') parts = ['sources', 'repo'];
+    // 旧 #sources/list 是「源列表」地址；列表已并入源仓库，按同一视图渲染。
+    // hash 原样保留，不重写也不新增可见页签，旧链接不会 404 或落到空页。
+    if (parts[0] === 'sources' && parts[1] === 'list') {
+      if (typeof showTab === 'function') showTab('sources', { noHash: true });
+      return;
+    }
     // 系统页共用顶层「系统」入口；#update 会自动并到 #auto
     if (typeof showTab === 'function') showTab(parts[0], { noHash: true });
     else {
