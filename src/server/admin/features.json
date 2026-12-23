@@ -14,18 +14,18 @@
       "lintFiles": 275,
       "smoke": 14
     },
-    "features": 189,
-    "entries": 381,
-    "actionEntries": 375,
+    "features": 190,
+    "entries": 383,
+    "actionEntries": 377,
     "autoEntries": 6,
     "tableFiles": 31,
     "appFiles": 29,
     "staticPageIds": 338,
-    "apiCalls": 108,
-    "apiCallsCovered": 108,
+    "apiCalls": 109,
+    "apiCallsCovered": 109,
     "apiCallsMissing": 0,
     "backendRoutes": 183,
-    "routesWithCaller": 128,
+    "routesWithCaller": 127,
     "sharedRoutes": 18,
     "dynamicEntries": 211,
     "dynamicControlsCovered": [
@@ -61,7 +61,7 @@
     "missingCalls": 0,
     "visibility": {
       "默认可见": 53,
-      "需展开或切换": 323,
+      "需展开或切换": 325,
       "仅深链可达": 5,
       "默认隐藏实际不可达": 0
     },
@@ -70,13 +70,13 @@
     "lintFiles": 278,
     "testCases": 341,
     "current": {
-      "features": 189,
-      "entries": 381,
-      "actionEntries": 375,
+      "features": 190,
+      "entries": 383,
+      "actionEntries": 377,
       "autoEntries": 6,
       "uiIds": 338,
       "uiRefs": 299,
-      "uiCalls": 108,
+      "uiCalls": 109,
       "uiRoutes": 183,
       "archImports": 458,
       "archModules": 11,
@@ -6619,6 +6619,51 @@
           "handler": "modUninstall",
           "route": "DELETE /api/v1/modules/:id",
           "reach": "系统→模块行→更多",
+          "gen": "JS DOM",
+          "auto": false,
+          "note": "",
+          "visibility": "需展开或切换"
+        }
+      ]
+    },
+    {
+      "id": "modules.trash",
+      "domain": "系统",
+      "intent": "从回收站重装已卸载模块",
+      "route": "POST /api/v1/modules/install",
+      "service": "kernel.host.install",
+      "writes": [
+        "模块安装状态",
+        "模块包目录"
+      ],
+      "reads": [
+        "回收站模块清单",
+        "模块状态"
+      ],
+      "condition": "模块已被卸载且包仍在 .trash",
+      "notes": "卸载时包移入回收站；这里用既有安装 API 从 .trash 搬回并启用",
+      "entries": [
+        {
+          "id": "modules.trash.e1",
+          "file": "95-modules-30-render.js",
+          "line": 53,
+          "label": "重装",
+          "handler": "bindModules→modReinstall",
+          "route": "POST /api/v1/modules/install",
+          "reach": "系统→模块→回收站",
+          "gen": "JS DOM",
+          "auto": false,
+          "note": "",
+          "visibility": "需展开或切换"
+        },
+        {
+          "id": "modules.trash.e2",
+          "file": "95-modules-10-actions.js",
+          "line": 277,
+          "label": "modReinstall",
+          "handler": "modReinstall",
+          "route": "POST /api/v1/modules/install",
+          "reach": "回收站行",
           "gen": "JS DOM",
           "auto": false,
           "note": "",

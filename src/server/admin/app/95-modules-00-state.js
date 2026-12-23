@@ -34,6 +34,8 @@
           ':' + (u.status || '') + ':' + (u.latestShort || '') + ':' + (u.autoApply ? '1' : '0') + ':' + (u.conflictCount || 0) + ':' + (u.localDiff || 0));
       });
     });
+    // 回收站变化也要触发重画：否则卸载后卡片消失、再重装时列表不回来
+    (d.trash || []).forEach(function(t){ out.push('trash:' + t.id + ':' + (t.trash || '')); });
     return out.join('|');
   }
 

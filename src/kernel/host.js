@@ -13,6 +13,7 @@
  *   顺序固定：停 → 摘源 → 清数据 → 移包 → 落状态，任一步失败都不会留下半个模块。
  */
 import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { readManifest, normalizeManifest } from './manifest.js';
 import { buildAppManifest, looksLikeApp } from './apps.js';
@@ -351,6 +352,7 @@ export class ModuleHost {
       trash: report.trash,
       dir: mod.manifest.dir,
       origin: mod.manifest.origin,
+      name: mod.name,
       packs: {}
     };
     await this.#saveState();
@@ -433,8 +435,34 @@ export class ModuleHost {
 
   // ---------- 查询 ----------
 
-  list({ tree = false, includeUnsupported = false } = {}) {
-    // 平台不兼容的模块（例如 x64 上的 ARM 安卓二进制）不进默认模块树：
+  /**
+   * 回收站清单：卸载时包移进 .trash，但 modules 已经从运行树里删掉。
+   * 管理台要能给这些包一个「重装」入口，就必须把状态里的 trash 暴露出来；
+   * 只列仍有 manifest 的目录，手工删掉的空记录不制造假入口。
+   */
+  listTrash() {
+    const out = [];
+    for (const [id, st] of Object.entries(this.state.modules || {})) {
+      if (!st || st.installed || !st.trash) continue;
+      try {
+        const manifest = path.join(st.trash, 'manifest.json');
+        if (!existsSync(manifest)) continue;
+        out.push({
+          id,
+          name: st.name || id,
+          trash: st.trash,
+          dir: st.dir || '',
+          origin: st.origin || '',
+          uninstalledAt: Number(st.uninstalledAt) || 0
+        });
+      } catch {
+        /* 读不到的回收站项不展示，避免点了才发现没有包 */
+      }
+    }
+    return out.sort((a, b) => (b.uninstalledAt || 0) - (a.uninstalledAt || 0));
+  }
+
+  list({ tree = false, includeUnsupported = false } = {}) {    // 平台不兼容的模块（例如 x64 上的 ARM 安卓二进制）不进默认模块树：
     // 用户看不到一个永远启动不了的开关；换到匹配架构会自然出现。
     const rows = [...this.modules.values()]
       .map((m) => m.statusInfo())

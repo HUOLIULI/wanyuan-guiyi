@@ -44,6 +44,37 @@
       box.append(rows);
       host.append(box);
     });
+    // 回收站：卸载时包没有删，只是移出了加载根。没有这块，用户只能看到模块消失，
+    // 页面上的“可重装”就是一句空话。重装走既有 POST /modules/install。
+    var trash = d.trash || [];
+    if (trash.length) {
+      var trows = el('div', { class: 'modrows' });
+      trash.forEach(function(t){
+        var btn = el('button', { class: 'btn mini primary', text: '重装' });
+        btn.addEventListener('click', function(){ modReinstall(t, btn); });
+        var when = t.uninstalledAt ? ' · 卸载于 ' + fmtTime(t.uninstalledAt) : '';
+        trows.append(el('div', { class: 'modrow' }, [
+          el('div', { class: 'modhead' }, [
+            el('div', {}, [
+              el('b', { text: t.name || t.id }),
+              el('span', { class: 'mono muted', text: ' ' + t.id })
+            ]),
+            el('span', { class: 'badge muted', text: '已卸载' }),
+            el('span', { class: 'spacer' }),
+            btn
+          ]),
+          el('div', { class: 'modmeta muted', text: '模块包在回收站' + when + '；重装会从 .trash 搬回并尝试启用' })
+        ]));
+      });
+      host.append(el('div', { class: 'modcard' }, [
+        el('div', { class: 'modcardhead' }, [
+          el('b', { text: '回收站' }),
+          el('span', { class: 'muted', text: trash.length + ' 个可重装模块' })
+        ]),
+        el('p', { class: 'hint', text: '卸载只停服务、摘源、把包移出加载根；这里可以原样搬回来。' }),
+        trows
+      ]));
+    }
     if (!host.childNodes.length) {
       host.append(el('div', { class: 'muted', text: '没有匹配的模块' }));
     }

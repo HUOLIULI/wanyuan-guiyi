@@ -40,7 +40,9 @@ export function registerModules(router, ctx) {
       // 分类字典随接口下发：页面按同一份字典渲染，不在前端再抄一遍
       categories: CATEGORIES,
       groups: MODULE_GROUPS,
-      modules: host.list({ tree })
+      modules: host.list({ tree }),
+      // 卸载进回收站的包不在 modules 里；单独给一份，页面上才有“重装”入口
+      trash: host.listTrash ? host.listTrash() : []
     };
   });
 

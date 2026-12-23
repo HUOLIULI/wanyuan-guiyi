@@ -165,8 +165,40 @@ test('模块宿主：启用 → 自动导入 → 卸载摘源 → 重装再导�
   assert.equal(ctx.registry.list().filter((e) => e.module === 'demo').length, 1, '重装后源要能回来');
 });
 
-test('模块宿主：运行中扫描只登记新应用，不重启也不重复', async () => {
-  const root = await tmpdir('scan');
+test('模块宿主：卸载进回收站 → listTrash 可见 → 从回收站重装 round-trip', async () => {
+  const root = await tmpdir('trash');
+  const ctx = await makeCtx(root);
+  const mods = path.join(root, 'mods');
+  const dataRoot = path.join(root, 'data');
+  await write(path.join(mods, 'suite', 'manifest.json'), {
+    id: 'suite', name: '套件', kind: 'native', system: true, order: 1
+  });
+  await write(path.join(mods, 'demo', 'manifest.json'), {
+    id: 'demo', name: '可重装模块', parent: 'suite', kind: 'native', order: 10
+  });
+  const host = new ModuleHost({
+    ctx,
+    configDir: ctx.configDir,
+    dataRoot,
+    roots: [{ path: mods, scope: 'local' }],
+    logger,
+    channels: new ChannelService({ configDir: ctx.configDir, logger })
+  });
+  await host.load();
+  await host.uninstall('demo');
+  assert.equal(host.get('demo'), null, '卸载后不再出现在运行树');
+  const trash = host.listTrash();
+  assert.equal(trash.length, 1);
+  assert.equal(trash[0].id, 'demo');
+  assert.equal(trash[0].name, '可重装模块');
+
+  const restored = await host.install({ id: 'demo' });
+  assert.equal(restored.id, 'demo');
+  assert.ok(host.get('demo'), '安装后模块要回到运行树');
+  assert.equal(host.listTrash().length, 0, '重装后回收站项应消失');
+});
+
+test('模块宿主：运行中扫描只登记新应用，不重启也不重复', async () => {  const root = await tmpdir('scan');
   const ctx = await makeCtx(root);
   const apps = path.join(root, 'apps');
   const host = new ModuleHost({
