@@ -19,7 +19,7 @@ function pick(text, regex, label) {
 
 /** 把五个门禁命令的输出解析成稳定结构；解析失败直接抛，不用旧数字兜底。 */
 export function parseMetrics({ arch, ui, features, lint, test }) {
-  const a = pick(arch, /(\d+)\s*条跨层 import[，,]\s*(\d+)\s*个模块/, 'arch');
+  const a = pick(arch, /(\d+)\s*条跨层 import[，,]\s*(?:(\d+)\s*条本地引用全部存在[，,]\s*)?(\d+)\s*个模块/, 'arch');
   const u = pick(ui, /(\d+)\s*个 id\s*\/\s*(\d+)\s*处引用[，,]\s*(\d+)\s*条接口调用对得上\s*(\d+)\s*条路由/, 'ui');
   const f = pick(features, /(\d+)\s*个功能\s*\/\s*(\d+)\s*条入口（(\d+)\s*操作\s*\+\s*(\d+)\s*自动）/, 'features');
   const l = pick(lint, /(\d+)\s*个文件语法正常/, 'lint');
@@ -29,7 +29,13 @@ export function parseMetrics({ arch, ui, features, lint, test }) {
     schema: 1,
     generatedAt: new Date().toISOString(),
     gitHead: '',
-    arch: { edges: Number(a[1]), modules: Number(a[2]), violations: 0 },
+    arch: {
+      edges: Number(a[1]),
+      modules: Number(a[3]),
+      violations: 0,
+      localImports: a[2] === undefined ? 0 : Number(a[2]),
+      missingImports: 0
+    },
     ui: { ids: Number(u[1]), refs: Number(u[2]), calls: Number(u[3]), routes: Number(u[4]) },
     features: { features: Number(f[1]), entries: Number(f[2]), actions: Number(f[3]), auto: Number(f[4]) },
     visibility: { defaultVisible: 0, needsExpand: 0, deepLinkOnly: 0, unreachable: 0 },
@@ -65,6 +71,7 @@ export function renderMetricsBlock(metrics) {
     '| 门禁 | 当前数字 |',
     '|---|---|',
     `| 架构 | ${a.edges} 条跨层 import / ${a.modules} 个模块 / ${a.violations} 违规 |`,
+    `| 引用 | ${a.localImports || 0} 条本地引用 / ${a.missingImports || 0} 缺失 |`,
     `| 界面 | ${u.ids} 个 id / ${u.refs} 处引用 / ${u.calls} 条接口调用 / ${u.routes} 条路由 |`,
     `| 功能主表 | ${f.features} 个功能 / ${f.entries} 条入口（${f.actions} 操作 + ${f.auto} 自动） |`,
     `| 可见性 | ${v.defaultVisible} 默认 / ${v.needsExpand} 需展开 / ${v.deepLinkOnly} 深链 / ${v.unreachable} 不可达 |`,
