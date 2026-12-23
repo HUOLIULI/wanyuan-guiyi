@@ -149,14 +149,14 @@
         var pick = prompt('输入要回滚到的版本序号，留空=最近一次：\n' + lines.join('\n'));
         if (pick === null) return;
         if (pick && hist[Number(pick) - 1]) at = hist[Number(pick) - 1].at;
-      } else if (!confirm('回滚最近一次同步？会恢复同步前的候选与上游统计，并删除这次新增的源。')) {
+      } else if (!confirm('回滚最近一次同步？会还原同步前的候选与上游统计，并删除这次新增的源。')) {
         return;
       }
       busy(btn, true);
       api('/api/v1/repo/sync/rollback', { method: 'POST', body: at ? { at: at } : {} })
         .then(function(r){
           log('回滚同步', r);
-          toast('已回滚：摘掉 ' + (r.removedSources || 0) + ' 个源' + (r.restored ? '，候选已恢复' : '，快照缺失'));
+          toast('已回滚：摘掉 ' + (r.removedSources || 0) + ' 个源' + (r.restored ? '，候选已还原' : '，快照缺失'));
           loadRepo(); loadSources();
         })
         .catch(fail).finally(function(){ busy(btn, false); });

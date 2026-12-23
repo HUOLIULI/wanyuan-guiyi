@@ -75,7 +75,7 @@
     function stopPoll(){ if (pollTimer) clearInterval(pollTimer); pollTimer = null; }
 
     // 预检进度：只在 POST 还挂着时轮询，不改源，只更新顶部那条进度条。
-    // onDone 给「刷新后恢复」用：后台扫描结束时页面还在，就把清单取回来。
+    // onDone 给「刷新后接回」用：后台扫描结束时页面还在，就把清单取回来。
     function watchProgress(onDone){
       stopPoll();
       pollTimer = setInterval(function(){

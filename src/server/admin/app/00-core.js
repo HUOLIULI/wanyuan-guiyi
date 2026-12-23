@@ -338,7 +338,7 @@
     ai: { k: '01 / SOURCE · MAINTAIN', title: '维护', desc: '体检、分类、修源、造源、仓库与清理；所有维护动作回写同一份源池。', short: '维护同一份源池' },
     modules: { k: '03 / SYSTEM', title: '系统 / 模块', desc: '只管模块启停和上游更新；定时作业与本体更新在「自动化与更新」页。', short: '模块生命周期' },
     api: { k: '02 / ACCESS', title: '接入', desc: '给 DSPlayer 的一条 T4 地址为主；TVBox/Legado 只作兼容导出。', short: 'T4 / DSPlayer' },
-    auto: { k: '03 / SYSTEM', title: '系统 / 自动化与更新', desc: '一页管定时作业、应用内更新和内置音源：体检、分类归位、恢复与本体升级都在这里。', short: '定时作业与本体更新' },
+    auto: { k: '03 / SYSTEM', title: '系统 / 自动化与更新', desc: '一页管定时作业、应用内更新和内置音源：体检、分类归位、隔离源放行与本体升级都在这里。', short: '定时作业与本体更新' },
     update: { k: '03 / SYSTEM', title: '系统 / 自动化与更新', desc: '旧「更新」入口已并入自动化页；应用内检查、下载、校验、备份、替换与重启仍在同一页。', short: '并入自动化页' }
   };
   function showTab(tab, opts){

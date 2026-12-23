@@ -239,7 +239,7 @@
       <label class="sw" title="总开关：关掉后所有定时作业暂停，手动「跑一次」仍可用"><input id="autoMaster" type="checkbox"><i></i></label>
       <span class="muted" id="autoMasterHint">总开关</span>
       <span class="spacer"></span>
-      <button class="btn" id="btnAutoRestore" title="把被自动停用的源恢复启用；人工停用的不在其中">恢复被自动停用的源</button>
+      <button class="btn" id="btnAutoRestore" title="放行被自动隔离的源；人工停用的不在其中">放行自动隔离源</button>
     </div>
     <p class="hint" style="margin:0 0 12px">
       内置调度器，不依赖系统 cron：按「上次运行 + 间隔」判断到期，重启不用重新计时；
@@ -418,7 +418,7 @@
       <button class="btn" id="btnStatus">刷新同步状态</button>
       <button class="btn" id="btnProbe">全量探活</button>
       <button class="btn" id="btnSyncDiff" title="只拉取、探活并落暂存，不直接入库；之后逐条勾选入库">同步暂存</button>
-      <button class="btn" id="btnSyncRollback" title="恢复同步前快照，并摘掉上次同步新增的源">回滚上次</button>
+      <button class="btn" id="btnSyncRollback" title="回滚到同步前快照，并摘掉上次同步新增的源">回滚上次</button>
       <button class="btn" id="btnGoPoolBulk" title="批量启停与改分类统一在源池勾选后操作">去源池批量操作</button>
       <button class="btn" id="btnCandPending" title="待入库候选；点击直达候选池">待入库 —</button>
       <span id="syncState" class="muted"></span>

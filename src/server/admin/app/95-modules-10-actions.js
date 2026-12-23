@@ -195,7 +195,7 @@
       stopped = true;
       if (timer) clearTimeout(timer);
       setState(account ? ('已登录：' + account) : '登录成功，短剧源已可用', 'ok');
-      toast('抖音已登录，短剧搜索已恢复');
+      toast('抖音已登录，短剧搜索已重新可用');
       if (typeof onDone === 'function') onDone(account || '');
       setTimeout(function(){ try { dlg.close(); } catch (e) { dlg.remove(); } }, 900);
     }

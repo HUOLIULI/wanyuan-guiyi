@@ -199,7 +199,7 @@ unzip wanyuan-<version>-nosource.zip && cd wanyuan
 bash install/install.sh
 ```
 
-包里预置 **0 条源、0 条体检、0 个源仓库、0 个示例源**：`examples/`、`vendor/collections/`、猫源 / 直播 / 订阅配置都不进包，会自带源的模块（`packs-cn`、`adult`、内置音乐源、聚多多 / 红果）默认关闭。起来后 `/t4.json` 的 `sites` 为空，自己从「源库 / 影视 / 直播」导入即可。
+包里预置 **0 条源、0 条体检、0 个源仓库、0 个示例源**：`examples/`、`vendor/collections/`、猫源 / 直播 / 订阅配置都不进包，会自带源的模块（`packs-cn`、`adult`、内置音乐源、聚多多 / 红果）默认关闭。起来后 `/t4.json` 的 `sites` 为空，自己从「源池 → 全部源 / 影视 / 直播」导入即可。
 
 构建命令：`npm run pack:nosource`；一次出绿色包 + 无源包：`npm run pack:release`。安装包里会带 `先看这里.txt`、`使用说明.md`、`docs/` 和内置的 `/guide` 新手页。
 

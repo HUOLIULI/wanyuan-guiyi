@@ -241,7 +241,7 @@
     if (apply) apply.addEventListener('click', function(){
       var d = updState.data;
       if (!d || !d.updateAvailable) return;
-      if (!confirm((d.latestStatus === 'overwrite' ? '覆盖重装 v' : '更新到 v') + d.latest.version + '？\n\n会下载 ' + (d.latest.sizeText || '') + ' 的发布包，校验后备份并重启服务。\n重启期间这个页面会短暂断开，通常 10–30 秒内自动恢复。')) return;
+      if (!confirm((d.latestStatus === 'overwrite' ? '覆盖重装 v' : '更新到 v') + d.latest.version + '？\n\n会下载 ' + (d.latest.sizeText || '') + ' 的发布包，校验后备份并重启服务。\n重启期间这个页面会短暂断开，通常 10–30 秒内自动重连。')) return;
       busy(apply, true);
       updState.restartAt = 0;
       api('/api/v1/system/update/apply', { method: 'POST' })

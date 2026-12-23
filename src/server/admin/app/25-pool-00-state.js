@@ -278,7 +278,7 @@
         .then(step);
     };
     return step().then(function(){
-      toast('重跑完成：' + total + ' 条已重测，恢复 ' + fixed + ' 条，仍异常 ' + stillBad + ' 条');
+      toast('重跑完成：' + total + ' 条已重测，转为可用 ' + fixed + ' 条，仍异常 ' + stillBad + ' 条');
       return loadPool();
     }).catch(function(err){
       toast('重试中断：' + (err.message || err), true);

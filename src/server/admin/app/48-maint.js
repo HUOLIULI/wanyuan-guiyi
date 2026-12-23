@@ -89,7 +89,7 @@
       paint();
     }
 
-    // 恢复一条已经跑完的旧任务：保留它真实的耗时，不要把「上次预检」显示成 0s。
+    // 接回一条已经跑完的旧任务：保留它真实的耗时，不要把「上次预检」显示成 0s。
     function restore(label, total, text, elapsedMs){
       start(label, total, text);
       st.startedAt = Date.now() - Math.max(0, Number(elapsedMs) || 0);
@@ -194,7 +194,7 @@
     }
     window.__pollRevive = pollRevive;
 
-    // 刷新后恢复：后台还在按体检复检时，顶部进度条要接上，不能显示「当前没有维护任务」。
+    // 刷新后接回：后台还在按体检复检时，顶部进度条要接上，不能显示「当前没有维护任务」。
     setTimeout(function(){
       api('/api/v1/revive').then(function(d){
         if (d && d.running) pollRevive();
