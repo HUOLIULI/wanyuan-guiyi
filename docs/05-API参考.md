@@ -66,6 +66,14 @@ curl 'http://127.0.0.1:7788/api/v1/sources?mediaType=video'
 
 返回每条的名字（带 `[书]/[画]/[听]` 后缀）、引擎、媒体类型、分组、`duplicateOf`（已存在的同接入点源）与 `warn`（风险提示），外加一份 `summary`（按引擎/类型计数、重复数、失败数）。载荷里认不出任何源时返回 400，不静默成功。
 
+**制源输入（V1）**：`urls` 里可以直接贴已知接口形态，preview 会认成 `tvbox-json` 卡片，但不会落盘：
+
+- 裸苹果 CMS 回包：`{ "class": [...], "list": [...] }` 或 `<class>/<list>` XML；
+- 单个 TVBox 站点对象：`{ "api": "https://…/api.php/provide/vod", "name": "…", "type": 0 }`；
+- TVBox 聚合配置 `{ "sites": [...] }`、Legado 书源、HTML 页面仍走原逻辑。
+
+生成卡多一个 `generated: true`；对应 `entry` 带 `by: "ai"`、`fromUrl`（重定向后的最终地址）、`generatedAt`。接口地址会去掉 `ac/wd/pg/p/t/ids/limit` 等动作参数、保留 `token/key` 等固定参数，`?ac=list` 与不带动作参数按同一接入点判重。只贴 CMS 回包不带接口地址会返回 400，提示补完整 URL。
+
 ### `POST /api/v1/sources/batch`
 
 与 `preview` 同样的三种载荷，`"dryRun": true` 只回预览；否则真入库，可用 `"skip": ["<id>"]` 剔除指定条目。

@@ -180,3 +180,29 @@ git log --all -- src/ai/repair-tvbox.js
 
 - V0.5 只做诚实清理，不补假实现。
 - V2 修源闭环立项时，以真实可测试的 `repairTvbox` 能力回归：输入源记录，输出新 api，并复用巡检探活验证；通过后再接回 `Patrol`，同时恢复配置项与 KNOWN-GAPS 删除。
+
+### 2.6 制源候选池只到内存预览计划，不写源仓库候选表
+
+**现状（文件:行）**
+
+- `src/core/intake/preview.js` 的 `previewUrl()` 命中 CMS / 单站点 `{api}` 后只返回卡片；`POST /api/v1/sources/preview` 把卡片放进 `PreviewPlanStore`（15 分钟），不写 `config/repo.json`。
+- 确认入库走 `POST /api/v1/sources/batch { planId, probe: true }`，此时才 `registry.register`。
+- `config/repo.json` 的 `candidates` 仍只由源仓库同步写入（`src/repo/manager.js`）。
+
+**证据**
+
+```bash
+grep -n "PreviewPlanStore\|planId" src/server/routes/sources.js src/core/intake/plan-store.js
+grep -n "state.candidates" src/repo/manager.js | head
+node scripts/v1-forge-evidence.mjs   # 10 次预览 10 请求；只有第 1 次 commit 写源文件
+```
+
+**风险**
+
+- 用户若期待“制源后立刻出现在源仓库候选池”，当前需要先在预览里确认入库；未确认的生成源不会出现在 `/api/v1/repo/candidates`。
+- 预览计划只活 15 分钟，过期后要重新贴 URL。
+
+**裁决 / 建议处理时机**
+
+- V1 按已批方案保持 preview 干跑、不落盘，避免一次识别污染 `config/repo.json`。
+- 若产品上需要“制源即写源仓库候选”，单独立项新增入口，复用 `RepoManager` 的候选记录与探活，不在 preview 里偷写。
