@@ -6,12 +6,39 @@
  */
 import { AppError, ErrorCode } from '../errors.js';
 import { fetchText } from '../safe-fetch.js';
+import { assertPublicUrl } from '../http.js';
+import { parseLooseJson } from '../json-loose.js';
 import { detectEngine, endpointKey, expandPayload, expandXmlConfig } from '../registry.js';
 import { describe, knownEndpoints } from './classify.js';
+import { cmsPayloadShape, looksLikeCmsXml, siteFromCmsResponse, siteFromTvBoxSitePayload } from './cms.js';
 import { parseSourceList } from './parse.js';
+
+/** 把识别器产出的卡打上「这是制源生成、不是用户已有源」的标记（additive）。 */
+function markGenerated(items, fromUrl) {
+  const generatedAt = new Date().toISOString();
+  for (const card of items) {
+    card.generated = true;
+    card.entry = { ...card.entry, by: 'ai', fromUrl, generatedAt };
+  }
+  return items;
+}
+
+const CMS_PAYLOAD_HINT =
+  '这看起来是 CMS 采集回包，但缺少接口地址：请把完整接口 URL（例如 https://api.example.com/api.php/provide/vod?ac=list）作为 urls 传入，而不是只贴回包';
 
 /** 干跑一份 JSON 载荷（书源数组 / TVBox 配置 / 单条书源 / XML 文本）。 */
 export async function previewPayload(payload, { registry, origin = '' } = {}) {
+  const shape = cmsPayloadShape(payload);
+  if (shape?.isCms) {
+    throw new AppError(
+      ErrorCode.BAD_REQUEST,
+      shape.hasItems
+        ? CMS_PAYLOAD_HINT
+        : '像 CMS 回包，但 class/list 是空的：请用 ?ac=list 重试，或确认接口没有关闭',
+      400
+    );
+  }
+
   const known = knownEndpoints(registry);
   const seen = new Map();
   const items = [];
@@ -40,14 +67,37 @@ export function previewSource(text, { name = '', origin = '', registry } = {}) {
 }
 
 /** 拉一个地址并按内容类型分流成卡片。 */
-async function previewUrl(url, { registry, name = '', headers = {}, timeout = 20_000 } = {}) {
-  const res = await fetchText(url, { headers, timeout });
+async function previewUrl(url, {
+  registry,
+  name = '',
+  headers = {},
+  timeout = 20_000,
+  fetchImpl,
+  lookup
+} = {}) {
+  const res = await fetchText(url, {
+    headers,
+    timeout,
+    ...(fetchImpl ? { fetchImpl } : {}),
+    ...(lookup ? { lookup } : {})
+  });
   const text = res.text;
+  const finalUrl = res.url || url;
   const trimmed = text.trimStart();
 
   if (/^</.test(trimmed)) {
+    // CMS 的 XML 回包不是 TVBox 配置；先认它，再走原来的 XML 配置解析。
+    const site = siteFromCmsResponse({ url: finalUrl, text, name, headers });
+    if (site) return markGenerated(await previewPayload({ sites: [site] }, { registry, origin: finalUrl }), finalUrl);
+    if (looksLikeCmsXml(text)) {
+      throw new AppError(
+        ErrorCode.BAD_REQUEST,
+        '像 CMS XML 回包，但没解析出可用条目：请用 ?ac=list 重试，或确认接口没有关闭',
+        400
+      );
+    }
     const cfg = expandXmlConfig(text);
-    if (cfg) return previewPayload(cfg, { registry, origin: url });
+    if (cfg) return previewPayload(cfg, { registry, origin: finalUrl });
     throw new AppError(
       ErrorCode.BAD_REQUEST,
       '拿到的是 HTML 页面而不是源文件。若是「阅读」的书源索引页，请去「源仓库」→ 添加上游，那边会分页爬取并入库',
@@ -57,9 +107,32 @@ async function previewUrl(url, { registry, name = '', headers = {}, timeout = 20
   if (/^(?:\{|\[|\/\/|\/\*)/.test(trimmed)) {
     const payload = parseLooseJson(text);
     if (!payload) throw new AppError(ErrorCode.PARSE_ERROR, '远程 JSON 解析失败（含注释/尾逗号也无法修复）', 400);
-    return previewPayload(payload, { registry, origin: url });
+
+    // 裸 CMS 回包：从请求地址反推 api 基址，变成一条 tvbox-json 源。
+    const site = siteFromCmsResponse({ url: finalUrl, text, name, headers });
+    if (site) return markGenerated(await previewPayload({ sites: [site] }, { registry, origin: finalUrl }), finalUrl);
+    const shape = cmsPayloadShape(payload);
+    if (shape?.isCms) {
+      throw new AppError(
+        ErrorCode.BAD_REQUEST,
+        shape.hasItems
+          ? CMS_PAYLOAD_HINT
+          : '像 CMS 回包，但 class/list 是空的：请用 ?ac=list 重试，或确认接口没有关闭',
+        400
+      );
+    }
+
+    // 单个 TVBox 站点 {api}：aggregate sites[] 仍走 expandPayload。
+    const single = siteFromTvBoxSitePayload(payload, { url: finalUrl, headers });
+    if (single) {
+      // 顶层 URL 过了安全拉取，不代表 site.api 也是公网地址；先验再生成源。
+      if (/^https?:\/\//i.test(single.api)) await assertPublicUrl(single.api, lookup ? { lookup } : undefined);
+      return markGenerated(await previewPayload({ sites: [single] }, { registry, origin: finalUrl }), finalUrl);
+    }
+
+    return previewPayload(payload, { registry, origin: finalUrl });
   }
-  const card = previewSource(text, { name, origin: url, registry });
+  const card = previewSource(text, { name, origin: finalUrl, registry });
   card.entry = { ...card.entry, url };
   return [card];
 }
@@ -79,7 +152,16 @@ async function previewWhole(text, { registry, origin }) {
  * 批量干跑：payload / urls / text 三选一或混着给。
  * 返回 {items, errors, summary}，不落盘。
  */
-export async function preview({ registry, payload, urls, text, origin = '', concurrency = 4 } = {}) {
+export async function preview({
+  registry,
+  payload,
+  urls,
+  text,
+  origin = '',
+  concurrency = 4,
+  fetchImpl,
+  lookup
+} = {}) {
   const items = [];
   const errors = [];
 
@@ -125,7 +207,13 @@ export async function preview({ registry, payload, urls, text, origin = '', conc
       while (cursor < tasks.length) {
         const task = tasks[cursor++];
         try {
-          items.push(...(await previewUrl(task.url, { registry, name: task.name || '', headers: task.headers || {} })));
+          items.push(...(await previewUrl(task.url, {
+            registry,
+            name: task.name || '',
+            headers: task.headers || {},
+            fetchImpl,
+            lookup
+          })));
         } catch (err) {
           errors.push({ ref: task.url, error: err.message });
         }

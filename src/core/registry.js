@@ -562,6 +562,9 @@ export class SourceRegistry {
         reason: e.reason,
         by: e.by,
         at: e.at,
+        // 制源生成标记：从哪个输入地址、什么时候生成；additive，老文件没有就不写。
+        fromUrl: e.fromUrl || undefined,
+        generatedAt: e.generatedAt || undefined,
         // 自动隔离标记：以前不在白名单里，写进内存后一重启就丢，隔离清单会凭空清空。
         quarantined: e.quarantined && typeof e.quarantined === 'object' ? e.quarantined : undefined,
         timeout: e.timeout,
