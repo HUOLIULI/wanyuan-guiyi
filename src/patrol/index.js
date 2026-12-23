@@ -51,11 +51,8 @@ const DEFAULTS = {
   keep: [],
   // 同一域名下这么多源一起失败，就不再算「单源坏了」，见 clusterOfFailures
   clusterMin: 3,
-  // 巡检发现影视采集站挂了，先用确定性变体（https/接口路径/ac 参数）自愈一次：
-  // 不调大模型、不带外部依赖，一条最多几十秒。关掉就只报数不动源
-  autoHeal: true,
-  // 一轮最多自愈几条：变体试探每条要打好几次上游，太多会把一轮巡检拖成半小时
-  healLimit: 4
+  // 影视参数级自愈尚未实现：V0.5 删除了引用不存在模块的死分支，
+  // 等待 V2 修源闭环时以真实实现回归（见 KNOWN-GAPS）。
 };
 
 /**
@@ -487,15 +484,6 @@ export class Patrol {
         const clusters = clusterOfFailures(rows, this.rootCtx, this.conf.clusterMin);
         if (clusters.length) this.state.clusters = clusters;
         summary.clusters = (summary.clusters || []).concat(clusters);
-        // 判死之前先救一次：影视采集站的故障大都是协议/接口路径变了，
-        // 用变体真探就能换回来，不必等到停用再靠人去点「修源」
-        const healedRows = preview ? [] : await this.selfHeal(rows);
-        summary.healed = (summary.healed || 0) + healedRows.length;
-        if (healedRows.length) {
-          summary.healedList = (summary.healedList || []).concat(healedRows);
-          // 救回来的不该还算 dead：上面已经把 res.dead 加进去了
-          summary.dead = Math.max(0, summary.dead - healedRows.length);
-        }
         // 整站级别的失败不记到单源头上：一个 CDN 挂了不该让下面二十个源各自攒到阈值
         const held = new Set();
         for (const c of clusters) for (const id of c.ids) held.add(id);
@@ -675,64 +663,6 @@ export class Patrol {
       dead: rows.filter((r) => r && !r.ok).length,
       revived
     };
-  }
-
-  /**
-   * 确定性自愈：只处理影视采集站（tvbox-json）。
-   * 这类源的故障几乎只有「http 那台机器挂了 / 接口路径变了 / 少了 ac 参数」，
-   * 换几个变体真探一遍就能救回来，且完全不花钱。救不回来就原样返回，
-   * 让失败计数照常累加——自愈不允许把死源标成活的。
-   */
-  async selfHeal(rows) {
-    if (this.conf.autoHeal === false) return [];
-    const registry = this.rootCtx?.registry;
-    if (!registry?.get) return [];
-    const limit = Math.max(0, Number(this.conf.healLimit ?? DEFAULTS.healLimit));
-    if (!limit) return [];
-
-    const targets = [];
-    for (const r of rows) {
-      if (!r || !r.id || r.ok) continue;
-      const entry = registry.get(r.id);
-      if (!entry) continue;
-      if (String(entry.engine || '') !== 'tvbox-json') continue;
-      targets.push({ row: r, entry });
-      if (targets.length >= limit) break;
-    }
-    if (!targets.length) return [];
-
-    let fixTvboxJson;
-    try {
-      ({ fixTvboxJson } = await import('../ai/repair-tvbox.js'));
-    } catch (err) {
-      this.logger?.warn?.(`巡检自愈不可用：${err.message}`);
-      return [];
-    }
-
-    const healed = [];
-    for (const { row, entry } of targets) {
-      try {
-        const res = await fixTvboxJson(entry, {
-          config: this.rootCtx?.config || {},
-          keyword: this.conf.keyword || '测试',
-          logger: this.logger
-        });
-        if (!res.ok) continue;
-        await registry.register({ ...entry, origin: entry.origin || 'patrol-heal' });
-        this.rootCtx?.gateway?.invalidate?.(entry.id);
-        row.ok = true;
-        row.selfHealed = res.api;
-        row.status = 'healed';
-        healed.push({ id: entry.id, name: entry.name, from: res.from, to: res.api });
-      } catch (err) {
-        this.logger?.warn?.(`巡检自愈失败 ${entry.id}：${err.message}`);
-      }
-    }
-    if (healed.length) {
-      this.logger?.info?.('巡检自愈成功（换接口变体）', { count: healed.length });
-      await this.save();
-    }
-    return healed;
   }
 
   /**
@@ -994,8 +924,6 @@ function pickConf(src = {}) {
   out.enabled = out.enabled ?? DEFAULTS.enabled;
   out.autoDisable = Boolean(out.autoDisable ?? DEFAULTS.autoDisable);
   out.autoRemove = Boolean(out.autoRemove ?? DEFAULTS.autoRemove);
-  // 自愈会改源（换 https/接口路径），必须能被配置和界面真正关掉
-  out.autoHeal = Boolean(out.autoHeal ?? DEFAULTS.autoHeal);
   out.deep = Boolean(out.deep ?? DEFAULTS.deep);
   out.keep = [...new Set((Array.isArray(out.keep) ? out.keep : []).map(String).filter(Boolean))].slice(0, 300);
   out.clusterMin = Math.max(2, Number(out.clusterMin ?? DEFAULTS.clusterMin) || DEFAULTS.clusterMin);

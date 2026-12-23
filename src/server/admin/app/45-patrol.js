@@ -48,10 +48,8 @@
       var tot = s ? (s.total || 0) + (pz ? pz.total : 0) : 0;
       var okN = s ? (s.ok || 0) + (pz ? pz.ok : 0) : 0;
       var deadN = s ? (s.dead || 0) + (pz ? pz.dead : 0) : 0;
-      var healedN = s ? (s.healed || 0) : 0;
       var last = s
         ? '上次 ' + fmt(d.lastRunAt) + ' · 查 ' + tot + ' 通过 ' + okN + ' / 未通过 ' + deadN
-          + (healedN ? ' · 自愈 ' + healedN : '')
         : '还没跑过';
       var pace = d.enabled
         ? '每 ' + d.intervalMin + ' 分钟自动体检一轮' + (d.nextRunAt ? '（下次 ' + fmt(d.nextRunAt) + '）' : '')

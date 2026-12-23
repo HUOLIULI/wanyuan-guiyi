@@ -227,7 +227,7 @@ export async function boot({ configDir = process.env.WANYUAN_CONFIG || path.join
     const patrol = new Patrol({
       configDir,
       rootCtx: { registry, gateway, logger: log, config, iptv, classScan, catvod, endpoints, repo, ai, subs },
-      conf: { autoDisable: false, autoRemove: false, autoHeal: false, ...(fileConfig.patrol || {}) }
+      conf: { autoDisable: false, autoRemove: false, ...(fileConfig.patrol || {}) }
     });
     await patrol.load();
     ctx.patrol = patrol;
