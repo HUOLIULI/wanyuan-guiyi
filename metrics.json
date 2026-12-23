@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "generatedAt": "2026-12-23T14:42:05.008Z",
-  "gitHead": "6f81016ff36fcb43deda8d11dec83b26af7e53b5",
+  "generatedAt": "2026-12-23T15:05:12.644Z",
+  "gitHead": "dd1044edfe60b23f3831e71cc415492cb8c464f3",
   "arch": {
     "edges": 464,
     "modules": 11,
     "violations": 0,
-    "localImports": 636,
+    "localImports": 638,
     "missingImports": 0
   },
   "ui": {
@@ -28,11 +28,11 @@
     "unreachable": 0
   },
   "lint": {
-    "files": 293
+    "files": 294
   },
   "test": {
-    "pass": 390,
+    "pass": 393,
     "fail": 0,
-    "total": 390
+    "total": 393
   }
 }

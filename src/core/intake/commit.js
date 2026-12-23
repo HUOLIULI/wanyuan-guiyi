@@ -86,13 +86,20 @@ export async function commit(
     }
     const entry = await registry.register({ ...card.entry });
     gateway?.invalidate?.(entry.id);
-    added.push({ id: entry.id, name: entry.name, mediaType: entry.mediaType, engine: entry.engine });
+    added.push({
+      id: entry.id,
+      name: entry.name,
+      mediaType: entry.mediaType,
+      engine: entry.engine,
+      generated: card.generated === true,
+      fromUrl: card.entry?.fromUrl || ''
+    });
   }
 
   const result = { count: added.length, duplicated, sources: added };
   if (!probe || !gateway || !added.length) return result;
 
-  const stats = { alive: 0, weak: 0, dead: 0, dropped: [] };
+  const stats = { alive: 0, weak: 0, dead: 0, disabled: [], dropped: [] };
   let cursor = 0;
   const size = Math.max(1, Math.min(probeConcurrency, added.length));
 
@@ -103,6 +110,14 @@ export async function commit(
         const r = await probeSource(item.id, { gateway, registry, timeout: probeTimeout });
         item.probe = r;
         stats[r.status] = (stats[r.status] || 0) + 1;
+        // 生成源是 AI 刚造出来的，不能把「确认时就是死的」留在池里假装可用。
+        // 只停用不删除：保留记录、来源和原因，用户能看到并手动恢复。
+        if (r.status === 'dead' && item.generated && !dropDead) {
+          const meta = { by: 'ai', reason: 'probe', at: Date.now() };
+          registry.setEnabled(item.id, false, meta);
+          item.disabled = meta;
+          stats.disabled.push(item.id);
+        }
         if (r.status === 'dead' && dropDead) {
           await gateway.drop(item.id);
           stats.dropped.push(item.id);
@@ -111,7 +126,13 @@ export async function commit(
     })
   );
 
-  result.probe = { alive: stats.alive, weak: stats.weak, dead: stats.dead, dropped: stats.dropped.length };
+  result.probe = {
+    alive: stats.alive,
+    weak: stats.weak,
+    dead: stats.dead,
+    disabled: stats.disabled.length,
+    dropped: stats.dropped.length
+  };
   result.count = added.length - stats.dropped.length;
   return result;
 }

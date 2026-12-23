@@ -81,10 +81,12 @@ curl 'http://127.0.0.1:7788/api/v1/sources?mediaType=video'
 再给一个开关：`"probe": true` 会让每条刚入库的源当场探一次活，返回多一段统计：
 
 ```json
-{ "count": 19, "duplicated": 3, "probe": { "alive": 16, "weak": 2, "dead": 1, "dropped": 0 } }
+{ "count": 19, "duplicated": 3, "probe": { "alive": 16, "weak": 2, "dead": 1, "disabled": 1, "dropped": 0 } }
 ```
 
 三档判定是刻意留的：`alive` 首屏或搜索有内容；`weak` 站能连上但首页与搜索都没内容（可能反爬或关键词太偏）；`dead` 站不可达或超时。加 `"dropDead": true` 才把 `dead` 从注册表删掉，`weak` 永远保留。`probeTimeout` 默认 8000ms。
+
+AI 生成的源（`generated:true`）如果探活为 `dead`，默认自动停用而不是留在池里假装可用：写入 `{ enabled:false, by:"ai", reason:"probe", at }`，返回的 `probe.disabled` 计数，`sources[]` 对应条目带 `disabled`。普通导入源保持原行为；只有显式 `dropDead:true` 才删除。
 
 不管从哪个入口进来，格式都自动识别，不用先说「这是书源还是影视源」：
 

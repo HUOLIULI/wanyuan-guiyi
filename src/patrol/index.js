@@ -51,8 +51,8 @@ const DEFAULTS = {
   keep: [],
   // 同一域名下这么多源一起失败，就不再算「单源坏了」，见 clusterOfFailures
   clusterMin: 3,
-  // 影视参数级自愈尚未实现：V0.5 删除了引用不存在模块的死分支，
-  // 等待 V2 修源闭环时以真实实现回归（见 KNOWN-GAPS）。
+  // 影视参数级自愈未单独实现：V0.5 删除了引用不存在模块的死分支；
+  // V2 按《修源 v1 适用面》只做 Legado 规则级与 Catvod 宿主级（参数级 0/31，见 KNOWN-GAPS）。
 };
 
 /**

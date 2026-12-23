@@ -154,19 +154,19 @@ node -e "const f=JSON.parse(require('fs').readFileSync('src/server/admin/feature
 - 保留静态口径。新增入口必须同时给出默认可见性证据（截图或实测步骤），不能只填字段。
 - 与 2.1 的主表口径刷新一起处理。
 
-### 2.5 影视参数级自愈：V2 修源闭环时以真实实现回归
+### 2.5 影视参数级自愈：由 V2 修源闭环承接，参数级因 0/31 证据不单独实现
 
 **现状（文件:行）**
 
 - `src/patrol/index.js:54` 明确记录：影视参数级自愈尚未实现。
 - V0.5 已删除 `src/patrol/index.js` 原先调用 `src/ai/repair-tvbox.js` 的死分支（该文件不存在，`git log --all` 无记录），并同步移除 `autoHeal` / `healLimit` 配置与巡检汇总里的 `healed` 字段。
-- 现在巡检发现影视采集站失效，只累计失败计数，不会尝试 https / 接口路径 / `ac` 参数变体自愈。
+- V0《修源 v1 适用面》复算当前 31 条 failed：严格参数级（有证据的域名/路径/query 变化）**0/31**；端点级候选仅 3 条 timeout，且不能证明是换址。拍板结论：不以原形态恢复 `repair-tvbox`，参数级不单独实现。
 
 **证据**
 
 ```bash
 grep -rn "repair-tvbox\|selfHeal\|autoHeal\|healLimit" src test scripts
-# 0 条（历史实现已删；本文件是唯一保留的债务说明）
+# 0 条（历史实现已删；本文件与巡检注释是唯一保留的债务说明）
 git log --all -- src/ai/repair-tvbox.js
 # 0 条
 ```
@@ -178,8 +178,9 @@ git log --all -- src/ai/repair-tvbox.js
 
 **裁决 / 建议处理时机**
 
-- V0.5 只做诚实清理，不补假实现。
-- V2 修源闭环立项时，以真实可测试的 `repairTvbox` 能力回归：输入源记录，输出新 api，并复用巡检探活验证；通过后再接回 `Patrol`，同时恢复配置项与 KNOWN-GAPS 删除。
+- V2 修源闭环承接此债，但按真实靶子实施：Legado 规则级 15/31、Catvod 宿主级 13/31；网络类 3/31 不修，走停用/隔离。
+- 参数级因 0/31 证据不单独实现，也不恢复 `repair-tvbox.js`；未来若出现可证明的换址样本，再重新立项。
+- 本条在 V2 设计稿中细化“宿主级修什么、怎么复测、失败怎么回滚”，不把宿主更新伪装成源记录修复。
 
 ### 2.6 制源候选池只到内存预览计划，不写源仓库候选表
 

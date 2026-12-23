@@ -13,6 +13,7 @@
  *   manual     人工停用
  *   patrol     巡检连续失败自动停用
  *   quarantine 自动隔离（连续两次体检搜索/正文为空）
+ *   probe      入库后探活确认不可达，自动停用（只用于 AI 生成源）
  *   prune      清理任务停用
  *   legacy     老数据，只有 enabled=false 没有旁路字段
  * 启用后 reason 为空字符串。动作由 by 记录（admin/pool/bulk/patrol/revive/
@@ -23,6 +24,7 @@ export const ENABLED_REASONS = Object.freeze({
   MANUAL: 'manual',
   PATROL: 'patrol',
   QUARANTINE: 'quarantine',
+  PROBE: 'probe',
   PRUNE: 'prune',
   LEGACY: 'legacy'
 });
