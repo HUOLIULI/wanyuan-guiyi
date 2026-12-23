@@ -102,7 +102,17 @@ WANYUAN_SMOKE_BASE=http://127.0.0.1:7790 WANYUAN_TOKEN=smoke npm run smoke
 - C5：「直接启用 / 保护」从隐藏 `#paneList` 移到可见源池行。
 - C6：3 rail IA、JDD 长尾口径、源状态「恢复」术语清零。
 
-## 5. 目录地图
+## 5. 关键数据流
+
+1. **导入**：源池导入 / 源仓库 / 模块产源 → `src/adapters/*` 解析成统一源模型。
+2. **入库**：`src/core/registry.js` 做去重、分类、别名、凭证绑定，写 `config/`。
+3. **判定**：`src/core/quality.js` 与体检写健康证据；`enabled-state.js` 管启停原因。
+4. **巡检**：`src/patrol/*` 按名单探活、标坏源、自动隔离；隔离项进自动化页。
+5. **出口**：`src/server/t4.js`、`export.js`、`tv.js`、`parse` 读同一份源池，不各自维护副本。
+
+读代码建议从 `src/index.js` 的启动序列入手，再看 `src/server/admin/` 的分片，最后看适配器。
+
+## 6. 目录地图
 
 | 路径 | 作用 |
 |---|---|
@@ -121,7 +131,7 @@ WANYUAN_SMOKE_BASE=http://127.0.0.1:7790 WANYUAN_TOKEN=smoke npm run smoke
 | `docs/` | 深入文档 |
 | `dist/` | 发布包，Git 忽略 |
 
-## 6. 当前功能边界
+## 7. 当前功能边界
 
 - 管理台：源池是唯一源清单；源仓库、体检、AI 分类、查重、启停、凭证都在源池进。
 - `/app/`：只有音乐、MV、我的；阅读前端已下线，书 / 漫 / 听书走 T4 / Legado。
@@ -130,7 +140,7 @@ WANYUAN_SMOKE_BASE=http://127.0.0.1:7790 WANYUAN_TOKEN=smoke npm run smoke
 - 巡检：停用源可由人工直接启用或保护；自动隔离源在自动化页放行。
 - 状态：源启停 / 模块启停 / 自动化开关统一写 `reason/by/at`；旧布尔继续可读。
 
-## 7. 债务指针
+## 8. 债务指针
 
 统一在 [KNOWN-GAPS.md](KNOWN-GAPS.md)，每条都有现状（文件:行）、证据、风险、建议时机。当前保留：
 
@@ -141,7 +151,7 @@ WANYUAN_SMOKE_BASE=http://127.0.0.1:7790 WANYUAN_TOKEN=smoke npm run smoke
 - `dryRun` 仍写巡检历史：不影响源状态，严格零副作用留后续。
 - 主表可见性仍是静态推断：新增入口必须给默认可见性证据。
 
-## 8. 接手规则
+## 9. 接手规则
 
 - 中文交流，先结论后细节；没跑过的测试不写成通过。
 - 复杂任务分批，每批有可核验结果与独立 commit。
@@ -150,7 +160,7 @@ WANYUAN_SMOKE_BASE=http://127.0.0.1:7790 WANYUAN_TOKEN=smoke npm run smoke
 - 不动 `data/`、`config/`；不新增依赖；不破坏对外契约与深链。
 - 门禁数字只走 `npm run metrics:refresh`，不要手改 README / HANDOFF / 使用说明。
 
-## 9. 新环境跑起来
+## 10. 新环境跑起来
 
 ```bash
 npm install
@@ -163,7 +173,7 @@ bash install/start.sh
 
 没有运行态源数据时源池为空，去「源池 → 导入源 / 源仓库」重新导入；或使用绿色包自带数据。
 
-## 10. 下一步
+## 11. 下一步
 
 1. 凭据可用后推送阶段 5 的提交，打 `v1.3.0`，上传绿色包 + SHA256 + Release notes。
 2. 刷新运行态体检，确认 T4 可信源，不沿用交接快照。
