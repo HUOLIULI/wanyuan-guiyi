@@ -161,32 +161,3 @@
       if (d && d.running) watch();
     });
   })();
-
-  /** 被巡检停用的源：点一下立刻开回来（不必等下轮复检，也不必全量恢复）。 */
-  function revivePatrolSource(e){
-    api('/api/v1/patrol/revive', { method: 'POST', body: { id: e.id } })
-      .then(function(list){
-        toast((list && list.length ? '已恢复：' + e.name : '这条已经不在停用名单里'));
-        // 先改本地状态再重画：只 loadSources 的话列表拿的还是旧 disabledByPatrol，
-        // 徽标会「恢复了但还挂着巡检停用」，巡检条上的数字也不会变
-        if (state.patrol && list && list.length) {
-          state.patrol.disabledByPatrol = (state.patrol.disabledByPatrol || []).filter(function(x){ return x !== e.id; });
-          if (typeof renderSources === 'function') renderSources();
-          if (typeof loadPatrolBar === 'function') loadPatrolBar();
-        }
-        return loadSources();
-      })
-      .catch(function(err){ toast('恢复失败：' + err.message, true); });
-  }
-
-  /** 加/取消巡检保护。列表与巡检条都从这里走，只有一处改法。 */
-  function togglePatrolKeep(e, on){
-    api('/api/v1/patrol/keep', { method: 'POST', body: { id: e.id, on: on } })
-      .then(function(r){
-        toast(on ? '已加保护：' + e.name : '已取消保护：' + e.name);
-        if (state.patrol) state.patrol.keep = r.keep || [];
-        if (typeof renderSources === 'function') renderSources();
-        if (typeof loadPatrolBar === 'function') loadPatrolBar();
-      })
-      .catch(function(err){ toast('没改成：' + err.message, true); });
-  }
