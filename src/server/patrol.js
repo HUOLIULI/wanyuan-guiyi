@@ -36,39 +36,21 @@ export function registerPatrol(router, ctx) {
       board: String(body.board || ''),
       deep: body.deep === true,
       concurrency: Number(body.concurrency) || undefined,
-      keyword: body.keyword ? String(body.keyword) : undefined
+      keyword: body.keyword ? String(body.keyword) : undefined,
+      // 原生干跑：Patrol 自己保证不动源、不删源、不自愈，不再由路由临时改配置
+      dryRun: body.dryRun === true
     };
 
     // background：两个板块全跑要几分钟，挂在 HTTP 上等，手机一锁屏连接就断，
     // 用户只看到「请求失败」，其实巡检还在跑。这里触发后立刻返回，前端轮询状态。
     if (body.background === true) {
       if (p.state.running) return { started: false, ...p.status() };
-      const saved = { autoDisable: p.conf.autoDisable, autoRemove: p.conf.autoRemove };
-      if (body.dryRun === true) {
-        p.conf.autoDisable = false;
-        // 干跑连删除也要关：删除不可逆，试跑一下不该少源
-        p.conf.autoRemove = false;
-      }
       p.runOnce(opts)
-        .catch((err) => p.logger?.warn?.('巡检失败', { err: err?.message || String(err) }))
-        .finally(() => {
-          p.conf.autoDisable = saved.autoDisable;
-          p.conf.autoRemove = saved.autoRemove;
-        });
+        .catch((err) => p.logger?.warn?.('巡检失败', { err: err?.message || String(err) }));
       return { started: true, ...p.status() };
     }
 
-    const saved = { autoDisable: p.conf.autoDisable, autoRemove: p.conf.autoRemove };
-    if (body.dryRun === true) {
-      p.conf.autoDisable = false;
-      p.conf.autoRemove = false;
-    }
-    try {
-      return await p.runOnce(opts);
-    } finally {
-      p.conf.autoDisable = saved.autoDisable;
-      p.conf.autoRemove = saved.autoRemove;
-    }
+    return await p.runOnce(opts);
   });
 
   /**

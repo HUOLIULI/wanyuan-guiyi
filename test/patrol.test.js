@@ -64,16 +64,16 @@ test('按体检恢复路由恢复成功后清巡检名单，而不是只 setEnab
   assert.match(sources, /clearDisabledByPatrol\?\./);
 });
 
-test('试跑巡检：dryRun 只跑不改源，结束后恢复自动停用/删除配置', async () => {
+test('试跑巡检：dryRun 走 Patrol 原生参数，不改配置也不改源', async () => {
   const seen = [];
   const p = {
     state: { running: false },
     conf: { autoDisable: true, autoRemove: true },
     status: () => ({ running: false }),
     logger: { warn: () => {} },
-    runOnce: async () => {
-      seen.push({ autoDisable: p.conf.autoDisable, autoRemove: p.conf.autoRemove });
-      return { total: 1, ok: 1, dead: 0 };
+    runOnce: async (opts = {}) => {
+      seen.push({ dryRun: opts.dryRun });
+      return { total: 1, ok: 1, dead: 0, dryRun: !!opts.dryRun };
     }
   };
   const router = new Router();
@@ -86,8 +86,8 @@ test('试跑巡检：dryRun 只跑不改源，结束后恢复自动停用/删除
   };
   const out = await matched.route.handler(body, new URL('http://127.0.0.1/api/v1/patrol/once'), matched.params);
   assert.equal(out.total, 1);
-  assert.deepEqual(seen, [{ autoDisable: false, autoRemove: false }], '跑的时候两个自动动作都必须关掉');
-  assert.deepEqual(p.conf, { autoDisable: true, autoRemove: true }, '跑完要恢复用户配置');
+  assert.deepEqual(seen, [{ dryRun: true }], 'dryRun 直接传给 Patrol，不再临时改配置');
+  assert.deepEqual(p.conf, { autoDisable: true, autoRemove: true }, '用户配置全程不被触碰');
 
   const src = fs.readFileSync(path.join(path.resolve(new URL('..', import.meta.url).pathname), 'src/server/admin/app/45-patrol.js'), 'utf8');
   assert.match(src, /试跑巡检（不改源）/);

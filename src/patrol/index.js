@@ -25,6 +25,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { runRecheck } from '../server/health.js';
+import { isPatrolDisabled } from '../core/enabled-state.js';
 import { ENGINE } from '../core/registry.js';
 import { stemOf } from './stem.js';
 
@@ -164,13 +165,13 @@ export class Patrol {
     const reg = this.rootCtx?.registry;
     if (reg?.list) {
       for (const e of reg.list()) {
-        if (e.enabled === false && e.disabledBy === 'patrol') known.add(e.id);
+        if (isPatrolDisabled(e)) known.add(e.id);
       }
     }
     const m = this.rootCtx?.iptv;
     if (m?.listSources) {
       for (const s of m.listSources()) {
-        if (s?.enabled === false && s?.disabledBy === 'patrol') known.add(s.id);
+        if (isPatrolDisabled(s)) known.add(s.id);
       }
     }
     const next = [...known];
@@ -233,7 +234,7 @@ export class Patrol {
   async setSourceEnabled(id, enabled) {
     const reg = this.rootCtx?.registry;
     if (reg?.get?.(id)) {
-      reg.setEnabled(id, enabled, { by: 'patrol' });
+      reg.setEnabled(id, enabled, { by: 'patrol', reason: enabled ? '' : 'patrol', clearQuarantine: enabled });
       this.rootCtx?.gateway?.invalidate?.(id);
       return true;
     }
@@ -411,7 +412,7 @@ export class Patrol {
    * 跑一轮。board 只给一个就只跑那一块；不给就按 BOARDS 串行跑完。
    * deep 会额外查翻页/搜索/详情/正文，慢很多，定时任务默认不开。
    */
-  async runOnce({ board = '', deep = this.conf.deep, concurrency = this.conf.concurrency, keyword = this.conf.keyword } = {}) {
+  async runOnce({ board = '', deep = this.conf.deep, concurrency = this.conf.concurrency, keyword = this.conf.keyword, dryRun = false } = {}) {
     if (this.state.running) return { reused: true, ...this.status() };
     this.state.running = true;
     const t0 = Date.now();
@@ -431,12 +432,13 @@ export class Patrol {
       concurrency: Math.max(1, Math.min(12, Number(concurrency) || 6)),
       keyword: String(keyword || '测试')
     };
-    const summary = { total: 0, ok: 0, dead: 0, boards: {}, revived: 0, removed: 0 };
+    const summary = { total: 0, ok: 0, dead: 0, boards: {}, revived: 0, removed: 0, dryRun: dryRun === true };
+    const preview = dryRun === true;
     const round = []; // 本轮所有行，站点级判定要用
     const done = new Set(); // 已经查过的 id，板块那批别再打一遍
     try {
       // ① 优先复检被自己关掉的源：通过就立刻开回来，不等下一轮
-      const prio = await this.priorityPass(opts);
+      const prio = await this.priorityPass({ ...opts, dryRun: preview });
       prio.ids.forEach((id) => done.add(id));
       round.push(...prio.rows);
       if (prio.ids.length) summary.priority = { total: prio.ids.length, ok: prio.ok, dead: prio.dead, revived: prio.revived.length };
@@ -487,7 +489,7 @@ export class Patrol {
         summary.clusters = (summary.clusters || []).concat(clusters);
         // 判死之前先救一次：影视采集站的故障大都是协议/接口路径变了，
         // 用变体真探就能换回来，不必等到停用再靠人去点「修源」
-        const healedRows = await this.selfHeal(rows);
+        const healedRows = preview ? [] : await this.selfHeal(rows);
         summary.healed = (summary.healed || 0) + healedRows.length;
         if (healedRows.length) {
           summary.healedList = (summary.healedList || []).concat(healedRows);
@@ -503,15 +505,15 @@ export class Patrol {
         await this.save();
       }
 
-      summary.disabled = await this.applyAutoDisable();
+      summary.disabled = await this.applyAutoDisable(preview);
       summary.revived = prio.revived.length;
       // ③ 整站没救的收掉。放在停用之后：这一步只看「已经关掉且复检仍全挂」的站
       //    音源没有「站点」这个概念（一条脚本就是一个源），走下面那条单独的线
-      summary.removedList = [...this.sweepDeadSites(round), ...this.sweepDeadMusic(round)];
+      summary.removedList = preview ? [] : [...this.sweepDeadSites(round), ...this.sweepDeadMusic(round)];
       summary.removed = summary.removedList.length;
       // ④ 分类跟着刷：采集站的分类表长期「前几个大类是空壳」，
       // 不扫的话壳子里点「电视剧」永远是空白页。只在有源过期/没扫过时才动，且限量。
-      summary.classScan = this.refreshClasses();
+      summary.classScan = preview ? 0 : this.refreshClasses();
     } finally {
       this.state.running = false;
       this.state.lastRunAt = Date.now();
@@ -609,6 +611,7 @@ export class Patrol {
   }
 
   async priorityPass(opts = {}) {
+    const dryRun = opts.dryRun === true;
     const ids = this.listDisabledByPatrol().filter((id) => this.entryOf(id));
     this.writeDisabledByPatrol(ids);
     if (!ids.length) {
@@ -648,17 +651,20 @@ export class Patrol {
       if (!r || !r.id) continue;
       if (r.ok) {
         const entry = this.entryOf(r.id);
-        if (entry && entry.enabled === false) await this.setSourceEnabled(r.id, true);
-        back.delete(r.id);
-        delete this.state.streak[r.id];
+        // dryRun 只给结论：不开源、不动名单、不消连败计数
+        if (!dryRun) {
+          if (entry && entry.enabled === false) await this.setSourceEnabled(r.id, true);
+          back.delete(r.id);
+          delete this.state.streak[r.id];
+        }
         revived.push({ id: r.id, name: entry?.name || r.name || r.id, status: r.status || '' });
-      } else {
+      } else if (!dryRun) {
         this.state.streak[r.id] = (this.state.streak[r.id] || 0) + 1;
       }
     }
-    this.writeDisabledByPatrol([...back]);
+    if (!dryRun) this.writeDisabledByPatrol([...back]);
     this.state.revived = revived;
-    if (revived.length) {
+    if (!dryRun && revived.length) {
       this.logger?.info?.('巡检复检通过，已自动重新启用', { count: revived.length });
       await this.save();
     }
@@ -749,7 +755,7 @@ export class Patrol {
   }
 
   /** 达到阈值才停用；没开 autoDisable 就只报数不动源。白名单不碰。 */
-  async applyAutoDisable() {
+  async applyAutoDisable(dryRun = false) {
     if (!this.conf.autoDisable) return [];
     const done = [];
     const threshold = Math.max(1, Number(this.conf.threshold) || DEFAULTS.threshold);
@@ -760,8 +766,10 @@ export class Patrol {
       if (keep.has(id)) continue;
       const entry = this.entryOf(id);
       if (!entry || entry.enabled === false) continue;
-      await this.setSourceEnabled(id, false);
-      this.markDisabledByPatrol(id);
+      if (!dryRun) {
+        await this.setSourceEnabled(id, false);
+        this.markDisabledByPatrol(id);
+      }
       done.push({ id, name: entry.name, streak: n });
       this.logger?.warn?.('巡检停用源（连续失败达阈值）', { id, name: entry.name, streak: n });
     }
@@ -951,7 +959,7 @@ export class Patrol {
     for (const id of this.listDisabledByPatrol()) {
       const entry = this.rootCtx?.registry?.get?.(id);
       if (!entry) continue;
-      this.rootCtx.registry.setEnabled(id, true);
+      this.rootCtx.registry.setEnabled(id, true, { by: 'patrol', reason: '', clearQuarantine: true });
       back.push({ id, name: entry.name });
       delete this.state.streak[id];
     }
@@ -965,7 +973,7 @@ export class Patrol {
     const key = String(id || '').trim();
     const entry = this.rootCtx?.registry?.get?.(key);
     if (!entry) return null;
-    this.rootCtx.registry.setEnabled(key, true);
+    this.rootCtx.registry.setEnabled(key, true, { by: 'patrol', reason: '', clearQuarantine: true });
     this.rootCtx?.gateway?.invalidate?.(key);
     this.writeDisabledByPatrol(this.listDisabledByPatrol().filter((x) => x !== key));
     delete this.state.streak[key];
