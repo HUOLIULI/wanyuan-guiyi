@@ -21,6 +21,7 @@ import { buildT4Config } from './t4.js';
 import { buildDsConfig } from './site-api.js';
 import { boardOf } from '../core/registry.js';
 import { categoryIdOf } from '../core/taxonomy.js';
+import { healthScore, qualityOf } from '../core/quality.js';
 import { ctxId, registryId } from './cache-key.js';
 
 /**
@@ -122,6 +123,31 @@ function entriesRegistry(entries) {
   return { list: () => entries };
 }
 
+/**
+ * T4 健康排序：只消费调用方传入的体检快照，不触发任何探活。
+ *
+ * 分层口径：可用（playable/readable/searchable）→ degraded → 其余（failed/untested/disabled）。
+ * 同层按 healthScore 降序，同分按最近一次体检延迟升序；缺失/非法延迟排最后，
+ * 最后用注册表原顺序兜底，保证同一份输入每次得到完全相同的顺序。
+ */
+export function sortT4EntriesByHealth(entries, healthRows = {}) {
+  return entries
+    .map((entry, index) => {
+      const row = healthRows?.[entry.id] || null;
+      const quality = qualityOf(entry, row);
+      const tier = quality === 'degraded' ? 1 : quality === 'failed' || quality === 'untested' || quality === 'disabled' ? 2 : 0;
+      const ms = Number(row?.ms);
+      return { entry, index, tier, score: healthScore(row), ms: Number.isFinite(ms) && ms > 0 ? ms : Infinity };
+    })
+    .sort((a, b) => {
+      if (a.tier !== b.tier) return a.tier - b.tier;
+      if (a.score !== b.score) return b.score - a.score;
+      if (a.ms !== b.ms) return a.ms === Infinity ? 1 : b.ms === Infinity ? -1 : a.ms - b.ms;
+      return a.index - b.index;
+    })
+    .map((x) => x.entry);
+}
+
 export function exportTvbox(ctx, opts = {}) {
   const entries = pickEntries(ctx, opts);
   return buildDsConfig({
@@ -136,7 +162,10 @@ export function exportTvbox(ctx, opts = {}) {
 }
 
 export function exportT4(ctx, opts = {}) {
-  const entries = pickEntries(ctx, opts);
+  const picked = pickEntries(ctx, opts);
+  // 默认 registry：保持原有注册顺序。只有显式 order=health 才重排，
+  // 而且只读本次请求已经加载的体检快照，不在出口路径上发起实时体检。
+  const entries = opts.order === 'health' ? sortT4EntriesByHealth(picked, opts.healthRows || {}) : picked;
   return buildT4Config({
     registry: entriesRegistry(entries),
     baseUrl: opts.baseUrl || '',
@@ -246,6 +275,12 @@ async function computeExportOptions(ctx, q, { baseUrl = '', forcedChannel = '' }
     throw new AppError(ErrorCode.BAD_REQUEST, `未知 only 口径：${only}（只支持 ok）`, 400);
   }
   const includeDisabled = q.get('all') === '1' || q.get('includeDisabled') === '1';
+  // 默认顺序必须与 1.3.0 完全一致；order=registry 可以显式写回原序。
+  // 健康排序只读下面已经加载的 healthRows，不触发探活。
+  const order = String(q.get('order') || 'registry').toLowerCase();
+  if (!['registry', 'health'].includes(order)) {
+    throw new AppError(ErrorCode.BAD_REQUEST, `未知排序口径：${order}（可用 registry/health）`, 400);
+  }
   // 默认 trusted；只有用户明确要看「全量/含停用/只含可用」时才放开质量闸门。
   // 否则 all=1 会被 trusted 二次过滤成和默认一样多，公告又会说谎。
   const defaultQuality = only === 'ok' || includeDisabled ? 'all' : 'trusted';
@@ -270,6 +305,8 @@ async function computeExportOptions(ctx, q, { baseUrl = '', forcedChannel = '' }
     mediaType: String(q.get('mediaType') || ''),
     only,
     includeDisabled,
+    order,
+    healthRows: order === 'health' ? healthRows : null,
     channel: rawChannel,
     health: only === 'ok' ? healthRows : null,
     searchOff,

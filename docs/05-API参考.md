@@ -300,6 +300,15 @@ curl "$S/play?source=demo-dr3&id=http%3A%2F%2Fcdn%2F1.m3u8&flag=DR3线路"
 
 把 `/t4.json` 填进壳子的配置地址即可；`wanyuanId` / `mediaType` 是非标准字段，标准壳子会忽略。
 
+`/t4.json` 与 `/export/t4.json` 共用以下排序参数（`/export/t4.json` 同样透传）：
+
+| 参数 | 语义 |
+|---|---|
+| `order=registry`（默认） | 注册表原顺序；与 1.3.0 的默认输出逐条一致 |
+| `order=health` | 按既有体检快照排序：可用（`playable / readable / searchable`）→ `degraded` → 其余；同层 `healthScore` 降序，同分按最近延迟升序；缺失/非法延迟排最后，原注册顺序兜底 |
+
+健康排序只读 `/t4.json` 已经加载的体检快照，**不会在请求时触发实时体检**；缓存键包含 `healthStamp` 与 `order`，体检文件更新或参数切换会自然重建。排序是 additive 的：站点条数、字段、`key`/`api` 都不变，只改变 `sites[]` 顺序；`degraded` 仍可用，只是排在健康源之后。未知 `order` 返回 400，不静默降级。
+
 ### `GET /t4/<key>`
 
 | 参数 | 语义 |
