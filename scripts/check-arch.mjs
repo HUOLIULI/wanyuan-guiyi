@@ -39,6 +39,14 @@ export const RULES = {
 /** 唯一允许的跨层边：网关要驱动适配器，这是它的职责，不是偷懒。 */
 const ALLOWED_EDGES = new Set(['core/gateway.js -> adapters']);
 
+/**
+ * 已裁决「不重构、只钉住」的反向依赖上限。
+ * ai ↔ repo 是能力包之间的历史环：ai 侧 5 条 import 探针，repo 侧 2 条 import 诊断/归因。
+ * 阶段 5 裁决保留现状（拆包成本高于收益），但 repo → ai 不许再增加，否则门禁红。
+ */
+export const REVERSE_EDGE_LIMITS = { 'repo -> ai': 2 };
+
+
 function listJs(dir) {
   const out = [];
   if (!fs.existsSync(dir)) return out;
@@ -54,6 +62,7 @@ function listJs(dir) {
 export function checkArchitecture(root = ROOT) {
   const src = path.join(root, 'src');
   const violations = [];
+  const reverseEdges = {};
   let edges = 0;
   for (const [area, rule] of Object.entries(RULES)) {
     for (const file of listJs(path.join(src, area))) {
@@ -66,6 +75,10 @@ export function checkArchitecture(root = ROOT) {
         if (!Object.hasOwn(RULES, areaOfTarget)) continue;
         edges += 1;
         const edge = `${relFile} -> ${areaOfTarget}`;
+        const areaPair = `${area} -> ${areaOfTarget}`;
+        if (Object.hasOwn(REVERSE_EDGE_LIMITS, areaPair) && areaOfTarget !== area) {
+          reverseEdges[areaPair] = (reverseEdges[areaPair] || 0) + 1;
+        }
         if (ALLOWED_EDGES.has(edge)) continue;
         if ((rule.allow || []).includes(edge)) continue;
         if (areaOfTarget === area) continue;
@@ -75,7 +88,19 @@ export function checkArchitecture(root = ROOT) {
       }
     }
   }
-  return { violations, edges, checked: Object.keys(RULES).length };
+  for (const [pair, limit] of Object.entries(REVERSE_EDGE_LIMITS)) {
+    const count = reverseEdges[pair] || 0;
+    if (count > limit) {
+      const [from, to] = pair.split(' -> ');
+      violations.push({
+        file: `${from}/`,
+        imports: `(${count} 条 import)`,
+        target: to,
+        reason: `反向边 ${pair} 共 ${count} 条，超过已裁决上限 ${limit}`
+      });
+    }
+  }
+  return { violations, edges, reverseEdges, checked: Object.keys(RULES).length };
 }
 
 /** 模块清单体检：一个模块没清单就不该出现在目录里；清单缺字段在启动时才发现太晚。 */
