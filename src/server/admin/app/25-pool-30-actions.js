@@ -63,7 +63,8 @@
     busy(btn, true);
     api('/api/v1/sources/' + encodeURIComponent(x.id) + '/test', { method: 'POST', body: {} })
       .then(function(r){
-        toast((r.ok ? '可用' : '有问题') + '：' + (r.ms || 0) + 'ms' + (r.error ? ' · ' + r.error : ''), !r.ok);
+        var verdict = window.__wyTestVerdict(r);
+        toast(verdict.label + '：' + (verdict.ms || 0) + 'ms' + (verdict.error ? ' · ' + verdict.error : ''), !verdict.ok);
         loadPool();
       }).catch(fail).finally(function(){ busy(btn, false); });
   }

@@ -243,8 +243,8 @@
       busy(test, true);
       api('/api/v1/sources/' + encodeURIComponent(e.id) + '/test', { method: 'POST', body: { keyword: '测试' } })
         .then(function(r){
-          var ok = r.status === 'alive' || r.status === 'ok';
-          toast((ok ? '可用' : '有问题') + '：' + e.name, !ok);
+          var verdict = window.__wyTestVerdict(r);
+          toast(verdict.label + '：' + e.name, !verdict.ok);
         }).catch(fail).finally(function(){ busy(test, false); });
     });
     var toggle = el('button', { class: 'btn mini' + (e.enabled === false ? '' : ' ghost'), type: 'button', text: e.enabled === false ? '启用' : '停用' });
@@ -329,9 +329,9 @@
         busy(test, true);
         api('/api/v1/sources/' + encodeURIComponent(e.id) + '/test', { method: 'POST', body: { keyword: '测试' } })
           .then(function(r){
-            log('测试 ' + e.name + '：' + (r.status || 'done'), r);
-            var ok = r.status === 'alive' || r.status === 'ok';
-            toast((ok ? '可用' : '有问题') + '：' + e.name, !ok);
+            var verdict = window.__wyTestVerdict(r);
+            log('测试 ' + e.name + '：' + (r.status || verdict.status), r);
+            toast(verdict.label + '：' + e.name, !verdict.ok);
           })
           .catch(fail).finally(function(){ busy(test, false); });
       }});
