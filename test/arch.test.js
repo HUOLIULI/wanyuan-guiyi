@@ -5,6 +5,7 @@ import { checkArchitecture, checkModules } from '../scripts/check-arch.mjs';
 test('依赖方向：core 的模块不反向依赖 kernel / server', () => {
   const { violations } = checkArchitecture();
   assert.deepEqual(violations, [], '依赖方向被破坏：' + JSON.stringify(violations));
+  assert.equal(checkArchitecture().checked, 13, '架构规则应覆盖 13 个域');
 });
 
 test('模块清单：内置套件与 10 个子模块齐全', () => {

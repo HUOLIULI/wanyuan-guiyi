@@ -17,12 +17,20 @@ const ROOT = path.resolve(new URL('..', import.meta.url).pathname);
 /** 每一层禁用的目标；allow 是明确写下来的例外。 */
 export const RULES = {
   core: { forbid: ['server', 'kernel', 'modules', 'repo', 'ai', 'iptv', 'catvod', 'automation', 'repair'] },
-  adapters: { forbid: ['server', 'kernel', 'modules', 'repo', 'ai', 'iptv', 'catvod', 'automation', 'repair'] },
+  // catvod 适配器本身要包住 catvod/host：这是唯一一条已知的 adapters → catvod 例外，
+  // 记入架构债清单，阶段5 再评估是否改成注入，不在本次重构。
+  adapters: { forbid: ['server', 'kernel', 'modules', 'repo', 'ai', 'iptv', 'catvod', 'automation', 'repair'], allow: ['adapters/catvod/index.js -> catvod'] },
   kernel: { forbid: ['server', 'modules', 'adapters'], allow: [] },
   repo: { forbid: ['server', 'kernel', 'modules', 'automation'] },
   repair: { forbid: ['server', 'modules'] },
   // JX 解析是能力包：可以驱动适配器/内核工具，但不能反向依赖 HTTP 层。
   jx: { forbid: ['server', 'kernel', 'modules', 'repo', 'ai', 'iptv', 'catvod', 'automation', 'repair'] },
+  // AI 是能力包：可驱动适配器与 repo 探针，但不能反向依赖 HTTP/模块宿主。
+  ai: { forbid: ['server', 'kernel', 'modules', 'catvod', 'endpoints', 'iptv', 'automation', 'repair'] },
+  // 三个源类型能力包只认 core；server 负责把它们挂到 HTTP 上，方向不能反。
+  catvod: { forbid: ['server', 'kernel', 'modules', 'adapters', 'repo', 'ai', 'endpoints', 'iptv', 'automation', 'repair'] },
+  endpoints: { forbid: ['server', 'kernel', 'modules', 'adapters', 'repo', 'ai', 'catvod', 'iptv', 'automation', 'repair'] },
+  iptv: { forbid: ['server', 'kernel', 'modules', 'adapters', 'repo', 'ai', 'catvod', 'endpoints', 'automation', 'repair'] },
   automation: { forbid: [] },
   server: { forbid: [] },
   modules: { forbid: ['server'] }
@@ -59,6 +67,7 @@ export function checkArchitecture(root = ROOT) {
         edges += 1;
         const edge = `${relFile} -> ${areaOfTarget}`;
         if (ALLOWED_EDGES.has(edge)) continue;
+        if ((rule.allow || []).includes(edge)) continue;
         if (areaOfTarget === area) continue;
         if (rule.forbid.includes(areaOfTarget)) {
           violations.push({ file: relFile, imports: m[1], target: areaOfTarget, reason: `${area} 不允许依赖 ${areaOfTarget}` });
