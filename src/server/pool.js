@@ -580,7 +580,9 @@ export function registerPool(router, ctx) {
       live: 0,
       cat: 0,
       skipped: [],
-      missing: []
+      missing: [],
+      ok: [],
+      failed: []
     };
 
     if ('group' in patch && !regIds.length) {
@@ -591,6 +593,8 @@ export function registerPool(router, ctx) {
       result.sources += r.updated;
       result.updated += r.updated;
       result.missing.push(...r.missing);
+      result.ok.push(...(r.ok || []).map((id) => `reg:${id}`));
+      result.failed.push(...(r.failed || []).map((x) => ({ id: `reg:${x.id}`, error: x.error })));
       result.skipped.push(...liveIds.map((id) => `live:${id}`), ...catIds.map((id) => `cat:${id}`));
     }
 
@@ -599,30 +603,40 @@ export function registerPool(router, ctx) {
         const entry = registry.setEnabled(id, patch.enabled);
         if (!entry) {
           result.missing.push(`reg:${id}`);
+          result.failed.push({ id: `reg:${id}`, error: '源不存在' });
           continue;
         }
         await ctx.gateway?.invalidate?.(id);
+        result.ok.push(`reg:${id}`);
         result.sources++;
         result.updated++;
       }
-      if (ctx.iptv) {
+      if (!ctx.iptv) {
+        for (const id of liveIds) result.failed.push({ id: `live:${id}`, error: '直播源支持未启用' });
+      } else {
         for (const id of liveIds) {
           const src = await ctx.iptv.setEnabled(id, patch.enabled).catch(() => null);
           if (!src) {
             result.missing.push(`live:${id}`);
+            result.failed.push({ id: `live:${id}`, error: '直播源不存在' });
             continue;
           }
+          result.ok.push(`live:${id}`);
           result.live++;
           result.updated++;
         }
       }
-      if (ctx.catvod) {
+      if (!ctx.catvod) {
+        for (const id of catIds) result.failed.push({ id: `cat:${id}`, error: '猫源支持未启用' });
+      } else {
         for (const id of catIds) {
           const host = ctx.catvod.store.host(id);
           if (!host) {
             result.missing.push(`cat:${id}`);
+            result.failed.push({ id: `cat:${id}`, error: '猫源包不存在' });
             continue;
           }
+          result.ok.push(`cat:${id}`);
           host.enabled = patch.enabled !== false;
           await ctx.catvod.store.save();
           if (!host.enabled) await ctx.catvod.host(id)?.stop({ quiet: true });

@@ -31,6 +31,8 @@ test('批量改分类：不存在的 id 单独计数，其余照改', () => {
   const r = bulkPatch(registry, { ids: ['a', 'b', 'nope'], patch: { group: 'comic' } });
   assert.equal(r.updated, 2);
   assert.deepEqual(r.missing, ['nope']);
+  assert.deepEqual(r.ok, ['a', 'b']);
+  assert.deepEqual(r.failed, [{ id: 'nope', error: '源不存在' }]);
   assert.equal(registry.get('a').group, 'comic');
 });
 

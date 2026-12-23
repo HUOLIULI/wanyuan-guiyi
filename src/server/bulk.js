@@ -57,5 +57,12 @@ export function bulkPatch(registry, { ids = [], patch = {} } = {}) {
     if (next && 'group' in fields && !fields.group) normalizeGroupFields(next);
     if (next) changed.push(next.id);
   }
-  return { updated: changed.length, ids: changed, missing, fields };
+  return {
+    updated: changed.length,
+    ids: changed,
+    missing,
+    ok: changed,
+    failed: missing.map((id) => ({ id, error: '源不存在' })),
+    fields
+  };
 }
