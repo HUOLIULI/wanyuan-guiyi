@@ -38,14 +38,6 @@
     var pool = state.sources.filter(function(e){ return onLegado(e) && inChannel(e) && legadoSub(e) === state.sub; });
     var catCount = {};
     pool.forEach(function(e){ var k = e.group || '__none'; catCount[k] = (catCount[k] || 0) + 1; });
-    // 批量改分类的选项与筛选条同源，避免两处各写一份分类表
-    var bulk = $('#bulkGroup');
-    if (bulk && bulk.options.length <= 1) {
-      (f.dictionary || f.categories || []).forEach(function(c){
-        bulk.append(el('option', { value: c.id, text: c.short || c.label }));
-      });
-      bindBulkGroup();
-    }
     mk('', '全部', pool.length);
     (f.categories || []).forEach(function(c){ if (catCount[c.id]) mk(c.id, c.short || c.label, catCount[c.id]); });
     if (catCount.__none) mk('__none', '未分类', catCount.__none);
@@ -203,38 +195,6 @@
       ]));
     });
   }
-  /** 批量改分类：套到「当前筛选结果」上，和上面两个批量启停同一口径，不用先勾选。 */
-  function bindBulkGroup(){
-    var sel = $('#bulkGroup');
-    if (!sel || sel.dataset.bound) return;
-    sel.dataset.bound = '1';
-    sel.addEventListener('change', function(){
-      var g = sel.value;
-      if (!g) return;
-      var list = (state.visible || []).slice();
-      sel.value = '';
-      if (!list.length) { toast('当前筛选结果为空，没有可改的源', true); return; }
-      var label = ((state.facets && state.facets.categories) || []).filter(function(c){ return c.id === g; })[0];
-      var name = label ? (label.short || label.label) : g;
-      if (!confirm('把当前这 ' + list.length + ' 条源的分类改成「' + name + '」？')) return;
-      api('/api/v1/sources/bulk', { method: 'POST', body: { ids: list.map(function(e){ return e.id; }), patch: { group: g } } })
-        .then(function(r){
-          var byId = {};
-          list.forEach(function(e){ byId[e.id] = e; });
-          state.sources.forEach(function(e){
-            if (!byId[e.id]) return;
-            e.group = g;
-            e.groupShort = name;
-            e.groupLabel = label ? label.label : name;
-          });
-          renderCatChips(); renderSources();
-          if (typeof renderTvboxSources === 'function') renderTvboxSources();
-          toast('已改 ' + r.updated + ' 条为「' + name + '」' + (r.missing && r.missing.length ? '，' + r.missing.length + ' 条已不存在' : ''));
-        })
-        .catch(fail);
-    });
-  }
-
   /** 分类标签：直接下拉改类，不用去翻接口。改完重算筛选条，省得条数对不上。 */
   function catPick(e){
     var sel = el('select', { class: 'catpick', title: '改分类' + (e.userGroup ? '（源自带分组：' + e.userGroup + '）' : '') });

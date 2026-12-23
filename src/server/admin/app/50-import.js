@@ -94,31 +94,13 @@
   // 「导入影视源」这个按钮由 30-tvbox 接管，打开的是影视源专用表单；
   // 这里再绑一次会让两个面板同时弹出
 
-  // 批量启用/停用只作用于「当前筛选结果」：251 条源在手机上一条条点开关不现实，
-  // 而停用又是一个必须成批做的动作（内容不合规的源要一次扫掉）。
-  function bulkSet(on){
-    var list = state.visible || [];
-    if (!list.length) return toast('筛选中没有源', true);
-    var targets = list.filter(function(e){ return (e.enabled !== false) !== on; });
-    if (!targets.length) return toast(on ? '筛选中都已是启用状态' : '筛选中都已是停用状态', true);
-    if (!confirm((on ? '启用' : '停用') + '筛选中 ' + targets.length + ' 条源？\n（已经在目标状态的不动，共 ' + list.length + ' 条在筛选结果里）')) return;
-    var btn = on ? $('#btnBulkOn') : $('#btnBulkOff');
-    busy(btn, true);
-    var done = 0, failed = 0;
-    function step(){
-      var e = targets[done];
-      if (!e) return Promise.resolve();
-      return api('/api/v1/sources/' + encodeURIComponent(e.id), { method: 'PATCH', body: { enabled: on } })
-        .then(function(){ e.enabled = on; })
-        .catch(function(){ failed += 1; })
-        .then(function(){ done += 1; if (done % 10 === 0 || done === targets.length) toast('已处理 ' + done + ' / ' + targets.length); return step(); });
-    }
-    step().then(function(){
-      renderSources();
-      log((on ? '批量启用' : '批量停用') + '：成功 ' + (targets.length - failed) + ' 条' + (failed ? '，失败 ' + failed + ' 条' : ''), { total: targets.length });
-      toast((on ? '已启用 ' : '已停用 ') + (targets.length - failed) + ' 条', !!failed);
-    }).finally(function(){ busy(btn, false); });
-  }
-  $('#btnBulkOn').addEventListener('click', function(){ bulkSet(true); });
-  $('#btnBulkOff').addEventListener('click', function(){ bulkSet(false); });
+  // 批量启停/改分类只保留源池一处：源仓库这里不再维护第二套逻辑，直接把人送过去。
+  // #sources 深链本身不变，从旧地址进来仍能看到本页和这个入口。
+  var goPoolBulk = $('#btnGoPoolBulk');
+  if (goPoolBulk) goPoolBulk.addEventListener('click', function(){
+    if (typeof window.__wyShowTab === 'function') window.__wyShowTab('pool');
+    else location.hash = '#pool';
+    var bar = $('#poolBulkOn');
+    if (bar) setTimeout(function(){ bar.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 60);
+  });
 
