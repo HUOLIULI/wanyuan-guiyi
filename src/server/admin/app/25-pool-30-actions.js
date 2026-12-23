@@ -69,11 +69,28 @@
       }).catch(fail).finally(function(){ busy(btn, false); });
   }
 
-  function poolApply(keys, patch, msg, clear){
+  function renderPoolBulkResult(view){
+    var box = $('#poolBulkResult');
+    if (!box) return;
+    var lines = [];
+    if (view.detail) lines.push('失败：\n' + view.detail);
+    if (view.missing && view.missing.length) lines.push('缺失：' + view.missing.join('、'));
+    if (view.skipped && view.skipped.length) lines.push('跳过：' + view.skipped.join('、'));
+    box.hidden = !lines.length;
+    box.textContent = lines.join('\n');
+  }
+
+  function poolApply(keys, patch, msg, clear, noun){
     return api('/api/v1/pool/bulk', { method: 'POST', body: { keys: keys, patch: patch } })
       .then(function(r){
-        var skipped = (r.skipped || []).length;
-        toast(msg || ('已执行：更新 ' + r.updated + ' 条' + (skipped ? '，跳过 ' + skipped + ' 条（类型固定）' : '')));
+        // 逐条结果必须看 failed/missing/skipped：只报“选中了多少条”会把部分失败
+        // 说成全部成功，用户下次打开才发现有几条根本没动。
+        var view = window.__wyBulkSummary(r, noun || '更新', keys.length);
+        renderPoolBulkResult(view);
+        var hasError = view.failed.length || view.missing.length;
+        var useSummary = hasError || view.skipped.length || !view.updated;
+        var text = useSummary ? view.text : (msg || view.text);
+        toast(text, Boolean(hasError));
         if (clear) poolState.selected = {};
         return loadPool().then(function(){ return loadSources(); });
       }).catch(fail);
@@ -82,7 +99,7 @@
   function poolToggle(x, btn){
     var next = !x.enabled;
     busy(btn, true);
-    poolApply([x.key], { enabled: next }, (next ? '已启用：' : '已停用：') + x.name)
+    poolApply([x.key], { enabled: next }, (next ? '已启用：' : '已停用：') + x.name, false, next ? '启用' : '停用')
       .finally(function(){ busy(btn, false); });
   }
 
@@ -91,7 +108,7 @@
     if (!keys.length) return;
     var noun = action === 'stop' ? '停用' : action === 'group' ? '改分类' : '启用';
     var run = function(){
-      return poolApply(keys, patch, '已' + noun + ' ' + keys.length + ' 条' + (action === 'group' ? '（直播/猫源包会跳过）' : ''), true);
+      return poolApply(keys, patch, '已' + noun + ' ' + keys.length + ' 条' + (action === 'group' ? '（直播/猫源包会跳过）' : ''), true, noun);
     };
     if (action !== 'stop' && action !== 'group') return run();
     var label = action === 'group' ? ('把 ' + keys.length + ' 条源改成「' + (KIND_LABEL[patch.group] || patch.group) + '」？') : ('停用 ' + keys.length + ' 条源？');

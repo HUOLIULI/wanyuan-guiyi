@@ -65,3 +65,12 @@ test('批量结果摘要：成功/失败/缺失/跳过逐条可读，失败明�
   assert.match(r.detail, /reg:bad1：上游 503/);
   assert.match(r.detail, /reg:bad2：源不存在/);
 });
+
+test('源池批量动作不再只 toast 选中数，失败明细有落点', () => {
+  const src = fs.readFileSync(path.join(APP, '25-pool-30-actions.js'), 'utf8');
+  assert.match(src, /__wyBulkSummary\(r, noun \|\| '更新', keys\.length\)/);
+  assert.match(src, /renderPoolBulkResult\(view\)/);
+  assert.doesNotMatch(src, /toast\(msg \|\| \('已执行：更新 '/);
+  const page = fs.readFileSync(path.join(ROOT, 'src/server/admin/page.html'), 'utf8');
+  assert.match(page, /id="poolBulkResult"/);
+});
