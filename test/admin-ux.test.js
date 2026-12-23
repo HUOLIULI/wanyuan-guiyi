@@ -55,3 +55,13 @@ test('源池行内删除/频道与候选待入库徽标都有落点', () => {
   assert.match(repo, /btnCandPending/);
   assert.match(repo, /Number\(d\.candidates \|\| 0\) - Number\(d\.imported \|\| 0\)/);
 });
+
+test('C5 单条巡检动作只在可见源池行，不在隐藏源表里留第二份', () => {
+  const pool = fs.readFileSync(path.join(ROOT, 'src/server/admin/app/25-pool-10-kpis.js'), 'utf8');
+  assert.match(pool, /__wyRevivePatrolSource\(x, restore\)/);
+  assert.match(pool, /__wyTogglePatrolKeep\(x, !kept, protect\)/);
+  assert.match(pool, /text: '直接启用'/);
+  const hidden = fs.readFileSync(path.join(ROOT, 'src/server/admin/app/20-sources.js'), 'utf8');
+  assert.doesNotMatch(hidden, /__wyRevivePatrolSource/);
+  assert.doesNotMatch(hidden, /__wyTogglePatrolKeep/);
+});

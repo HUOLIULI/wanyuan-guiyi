@@ -380,10 +380,34 @@
         class: 'btn mini ' + (x.enabled ? 'ghost' : ''),
         type: 'button',
         text: x.enabled ? '停用' : '启用',
-        title: x.enabled ? '停用这条源；可再次启用恢复' : '重新启用这条源'
+        title: x.enabled ? '停用这条源；之后可再启用' : '重新启用这条源'
       });
       toggle.addEventListener('click', function(){ poolToggle(x, toggle); });
       acts.push(toggle);
+      // 巡检的两个单条动作也放到可见行内：以前只在隐藏的源表里，
+      // 触屏上根本点不到；保护名单同样不该只能改配置。
+      if (x.scope === 'reg' && state.patrol) {
+        var patrolOff = (state.patrol.disabledByPatrol || []).indexOf(x.id) >= 0;
+        var kept = (state.patrol.keep || []).indexOf(x.id) >= 0;
+        if (patrolOff) {
+          var restore = el('button', {
+            class: 'btn mini warn',
+            type: 'button',
+            text: '直接启用',
+            title: '巡检停用了这条源；点一下立刻启用，不等下一轮复检'
+          });
+          restore.addEventListener('click', function(){ window.__wyRevivePatrolSource(x, restore); });
+          acts.push(restore);
+        }
+        var protect = el('button', {
+          class: 'btn mini ghost' + (kept ? ' on' : ''),
+          type: 'button',
+          text: kept ? '已保护' : '保护',
+          title: kept ? '取消巡检保护：下轮起重新参与自动停用' : '加巡检保护：自动巡检不会停用这条源'
+        });
+        protect.addEventListener('click', function(){ window.__wyTogglePatrolKeep(x, !kept, protect); });
+        acts.push(protect);
+      }
       // 频道与删除放到行内：此前必须先点「管理」跳到源表才能改，常用治理动作被藏了一层
       if (x.scope === 'reg') {
         var chBtn = el('button', {

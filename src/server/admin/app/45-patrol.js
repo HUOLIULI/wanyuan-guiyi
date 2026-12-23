@@ -20,6 +20,7 @@
       if (sig !== lastSig) {
         lastSig = sig;
         if (typeof renderSources === 'function') renderSources();
+        if (typeof renderPoolBody === 'function') renderPoolBody();
       }
     }
 
@@ -136,20 +137,22 @@
     // 保护名单在状态列的徽标里也能改，改完要刷这一条
     window.loadPatrolBar = status;
 
-    /** 被巡检停用的源：行内点一下立刻开回来，不要求全量恢复。 */
+    /** 被巡检停用的源：行内点一下立刻开回来，不要求全量按体检复检。 */
     function revivePatrolSource(e, btn){
       busy(btn, true);
       api('/api/v1/patrol/revive', { method: 'POST', body: { id: e.id } })
         .then(function(list){
-          toast((list && list.length ? '已恢复：' + e.name : '这条已经不在停用名单里'));
+          toast((list && list.length ? '已直接启用：' + e.name : '这条已经不在停用名单里'));
           if (state.patrol && list && list.length) {
             state.patrol.disabledByPatrol = (state.patrol.disabledByPatrol || []).filter(function(x){ return x !== e.id; });
           }
           if (typeof renderSources === 'function') renderSources();
           if (typeof loadPatrolBar === 'function') loadPatrolBar();
+          // 源池是可见主表：启用后必须立即重拉，否则行上还挂着「已停用 / 直接启用」
+          if (typeof loadPool === 'function') loadPool();
           return loadSources();
         })
-        .catch(function(err){ toast('恢复失败：' + err.message, true); })
+        .catch(function(err){ toast('启用失败：' + err.message, true); })
         .finally(function(){ busy(btn, false); });
     }
 
@@ -162,6 +165,7 @@
           if (state.patrol) state.patrol.keep = r.keep || [];
           if (typeof renderSources === 'function') renderSources();
           if (typeof loadPatrolBar === 'function') loadPatrolBar();
+          if (typeof renderPoolBody === 'function') renderPoolBody();
         })
         .catch(function(err){ toast('没改成：' + err.message, true); })
         .finally(function(){ busy(btn, false); });
