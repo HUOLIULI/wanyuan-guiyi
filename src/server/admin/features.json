@@ -4061,13 +4061,13 @@
           "id": "maintenance.patrol.e7",
           "file": "20-sources.js",
           "line": 190,
-          "label": "单条恢复",
+          "label": "直接启用",
           "handler": "45-patrol.js:revivePatrolSource",
           "route": "POST /api/v1/patrol/revive",
           "reach": "源仓库→巡检停用行",
           "gen": "JS DOM",
           "auto": false,
-          "note": "只对 disabledByPatrol 行出现；调用带 id 的单条恢复",
+          "note": "只对 disabledByPatrol 行出现；调用带 id 的单源直接启用",
           "visibility": "需展开或切换"
         },
         {
@@ -7802,7 +7802,7 @@
     {
       "id": "maintenance.progress",
       "domain": "维护",
-      "intent": "统一长任务进度/恢复巡检",
+      "intent": "统一长任务进度/巡检接回",
       "route": "",
       "service": "",
       "writes": [

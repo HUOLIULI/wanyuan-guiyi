@@ -4,7 +4,7 @@
  * 三个入口刻意分开，不合并成一个大 POST：
  *   /once   跑一轮（可只跑一个板块、可干跑）
  *   /config 改节奏与开关（不立即触发巡检）
- *   /revive 把巡检停用的源恢复（带 id 只恢复一条，不带就全恢复）
+ *   /revive 把巡检停用的源直接启用（带 id 只启用一条，不带就全部启用）
  */
 import { readJsonBody } from './http.js';
 import { AppError, ErrorCode } from '../core/errors.js';
@@ -54,7 +54,7 @@ export function registerPatrol(router, ctx) {
   });
 
   /**
-   * 恢复。带 id 就只开那一条（列表里点「巡检停用」徽标），不带就全开。
+   * 启用。带 id 就只开那一条（列表里点「巡检停用」徽标），不带就全开。
    * 返回数组形状保持和以前一致，前端 `.length` 不用改。
    *
    * 注意：不带 id 是「不看体检的强制全开」，只适合换网络/挂代理之后一次性救回来。

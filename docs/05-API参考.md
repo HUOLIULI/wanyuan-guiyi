@@ -179,7 +179,7 @@ curl -X POST 'http://127.0.0.1:7788/api/v1/sources/legado-po文学-ec59c6/test' 
 | `GET /pool/duplicates` | — | `min`（默认 2）、`off=1` | 语义查重预览：按去除清晰度/版本噪声后的源名分组，只读不删 |
 | `POST /pool/bulk` | body | `{keys[], patch}` | 源池批量启停/改分类；一次请求处理整批，返回 `ok[]` 与逐条 `failed[{id,error}]`，单条失败不中断 |
 | `POST /pool/merge` | body | `{keep, ids[]}` | 合并同名源：保留主源，其余停用并记 `aliasOf`；旧 id 仍解析到主源 |
-| `POST /pool/unmerge` | body | `{id}` | 撤销别名，恢复合并前启停状态 |
+| `POST /pool/unmerge` | body | `{id}` | 撤销别名，按合并前快照重设启停 |
 
 阅读链路：
 
@@ -609,10 +609,10 @@ MV 是聚合源，不是单一 iTunes 试看：
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/automation` | `summary` + `jobs`，并返回 `quarantined[]`（`id/name/enabled/at/reason`）：被自动隔离作业停用的源清单，恢复前用它展示“会恢复哪几条” |
-| POST | `/automation/restore` | 恢复 `quarantined && enabled=false` 的源，清隔离标记与连续失败计数；人工停用的源不动 |
+| GET | `/automation` | `summary` + `jobs`，并返回 `quarantined[]`（`id/name/enabled/at/reason`）：被自动隔离作业停用的源清单，放行前用它展示“会放行哪几条” |
+| POST | `/automation/restore` | 放行 `quarantined && enabled=false` 的源，清隔离标记与连续失败计数；人工停用的源不动 |
 | GET | `/modules` | 模块树 + `trash[]`（`id/name/trash/dir/origin/uninstalledAt`）：卸载时移入回收站、仍可重装的包 |
-| POST | `/modules/install` | 从回收站恢复：`{id}`；也支持 `{path}` 从目录安装。恢复后自动启用，源包需再走 `import-pack` |
+| POST | `/modules/install` | 从回收站重装：`{id}`；也支持 `{path}` 从目录安装。重装后自动启用，源包需再走 `import-pack` |
 | POST | `/patrol/once` | `{dryRun:true}` 作为 Patrol 原生参数传给 `runOnce`，**不停用、不清巡检名单、不清连败、不自愈、不删除任何源**；管理台按钮为「试跑巡检（不改源）」。省略或 `false` 才按规则执行 |
 
-`GET /automation` 的 `quarantined` 包含仍带 `quarantined` 标记的条目（含手动启用后残留的旧标记），`enabled` 区分是否仍处于停用状态；恢复按钮只处理 `enabled=false` 的条目。
+`GET /automation` 的 `quarantined` 包含仍带 `quarantined` 标记的条目（含手动启用后残留的旧标记），`enabled` 区分是否仍处于停用状态；放行按钮只处理 `enabled=false` 的条目。

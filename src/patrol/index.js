@@ -9,7 +9,7 @@
  *
  * 一轮的顺序是有讲究的：
  *   1. 先把上一轮被自己停用的源单独跑一遍（priorityPass）。停用的源如果还排在末尾，
- *      要等一整轮才轮到它，用户看到的就是「关了就一直关着，除非手动点恢复」。
+ *      要等一整轮才轮到它，用户看到的就是「关了就一直关着，除非手动启用」。
  *   2. 再按板块跑剩下的。已经在上一步跑过的源从板块批次里排除，否则同一个站
  *      一轮被打两次，连续失败计数也会一轮加两次，等于把阈值腰斩。
  *   3. 复检通过的立刻启用；仍失败且整个主机下已经没有任何可用入口的，
@@ -82,7 +82,7 @@ export class Patrol {
   constructor({ configDir = 'config', rootCtx, conf = {}, recheck = runRecheck } = {}) {
     this.file = path.join(configDir, '..', '.runtime', 'patrol.json');
     // 删源是不可逆动作，所以每条被删源的完整配置都追加归档一份。
-    // 只在 state.removed 里留瘦身摘要（最多 50 条、不含规则）根本没法恢复。
+    // 只在 state.removed 里留瘦身摘要（最多 50 条、不含规则）根本没法找回。
     this.archive = path.join(configDir, '..', 'data', 'backup', 'removed-sources.jsonl');
     // 删音源时要把脚本文件一起清掉，得知道工程根在哪（configDir 的上一级）
     this.configDir = configDir;
@@ -257,7 +257,7 @@ export class Patrol {
 
   /**
    * disabledByPatrol 的唯一写入口。
-   * 去重、去空、保持原顺序；外部恢复/启用只能调 clearDisabledByPatrol*，
+   * 去重、去空、保持原顺序；外部启用只能调 clearDisabledByPatrol*，
    * 这样“源已经开了但名单还挂着”的状态不可能再出现。
    */
   writeDisabledByPatrol(ids = []) {
@@ -953,7 +953,7 @@ export class Patrol {
     return removed;
   }
 
-  /** 手动恢复：把巡检停用的源一次性启用回来（换网络/挂代理后常用）。 */
+  /** 批量直接启用：把巡检停用的源一次性启用回来（换网络/挂代理后常用）。 */
   async reviveAll() {
     const back = [];
     for (const id of this.listDisabledByPatrol()) {
@@ -968,7 +968,7 @@ export class Patrol {
     return back;
   }
 
-  /** 单个源手动恢复（列表里点「巡检停用」那个徽标时用）。 */
+  /** 单源直接启用（列表里点「巡检停用」那个徽标时用）。 */
   async revive(id) {
     const key = String(id || '').trim();
     const entry = this.rootCtx?.registry?.get?.(key);
