@@ -141,6 +141,7 @@ curl -X POST 'http://127.0.0.1:7788/api/v1/sources/legado-po文学-ec59c6/test' 
   "id": "legado-po文学-ec59c6",
   "name": "PO文学",
   "status": "empty",
+  "ok": false,
   "stage": "search",
   "ms": 812,
   "count": 0,
@@ -156,6 +157,7 @@ curl -X POST 'http://127.0.0.1:7788/api/v1/sources/legado-po文学-ec59c6/test' 
 ```
 
 `status`：`alive` / `slow` / `empty`（能连上但搜不到）/ `timeout` / `dead`。
+`ok`：顶层布尔结论，与 `health.ok` 同源；只有 `alive` / `slow` 为 `true`。老字段全部保留，新增字段为 additive。
 `cause`：`ok`（全通）、`site`（站点本身不可达或搜索页坏了，修源会拒绝重建）、`source`（站点正常但规则失效，可修）、`unknown`（强反爬等，需人工）。
 
 ### `DELETE /api/v1/sources/:id`
@@ -611,6 +613,6 @@ MV 是聚合源，不是单一 iTunes 试看：
 | POST | `/automation/restore` | 恢复 `quarantined && enabled=false` 的源，清隔离标记与连续失败计数；人工停用的源不动 |
 | GET | `/modules` | 模块树 + `trash[]`（`id/name/trash/dir/origin/uninstalledAt`）：卸载时移入回收站、仍可重装的包 |
 | POST | `/modules/install` | 从回收站恢复：`{id}`；也支持 `{path}` 从目录安装。恢复后自动启用，源包需再走 `import-pack` |
-| POST | `/patrol/once` | `{dryRun:true}` 只跑体检并出结论，临时关闭 `autoDisable`/`autoRemove`，**不停用、不删除任何源**；管理台按钮为「试跑巡检（不改源）」。省略或 `false` 才按规则执行 |
+| POST | `/patrol/once` | `{dryRun:true}` 作为 Patrol 原生参数传给 `runOnce`，**不停用、不清巡检名单、不清连败、不自愈、不删除任何源**；管理台按钮为「试跑巡检（不改源）」。省略或 `false` 才按规则执行 |
 
 `GET /automation` 的 `quarantined` 包含仍带 `quarantined` 标记的条目（含手动启用后残留的旧标记），`enabled` 区分是否仍处于停用状态；恢复按钮只处理 `enabled=false` 的条目。

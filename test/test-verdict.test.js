@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { probeVerdict } from '../src/server/health/search.js';
 
 const ROOT = path.resolve(new URL('..', import.meta.url).pathname);
 const APP = path.join(ROOT, 'src/server/admin/app');
@@ -73,4 +74,16 @@ test('源池批量动作不再只 toast 选中数，失败明细有落点', () =
   assert.doesNotMatch(src, /toast\(msg \|\| \('已执行：更新 '/);
   const page = fs.readFileSync(path.join(ROOT, 'src/server/admin/page.html'), 'utf8');
   assert.match(page, /id="poolBulkResult"/);
+});
+
+
+test('C4 服务端单源测试补顶层 ok：AI/非 AI 两分支与 probeVerdict 同口径', () => {
+  assert.equal(probeVerdict('alive').ok, true);
+  assert.equal(probeVerdict('slow').ok, true);
+  assert.equal(probeVerdict('empty').ok, false);
+  assert.equal(probeVerdict('dead').ok, false);
+  const src = fs.readFileSync(path.join(ROOT, 'src/server/routes/sources.js'), 'utf8');
+  const hits = [...src.matchAll(/const ok = health\?\.ok === true \|\| probeVerdict\(report\.status\)\.ok;/g)];
+  assert.equal(hits.length, 2, 'AI 分支与非 AI 分支必须同一口径');
+  assert.match(src, /return \{ \.\.\.report, ok, health \}/);
 });
