@@ -119,3 +119,13 @@ test('自动化接口：隔离清单带名称/原因/时间，恢复不是盲盒
   assert.match(out.quarantined[0].reason, /搜索与正文/);
   assert.equal(out.quarantined[0].enabled, false);
 });
+
+test('自动化隔离清单 UI：有展示位、renderAuto 真调用、恢复按钮不再盲盒', async () => {
+  const root = path.resolve(new URL('..', import.meta.url).pathname);
+  const page = await fs.readFile(path.join(root, 'src/server/admin/page.html'), 'utf8');
+  const src = await fs.readFile(path.join(root, 'src/server/admin/app/96-auto.js'), 'utf8');
+  assert.match(page, /id="autoQuarantine"/);
+  assert.match(src, /renderQuarantine\(data\)/);
+  assert.match(src, /重新启用被自动停用的源（' \+ list\.length/);
+  assert.match(src, /quarantineRows\(modState\.auto/);
+});
