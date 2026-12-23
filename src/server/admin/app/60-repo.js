@@ -22,6 +22,14 @@
 
   function loadRepo(){
     api('/api/v1/repo').then(function(d){
+      // 工具栏给一个「待入库 N」：候选池在页面下半截，不同步一次很难知道有没有新东西
+      var pendingBtn = $('#btnCandPending');
+      if (pendingBtn) {
+        var pending = Math.max(0, Number(d.candidates || 0) - Number(d.imported || 0));
+        pendingBtn.textContent = '待入库 ' + pending;
+        pendingBtn.disabled = !pending;
+        pendingBtn.title = pending ? ('还有 ' + pending + ' 条候选未入库；点击直达候选池') : '候选池没有待入库条目';
+      }
       var upBody = $('#upBody');
       upBody.replaceChildren();
       var ups = d.upstreams || [];
@@ -163,6 +171,16 @@
   (function bindCandTools(){
     var sel = $('#candStatus');
     if (sel) sel.addEventListener('change', function(){ loadRepo(); });
+    var pendingBtn = $('#btnCandPending');
+    if (pendingBtn) pendingBtn.addEventListener('click', function(){
+      // 先清筛选，否则「待入库 N」点进去可能仍被状态筛选挡住
+      if (sel) sel.value = '';
+      Promise.resolve(loadRepo()).then(function(){
+        var cand = $('#candBody');
+        var panel = cand ? cand.closest('.panel') : null;
+        if (panel) panel.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      }).catch(function(){});
+    });
     var rp = $('#btnCandReprobe');
     if (rp) rp.addEventListener('click', function(){
       var btn = this;

@@ -420,6 +420,7 @@
       <button class="btn" id="btnSyncDiff" title="只拉取、探活并落暂存，不直接入库；之后逐条勾选入库">同步暂存</button>
       <button class="btn" id="btnSyncRollback" title="恢复同步前快照，并摘掉上次同步新增的源">回滚上次</button>
       <button class="btn" id="btnGoPoolBulk" title="批量启停与改分类统一在源池勾选后操作">去源池批量操作</button>
+      <button class="btn" id="btnCandPending" title="待入库候选；点击直达候选池">待入库 —</button>
       <span id="syncState" class="muted"></span>
     </div>
     <div class="wrap"><table>
@@ -793,24 +794,7 @@
         <span id="tbCount" class="muted">加载中…</span>
         <button class="btn" id="btnTbRecheck" title="按当前分类逐条真跑一遍搜索，跑完可以一键删掉死的">批量复检</button>
         <button class="btn" id="btnTbReload">刷新</button>
-        <button class="btn primary" id="btnImportToggle2">导入影视源</button>
-      </div>
-      <div class="panel" id="tbImpPanel" style="margin-top:0;display:none">
-        <h3>导入影视源</h3>
-        <div class="chips" id="tbImpKind">
-          <button class="on" data-kind="json">JSON / XML 配置</button>
-          <button data-kind="js">JS 源（drpy）</button>
-          <button data-kind="py">Python 源</button>
-        </div>
-        <label class="fld" id="tbImpFld">地址：TVBox 配置（json / xml），一个地址能展开出几十个站点</label>
-        <input id="tbImpUrl" style="width:100%" placeholder="https://…/tvbox.json"/>
-        <label class="fld" style="margin-top:10px">或者直接贴内容<span class="muted" id="tbImpPaste">（JSON）</span></label>
-        <textarea id="tbImpText" rows="4" placeholder='{"sites":[…]'></textarea>
-        <div class="row" style="margin-top:10px">
-          <input id="tbImpName" placeholder="名称（单条源可填，留空自动取名）" style="width:260px"/>
-          <button class="btn primary" id="btnTbImp">导入</button>
-          <span class="hint" style="margin:0" id="tbImpTip"></span>
-        </div>
+        <button class="btn primary" id="btnImportToggle2" title="打开源池统一导入面板：粘贴/地址/本地文件/批量预览，按接入点去重">导入影视源</button>
       </div>
       <div class="wrap"><table>
         <thead><tr><th>名称</th><th>引擎</th><th>类型</th><th>状态</th><th class="c-act">接口</th><th class="c-act">操作</th></tr></thead>

@@ -103,6 +103,34 @@
       .finally(function(){ busy(btn, false); });
   }
 
+  /** 源池行内改判频道：和源表上的频道标签走同一个接口，不再要求先「管理」跳页。 */
+  function poolSetChannel(x, btn){
+    var next = x.channel === 'adult' ? 'pure' : 'adult';
+    if (next === 'adult' && !confirm('把「' + x.name + '」改判为圣人？改完只有圣人出口能看到它。')) return;
+    busy(btn, true);
+    api('/api/v1/sources/' + encodeURIComponent(x.id) + '/channel', { method: 'POST', body: { channel: next } })
+      .then(function(){
+        x.channel = next;
+        toast('已改判为 ' + (next === 'adult' ? '圣人' : '纯净') + '：' + x.name);
+        return loadPool().then(function(){ return loadSources(); });
+      })
+      .catch(fail)
+      .finally(function(){ busy(btn, false); });
+  }
+
+  /** 源池行内删除：先确认，删完同时刷新源池与源表，避免两处计数打架。 */
+  function poolDelete(x, btn){
+    if (!confirm('删除源「' + x.name + '」？\n如果它来自模块或源包，模块重载/同步时可能再次导入。')) return;
+    busy(btn, true);
+    api('/api/v1/sources/' + encodeURIComponent(x.id), { method: 'DELETE' })
+      .then(function(){
+        toast('已删除：' + x.name);
+        return loadPool().then(function(){ return loadSources(); });
+      })
+      .catch(fail)
+      .finally(function(){ busy(btn, false); });
+  }
+
   function poolBulk(patch, action){
     var keys = poolSelectedKeys();
     if (!keys.length) return;

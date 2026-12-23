@@ -384,6 +384,25 @@
       });
       toggle.addEventListener('click', function(){ poolToggle(x, toggle); });
       acts.push(toggle);
+      // 频道与删除放到行内：此前必须先点「管理」跳到源表才能改，常用治理动作被藏了一层
+      if (x.scope === 'reg') {
+        var chBtn = el('button', {
+          class: 'btn mini ghost',
+          type: 'button',
+          text: '频道',
+          title: '当前频道 ' + (x.channel === 'adult' ? '圣人' : '纯净') + '；点一下改判'
+        });
+        chBtn.addEventListener('click', function(){ poolSetChannel(x, chBtn); });
+        acts.push(chBtn);
+        var delBtn = el('button', {
+          class: 'btn mini icon danger',
+          type: 'button',
+          text: '×',
+          title: '删除这个源'
+        });
+        delBtn.addEventListener('click', function(){ poolDelete(x, delBtn); });
+        acts.push(delBtn);
+      }
       var boardLabel = x.board === 'read' ? '阅读' : x.board === 'video' ? (x.kind === 'cat' ? '影视 / 猫源' : '影视') : x.board === 'live' ? '直播' : x.board;
       body.append(el('tr', { class: 'pool-row', 'data-st': x.status || 'warn' }, [
         el('td', { class: 'l-sw' }, [cb]),

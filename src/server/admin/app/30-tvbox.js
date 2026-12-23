@@ -93,137 +93,22 @@
     });
   }
 
-  // ---------------- 影视源专用导入 ----------------
-  // 三种引擎的「该怎么填」完全不同：配置要 json/xml、drpy 要 .js 源码、
-  // Python 要 class Spider(BaseSpider)。原来只有一个开关打开通用导入面板，
-  // 三种提示全写在同一段 hint 里，等于没说
-  // 三种引擎的「该怎么填」完全不同：配置要 json/xml、drpy 要 .js 源码、
-  // Python 要 class Spider(BaseSpider)。原来只有一个开关打开通用导入面板，
-  // 三种提示全写在同一段 hint 里，等于没说。
-  // 写成函数而不是顶层常量：00-core 里 bindTvboxTools() 的调用发生在
-  // 本分片执行之前（同名函数提升可用，var 提升是 undefined），
-  // 用常量会在 paintTbImp 里直接 TypeError，整个管理台脚本就停在那了
-  function tbImpCfg(kind){
-    var all = {
-      json: {
-        fld: '地址：TVBox 配置（json / xml）或海阔采集规则 JSON，一个地址能展开出多个站点',
-        ph: 'https://…/tvbox.json 或 https://…/tvbox.xml',
-        paste: '（JSON）',
-        tip: '贴 JSON 也行，按 sites 数组展开；xml 走地址导入',
-        code: '{"sites":[…]}'
-      },
-      js: {
-        fld: '地址：drpy2 / drpy3 的 .js（后缀带 .md5 也可以）',
-        ph: 'https://…/js/xxx.js',
-        paste: '（.js 源码）',
-        tip: '要的是脚本本身；贴一个网页地址会拉回 HTML，导入后会判成解析失败',
-        code: 'var rule = { title: … };'
-      },
-      py: {
-        fld: '地址：TVBox / hipy 的 .py',
-        ph: 'https://…/spider.py',
-        paste: '（.py 源码）',
-        tip: '要 class Spider(BaseSpider) 那种，跑在独立子进程里',
-        code: 'class Spider(BaseSpider): …'
-      }
-    };
-    return all[kind] || all.json;
-  }
-
-  function paintTbImp(){
-    var kind = state.tbImpKind || 'json';
-    var cfg = tbImpCfg(kind);
-    var host = $('#tbImpKind');
-    if (host) {
-      Array.prototype.forEach.call(host.querySelectorAll('button'), function(b){
-        b.classList.toggle('on', b.getAttribute('data-kind') === kind);
-      });
-    }
-    if ($('#tbImpFld')) $('#tbImpFld').textContent = cfg.fld;
-    if ($('#tbImpUrl')) $('#tbImpUrl').placeholder = cfg.ph;
-    if ($('#tbImpPaste')) $('#tbImpPaste').textContent = cfg.paste;
-    if ($('#tbImpTip')) $('#tbImpTip').textContent = cfg.tip;
-    if ($('#tbImpText')) $('#tbImpText').placeholder = cfg.code;
-  }
-
-  function toggleTbImport(){
-    var p = $('#tbImpPanel');
-    if (!p) return;
-    p.style.display = p.style.display === 'none' || !p.style.display ? 'block' : 'none';
-    if (p.style.display === 'block') { paintTbImp(); p.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
-  }
-
-  function submitTbImport(btn){
-    var kind = state.tbImpKind || 'json';
-    var url = ($('#tbImpUrl') || {}).value || '';
-    var text = ($('#tbImpText') || {}).value || '';
-    var name = ($('#tbImpName') || {}).value || '';
-    url = url.trim(); text = text.trim(); name = name.trim();
-    if (!url && !text) return toast('填一个地址，或者把内容贴进来', true);
-
-    var body = { name: name };
-    if (url) body.url = url;
-    else if (kind === 'json') {
-      var payload;
-      try { payload = JSON.parse(text); } catch (e) { return toast('JSON 解析失败：' + e.message, true); }
-      body.payload = payload;
-    } else {
-      // 脚本源码交给注册表自己判别引擎（drpy2 / drpy3 / python 的写法差别很大，
-      // 让用户手选引擎反而更容易选错）
-      body.raw = text;
-    }
-
-    busy(btn, true);
-    toast('导入中…');
-    api('/api/v1/sources', { method: 'POST', body: body }).then(function(r){
-      log('导入影视源（' + kind + '）', r);
-      if (r.kind === 'catvod') toast('已接入猫源实例，正在拉站点表');
-      else if (r.count) toast('导入 ' + r.count + ' 条' + (r.skipped ? '，跳过 ' + r.skipped + ' 条重复' : ''));
-      else toast('已登记 1 条');
-      if ($('#tbImpUrl')) $('#tbImpUrl').value = '';
-      if ($('#tbImpText')) $('#tbImpText').value = '';
-      if ($('#tbImpName')) $('#tbImpName').value = '';
-      return loadSources();
-    }).catch(function(e){
-      // 导入失败八成是「地址拉回来的是网页」或「后缀认不出来」，把原始错误留住
-      toast('导入失败：' + (e.message || ''), true);
-      log('导入影视源失败', { kind: kind, url: url, error: e.message });
-    }).finally(function(){ busy(btn, false); });
-  }
-
-  function bindTbImport(){
-    var host = $('#tbImpKind');
-    if (host && !host.__bound) {
-      host.__bound = true;
-      host.addEventListener('click', function(ev){
-        var b = ev.target.closest('button[data-kind]');
-        if (!b) return;
-        state.tbImpKind = b.getAttribute('data-kind') || 'json';
-        paintTbImp();
-      });
-    }
-    var tg = $('#btnImportToggle2');
-    if (tg && !tg.__bound) {
-      // 原来这个按钮直接打开全局导入面板；现在开本板块的专用表单，
-      // 全局面板仍留给 Legado 的「导入源」，跨板块导入那是它的事
-      tg.__bound = true;
-      tg.addEventListener('click', toggleTbImport);
-    }
-    var go = $('#btnTbImp');
-    if (go && !go.__bound) {
-      go.__bound = true;
-      go.addEventListener('click', function(){ submitTbImport(go); });
-    }
-    paintTbImp();
-  }
-
   function bindTvboxTools(){
     var rc = $('#btnTbRecheck');
     if (rc && !rc.__bound) {
       rc.__bound = true;
       rc.addEventListener('click', function(){ recheckTvbox(rc); });
     }
-    bindTbImport();
+    // 影视源不再维护第二套导入表单：同一份 POST /sources 在源池已有
+    // JSON/地址/本地文件/批量预览与接入点去重，这里只负责把人送过去。
+    var tg = $('#btnImportToggle2');
+    if (tg && !tg.__bound) {
+      tg.__bound = true;
+      tg.addEventListener('click', function(){
+        if (typeof window.__wyShowTab === 'function') window.__wyShowTab('pool');
+        if (typeof window.__wyImportPanel === 'function') window.__wyImportPanel(true);
+      });
+    }
   }
 
   /**

@@ -1,9 +1,12 @@
-  function toggleImport(){
+  function toggleImport(force){
     var p = $('#importPanel');
     if (!p) return;
-    p.classList.toggle('hidden');
-    if (!p.classList.contains('hidden')) p.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    var open = force === true ? true : force === false ? false : p.classList.contains('hidden');
+    p.classList.toggle('hidden', !open);
+    if (open) p.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
+  // 影视源页的「导入影视源」也走这一份面板，避免同一套导入能力两处实现
+  window.__wyImportPanel = toggleImport;
   $('#btnImportToggle').addEventListener('click', toggleImport);
   // 面板展开后占满一屏，得给一个明确的退出口：再点「导入源」也能收，但不像
   var closeImport = $('#btnImportClose');
