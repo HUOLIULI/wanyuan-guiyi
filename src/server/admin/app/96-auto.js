@@ -17,18 +17,18 @@
     return (data && data.quarantined || []).filter(function(x){ return x && x.enabled === false; });
   }
 
-  /** 自动隔离清单：恢复前先让人看到条数、名称、原因，按钮不再是一个盲盒。 */
+  /** 自动隔离清单：重新启用前先让人看到条数、名称、原因，按钮不再是一个盲盒。 */
   function renderQuarantine(data){
     var host = $('#autoQuarantine');
     if (!host) return;
     var list = quarantineRows(data);
     var btn = $('#btnAutoRestore');
     if (btn) {
-      btn.textContent = list.length ? '恢复被自动停用的源（' + list.length + '）' : '恢复被自动停用的源';
+      btn.textContent = list.length ? '重新启用被自动停用的源（' + list.length + '）' : '重新启用被自动停用的源';
       btn.disabled = !list.length;
       btn.title = list.length
-        ? '恢复这 ' + list.length + ' 条被自动停用的源；人工停用的不在其中'
-        : '当前没有待恢复的自动隔离源';
+        ? '重新启用这 ' + list.length + ' 条被自动停用的源；人工停用的不在其中'
+        : '当前没有待重新启用的自动隔离源';
     }
     if (!list.length) {
       host.hidden = true;
@@ -37,7 +37,7 @@
     }
     host.hidden = false;
     host.replaceChildren();
-    host.append(el('b', { text: '待恢复的自动隔离源 ' + list.length + ' 条' }));
+    host.append(el('b', { text: '待重新启用的自动隔离源 ' + list.length + ' 条' }));
     var lines = list.slice(0, 20).map(function(x){
       return '· ' + x.name + '（' + x.id + '）' + (x.at ? ' · ' + fmtTime(x.at) : '') + ' · ' + x.reason;
     });
@@ -157,13 +157,13 @@
   if (autoRestore) {
     autoRestore.addEventListener('click', function(){
       var list = quarantineRows(modState.auto || {});
-      if (!list.length) { toast('当前没有待恢复的自动隔离源'); return; }
+      if (!list.length) { toast('当前没有待重新启用的自动隔离源'); return; }
       var names = list.slice(0, 10).map(function(x){ return x.name + '（' + x.id + '）'; }).join('\n');
       if (list.length > 10) names += '\n…另有 ' + (list.length - 10) + ' 条';
-      if (!confirm('恢复这 ' + list.length + ' 条被自动停用的源？\n\n' + names + '\n\n人工停用的不受影响。')) return;
+      if (!confirm('重新启用这 ' + list.length + ' 条被自动停用的源？\n\n' + names + '\n\n人工停用的不受影响。')) return;
       busy(autoRestore, true);
       api('/api/v1/automation/restore', { method: 'POST' })
-        .then(function(r){ toast('已恢复 ' + (r.restored || 0) + ' 条源'); loadAuto(); loadSources(); })
+        .then(function(r){ toast('已重新启用 ' + (r.restored || 0) + ' 条源'); loadAuto(); loadSources(); })
         .catch(fail)
         .finally(function(){ busy(autoRestore, false); });
     });

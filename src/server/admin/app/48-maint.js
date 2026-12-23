@@ -167,7 +167,7 @@
       });
     });
 
-    // 按体检恢复是后台任务，POST 只返回 started；进度靠 /api/v1/revive 轮询。
+    // 按体检重新启用是后台任务，POST 只返回 started；进度靠 /api/v1/revive 轮询。
     var reviveTimer = null;
     function pollRevive(){
       if (reviveTimer) clearInterval(reviveTimer);
@@ -178,13 +178,13 @@
             var p = d.progress || {};
             var total = Number(p.total) || 0;
             var done = Number(p.done) || 0;
-            window.__maintProgress.start('按体检恢复', total, '正在逐条复检停用源…');
+            window.__maintProgress.start('按体检重新启用', total, '正在逐条复检停用源…');
             window.__maintProgress.set(done, total, total ? ('复检 ' + done + ' / ' + total) : '正在准备复检…');
             return;
           }
           stop();
           if (d && d.error) window.__maintProgress.fail(new Error(d.error));
-          else window.__maintProgress.finish((d && d.result && d.result.note) || '恢复完成');
+          else window.__maintProgress.finish((d && d.result && d.result.note) || '重新启用完成');
           if (typeof loadSources === 'function') loadSources();
           if (typeof loadPatrolBar === 'function') loadPatrolBar();
         }).catch(function(){ /* 轮询失败下一轮再试 */ });

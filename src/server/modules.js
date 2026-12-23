@@ -10,7 +10,7 @@
  *   POST /api/v1/modules/:id/enable     启用（自动带起依赖）
  *   POST /api/v1/modules/:id/disable    停用
  *   DELETE /api/v1/modules/:id          卸载（?keepData=1 保留数据）
- *   POST /api/v1/modules/install        安装/恢复（{id} 或 {path}）
+ *   POST /api/v1/modules/install        安装 / 从回收站还原（{id} 或 {path}）
  *   POST /api/v1/modules/:id/upstream/check   检查上游提交（首次检查=绑定）
  *   POST /api/v1/modules/:id/upstream/update  安全更新（不覆盖本地改动）
  *   POST /api/v1/modules/:id/upstream/auto    开/关自动更新

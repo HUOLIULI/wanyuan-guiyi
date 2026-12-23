@@ -114,7 +114,7 @@
     var label = action === 'group' ? ('把 ' + keys.length + ' 条源改成「' + (KIND_LABEL[patch.group] || patch.group) + '」？') : ('停用 ' + keys.length + ' 条源？');
     var detail = action === 'group'
       ? '只对普通源生效；直播源和猫源包会跳过，分类不会丢。'
-      : '停用后这些源会从 T4、聚合搜索和对应板块下线，之后可以再启用恢复。';
+      : '停用后这些源会从 T4、聚合搜索和对应板块下线，之后可以再启用。';
     return askConfirm(noun + '确认', label + '\n' + detail, noun, action === 'stop').then(function(ok){
       if (!ok) return;
       return run();

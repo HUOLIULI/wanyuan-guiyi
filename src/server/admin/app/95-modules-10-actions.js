@@ -275,7 +275,7 @@
 
   /** 回收站里的包重装：走既有 install API，从 .trash 搬回加载根并自动启用。 */
   function modReinstall(t, btn){
-    if (!confirm('从回收站重装「' + (t.name || t.id) + '」？\n\n会恢复模块包并尝试启用；源需要重新导入的，重装后再点「导入源包」。')) return;
+    if (!confirm('从回收站重装「' + (t.name || t.id) + '」？\n\n会把模块包从回收站还原并尝试启用；源需要重新导入的，重装后再点「导入源包」。')) return;
     busy(btn, true);
     api('/api/v1/modules/install', { method: 'POST', body: { id: t.id } })
       .then(function(r){

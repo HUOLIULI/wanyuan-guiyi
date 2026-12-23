@@ -4031,7 +4031,7 @@
     {
       "id": "maintenance.patrol",
       "domain": "维护",
-      "intent": "巡检与恢复停用源",
+      "intent": "巡检与重新启用停用源",
       "route": "POST /api/v1/patrol/once",
       "service": "patrol.once",
       "writes": [
@@ -4061,7 +4061,7 @@
           "id": "maintenance.patrol.e2",
           "file": "45-patrol.js",
           "line": 125,
-          "label": "恢复停用源",
+          "label": "按体检重新启用停用源",
           "handler": "bindPatrol",
           "route": "POST /api/v1/revive",
           "reach": "巡检条",
@@ -4087,7 +4087,7 @@
           "id": "maintenance.patrol.e6",
           "file": "48-maint.js",
           "line": 176,
-          "label": "恢复停用源（统一维护条）",
+          "label": "按体检重新启用停用源（统一维护条）",
           "handler": "pollRevive",
           "route": "POST /api/v1/revive",
           "reach": "任意长任务进度条",
@@ -6747,7 +6747,7 @@
     {
       "id": "auto.restore",
       "domain": "系统",
-      "intent": "恢复被自动停用的源",
+      "intent": "重新启用被自动停用的源",
       "route": "POST /api/v1/automation/restore",
       "service": "automation.restoreQuarantined",
       "writes": [
@@ -6763,7 +6763,7 @@
           "id": "auto.restore.e1",
           "file": "page.html",
           "line": 238,
-          "label": "恢复被自动停用的源",
+          "label": "重新启用被自动停用的源",
           "handler": "96-auto.js:bindAuto",
           "route": "POST /api/v1/automation/restore",
           "reach": "系统→自动化与更新",

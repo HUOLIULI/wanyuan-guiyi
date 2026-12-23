@@ -602,3 +602,15 @@ MV 是聚合源，不是单一 iTunes 试看：
 - B站《稻香》720P：`content-range: bytes 0-1023/35355325`
 
 `full=false / preview=true` 才是 iTunes 官方试看。B站条目是公开投稿，不能保证每条都是版权方官方账号；前端只标「完整」，不标「官方」。
+
+## 14. 自动化与模块（`/api/v1/automation`、`/api/v1/modules`、`/api/v1/patrol`）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/automation` | `summary` + `jobs`，并返回 `quarantined[]`（`id/name/enabled/at/reason`）：被自动隔离作业停用的源清单，恢复前用它展示“会恢复哪几条” |
+| POST | `/automation/restore` | 恢复 `quarantined && enabled=false` 的源，清隔离标记与连续失败计数；人工停用的源不动 |
+| GET | `/modules` | 模块树 + `trash[]`（`id/name/trash/dir/origin/uninstalledAt`）：卸载时移入回收站、仍可重装的包 |
+| POST | `/modules/install` | 从回收站恢复：`{id}`；也支持 `{path}` 从目录安装。恢复后自动启用，源包需再走 `import-pack` |
+| POST | `/patrol/once` | `{dryRun:true}` 只跑体检并出结论，临时关闭 `autoDisable`/`autoRemove`，**不停用、不删除任何源**；管理台按钮为「试跑巡检（不改源）」。省略或 `false` 才按规则执行 |
+
+`GET /automation` 的 `quarantined` 包含仍带 `quarantined` 标记的条目（含手动启用后残留的旧标记），`enabled` 区分是否仍处于停用状态；恢复按钮只处理 `enabled=false` 的条目。

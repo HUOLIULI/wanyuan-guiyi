@@ -76,7 +76,7 @@ export function registerPatrol(router, ctx) {
    * 返回数组形状保持和以前一致，前端 `.length` 不用改。
    *
    * 注意：不带 id 是「不看体检的强制全开」，只适合换网络/挂代理之后一次性救回来。
-   * 管理台那两处批量入口（巡检条「按体检恢复」、源页「按体检唤醒」）都走
+   * 管理台那两处批量入口（巡检条「按体检重新启用」、源页「按体检唤醒」）都走
    * `POST /api/v1/revive`：先真探一遍再开，否则就是「巡检刚关→手动全开→下轮又关」的来回震荡。
    */
   router.post('/api/v1/patrol/revive', async (req) => {

@@ -143,7 +143,7 @@ export function registerRevive(router, ctx) {
     state.progress = { phase: 'done', total: list.length, done: list.length, startedAt: state.progress?.startedAt || 0, finishedAt: Date.now() };
     if (!opts.dryRun && revived.length) {
       await ctx.registry.save();
-      // 按体检恢复成功后，巡检名单必须同步清掉。之前只 setEnabled(true)，
+      // 按体检重新启用成功后，巡检名单必须同步清掉。之前只 setEnabled(true)，
       // 源已经开了但巡检条还挂着“已停用 N”，用户以为没恢复。
       await ctx.patrol?.clearDisabledByPatrolMany?.(revived.map((x) => x.id));
     }

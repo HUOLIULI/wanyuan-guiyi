@@ -659,7 +659,7 @@ export class Patrol {
     this.writeDisabledByPatrol([...back]);
     this.state.revived = revived;
     if (revived.length) {
-      this.logger?.info?.('巡检复检通过，已自动恢复', { count: revived.length });
+      this.logger?.info?.('巡检复检通过，已自动重新启用', { count: revived.length });
       await this.save();
     }
     return {

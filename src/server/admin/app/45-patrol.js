@@ -1,5 +1,5 @@
   // ---------------- 巡检（自动维护） ----------------
-  // 这一条只做三件事：显示节奏与上次结果、立即跑一轮、把被停用的源恢复。
+  // 这一条只做三件事：显示节奏与上次结果、试跑一轮、按体检重新启用被停用的源。
   // 判断源好坏仍由体检负责，这里不重复任何判据。
   (function bindPatrol(){
     var bar = $('#patrolBar');
@@ -88,7 +88,7 @@
         '<button class="btn mini" id="btnPatrolRun"' + (d.running ? ' disabled' : '') +
         ' title="按当前规则试跑一轮：书源/影视/音乐/直播四个板块串行，只出结论，不会停用或删除任何源；跑在后台，可关页面">试跑巡检（不改源）</button>' +
         '<button class="btn mini" id="btnPatrolRevive"' + (revived ? '' : ' disabled') +
-        ' title="把巡检停用的源逐个真探一遍：通的自动恢复，不通的保持停用并列出原因（换网络或挂了代理之后用）">按体检恢复</button>';
+        ' title="把巡检停用的源逐个真探一遍：通的重新启用，不通的保持停用并列出原因（换网络或挂了代理之后用）">按体检重新启用</button>';
 
       var run = bar.querySelector('#btnPatrolRun');
       if (run) run.addEventListener('click', function(){
@@ -128,7 +128,7 @@
             toast('开始按体检复检这批停用源');
             if (window.__pollRevive) window.__pollRevive();
           })
-          .catch(function(e){ toast('恢复失败：' + e.message, true); busy(rev, false); });
+          .catch(function(e){ toast('重新启用失败：' + e.message, true); busy(rev, false); });
       });
     }
 
