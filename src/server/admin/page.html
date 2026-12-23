@@ -658,6 +658,15 @@
       </select>
     </div>
 
+    <div class="panel" id="tvEmpty" hidden>
+      <h3>还没有直播源</h3>
+      <p class="hint" style="margin:4px 0 12px">贴一个 m3u / txt 播放列表直链，拉取后频道会出现在这里。同一地址重复添加等于刷新，不会生成第二条。</p>
+      <div class="row">
+        <button class="btn primary" id="btnTvEmptyAdd" type="button">添加第一个源</button>
+        <button class="btn" id="btnTvEmptyReload" type="button">检查频道表</button>
+      </div>
+    </div>
+
     <div class="panel" id="tvAddPanel" style="margin-top:0;display:none">
       <h3>添加 IPTV 源</h3>
       <label class="fld">地址（m3u / txt 播放列表，直链）</label>
@@ -670,7 +679,7 @@
     </div>
 
     <div class="subpane on" id="tv-src">
-    <div class="wrap"><table>
+    <div class="wrap" id="tvSrcWrap"><table>
       <thead><tr><th class="c-name">上游</th><th class="c-eng">频道</th><th class="c-type">线路</th><th class="c-status">可用 / 已测</th><th class="c-act">启用 / 操作</th></tr></thead>
       <tbody id="tvBody" class="tbl"><tr><td colspan="6" class="muted">加载中…</td></tr></tbody>
     </table></div>

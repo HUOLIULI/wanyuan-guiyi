@@ -55,6 +55,10 @@
     if (!body) return;
     body.replaceChildren();
     var list = tvState.sources;
+    var empty = $('#tvEmpty');
+    var wrap = $('#tvSrcWrap');
+    if (empty) empty.hidden = !!list.length;
+    if (wrap) wrap.hidden = !list.length;
     if (!list.length){
       body.append(el('tr', {}, [el('td', { colspan: '5', class: 'muted', text: '还没有 IPTV 源。点「添加源」，贴一个 m3u 或 txt 的直链（例如频道表仓库的 raw 地址）。' })]));
       return;
@@ -264,10 +268,27 @@
       });
     }
 
-    var btnAdd = $('#btnTvToggle');
-    if (btnAdd) btnAdd.addEventListener('click', function(){
+    function openTvAdd(force){
       var p = $('#tvAddPanel');
-      p.style.display = p.style.display === 'none' ? 'block' : 'none';
+      if (!p) return;
+      var open = force === true ? true : force === false ? false : p.style.display === 'none';
+      p.style.display = open ? 'block' : 'none';
+      if (open) {
+        var input = $('#tvUrl');
+        if (input) setTimeout(function(){ input.focus(); }, 50);
+      }
+    }
+
+    var btnAdd = $('#btnTvToggle');
+    if (btnAdd) btnAdd.addEventListener('click', function(){ openTvAdd(); });
+
+    var emptyAdd = $('#btnTvEmptyAdd');
+    if (emptyAdd) emptyAdd.addEventListener('click', function(){ openTvAdd(true); });
+
+    var emptyReload = $('#btnTvEmptyReload');
+    if (emptyReload) emptyReload.addEventListener('click', function(){
+      toast('重新读取频道表…');
+      loadTv();
     });
 
     var a = $('#btnTvAdd');
