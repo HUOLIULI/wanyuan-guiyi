@@ -126,7 +126,7 @@ export function registerRevive(router, ctx) {
       if (row.ok) {
         // dryRun 只报结论不动库：真要「先看一遍再决定」的时候，改了再改回去是两次写盘
         if (!opts.dryRun) {
-          ctx.registry.setEnabled(row.id, true);
+          ctx.registry.setEnabled(row.id, true, { by: 'revive', reason: '', clearQuarantine: true });
           ctx.gateway?.invalidate?.(row.id);
         }
         revived.push({ id: row.id, name: row.name || entry.name, status: row.status, ms: row.ms });

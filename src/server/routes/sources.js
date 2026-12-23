@@ -7,7 +7,7 @@ import { CATEGORIES, categoryLabel, categoryShort, categoryOf, packLabel } from 
 import { importFromUrl } from '../../core/importer.js';
 import { preview as previewIntake, commit as commitIntake } from '../../core/intake.js';
 import { PreviewPlanStore } from '../../core/intake/plan-store.js';
-import { loadHealth, healthStamp, diagSource, recordHealthProbe } from '../health.js';
+import { loadHealth, healthStamp, diagSource, recordHealthProbe, probeVerdict } from '../health.js';
 import { ctxId, registryId } from '../cache-key.js';
 import { pMap } from '../../repo/probe.js';
 import { bulkPatch } from '../bulk.js';
@@ -429,7 +429,6 @@ export function registerSourceRoutes(router, ctx) {
     // 改成人能看懂的名字（「鸭鸭资源站」）只影响展示，不动 id 和缓存键
     const fields = {};
     if (typeof body.name === 'string' && body.name.trim()) fields.name = body.name.trim().slice(0, 40);
-    if ('enabled' in body) fields.enabled = body.enabled !== false;
     if ('group' in body) {
       const g = String(body.group || '').trim();
       // 分类只认字典：手改成「玄幻」这种自由文本，下次整理又得重来
@@ -444,9 +443,17 @@ export function registerSourceRoutes(router, ctx) {
       fields.groupSource = g ? 'manual' : 'auto';
       fields.aiClass = undefined;
     }
-    const entry = Object.keys(fields).length
-      ? registry.patch(params.id, fields)
-      : registry.setEnabled(params.id, body.enabled !== false);
+    // enabled 不再混进 patch：启停必须经过统一状态模型，写 reason/by/at；
+    // 手动启用同时清掉旧的 quarantined 标记（隔离放行的唯一人工入口）。
+    let entry = null;
+    if ('enabled' in body) {
+      entry = registry.setEnabled(params.id, body.enabled !== false, {
+        by: 'admin',
+        reason: body.enabled !== false ? '' : 'manual',
+        clearQuarantine: body.enabled !== false
+      });
+    }
+    if (Object.keys(fields).length) entry = registry.patch(params.id, fields);
     if (!entry) throw new AppError(ErrorCode.SOURCE_NOT_FOUND, `源不存在：${params.id}`, 404);
     await gateway.invalidate(entry.id);
     // 手动启用同样是对巡检停用的否决；清名单只能由 Patrol 做，这里只下指令。
@@ -642,7 +649,10 @@ export function registerSourceRoutes(router, ctx) {
     if (ctx.ai) {
       const report = await ctx.ai.diagnose({ id: entry.id, keyword });
       const health = await recordHealthProbe(ctx, entry, report);
-      return { ...report, health };
+      // additive：顶层 ok 与前端 __wyTestVerdict / 后端 probeVerdict 同一口径，
+      // 老客户端继续读 status，新客户端不用再自己拼 alive/slow 白名单。
+      const ok = health?.ok === true || probeVerdict(report.status).ok;
+      return { ...report, ok, health };
     }
     const started = Date.now();
     const data = await gateway.search({ keyword, sources: [entry.id], limit: 5 });
@@ -654,7 +664,8 @@ export function registerSourceRoutes(router, ctx) {
       failing: data.items.length ? [] : ['search']
     };
     const health = await recordHealthProbe(ctx, entry, report);
-    return { ...report, health };
+    const ok = health?.ok === true || probeVerdict(report.status).ok;
+    return { ...report, ok, health };
   });
 }
 

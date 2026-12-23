@@ -600,7 +600,11 @@ export function registerPool(router, ctx) {
 
     if ('enabled' in patch) {
       for (const id of regIds) {
-        const entry = registry.setEnabled(id, patch.enabled);
+        const entry = registry.setEnabled(id, patch.enabled, {
+          by: 'pool',
+          reason: patch.enabled ? '' : 'manual',
+          clearQuarantine: Boolean(patch.enabled)
+        });
         if (!entry) {
           result.missing.push(`reg:${id}`);
           result.failed.push({ id: `reg:${id}`, error: '源不存在' });

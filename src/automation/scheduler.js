@@ -101,6 +101,9 @@ export class Automation {
 
   async setEnabled(enabled) {
     this.state.enabled = Boolean(enabled);
+    this.state.reason = this.state.enabled ? '' : 'manual';
+    this.state.by = 'automation';
+    this.state.at = Date.now();
     await this.#persist();
     this.logger?.info(this.state.enabled ? '自动化已开启' : '自动化已暂停');
     return this.summary();
@@ -110,7 +113,12 @@ export class Automation {
     if (!this.jobConfig(id)) throw new Error(`没有这个作业：${id}`);
     const cur = this.jobConfig(id);
     const next = { ...(this.state.jobs[id] || {}), enabled: cur.enabled, everyHours: cur.everyHours };
-    if (enabled !== undefined) next.enabled = Boolean(enabled);
+    if (enabled !== undefined) {
+      next.enabled = Boolean(enabled);
+      next.reason = next.enabled ? '' : 'manual';
+      next.by = 'automation';
+      next.at = Date.now();
+    }
     if (everyHours !== undefined) {
       const h = Number(everyHours);
       if (!Number.isFinite(h) || h <= 0 || h > 24 * 30) throw new Error('间隔要在 1 小时到 720 小时之间');

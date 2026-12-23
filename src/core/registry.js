@@ -18,6 +18,7 @@ import { fetchText } from './safe-fetch.js';
 import { parseLooseJson } from './json-loose.js';
 import { categoryOf, categoryFromMedia } from './taxonomy.js';
 import { exists } from './fs.js';
+import { applyEnabledState, normalizeEnabledState } from './enabled-state.js';
 
 // 应用根（src 的上一级）：config/、examples/ 都相对它，与启动目录无关
 const APP_ROOT = path.resolve(new URL('../..', import.meta.url).pathname);
@@ -474,21 +475,36 @@ export class SourceRegistry {
     return { id: entry.id, keep, enabled: entry.enabled };
   }
 
-  /** 启用/停用（运行时源会落盘；手写 sources.json 里的源重启后恢复配置值）。 */
-  setEnabled(id, enabled) {
+  /**
+   * 启用/停用（运行时源会落盘；手写 sources.json 里的源重启后恢复配置值）。
+   * meta 是统一状态 { reason, by, at, clearQuarantine }，只补这一条，不批量迁移。
+   */
+  setEnabled(id, enabled, meta = {}) {
     const entry = this.get(id);
     if (!entry) return null;
-    entry.enabled = Boolean(enabled);
+    applyEnabledState(entry, enabled, meta);
     this.revision += 1;
     if (this.persist) this.#scheduleSave();
     return entry;
+  }
+
+  /** 读侧归一，不写回；缺字段的老数据按 legacy 布尔处理。 */
+  enabledState(id) {
+    const entry = this.get(id);
+    return entry ? normalizeEnabledState(entry) : null;
   }
 
   /** 局部改字段（翻页策略这类「补丁」落这里，不动用户的原始规则）。 */
   patch(id, fields = {}) {
     const entry = this.get(id);
     if (!entry) return null;
+    // 启停一律走同一状态模型：还允许老调用方在 patch 里带 enabled，
+    // 但不能绕过 reason/by 直接改布尔值。
+    if ('enabled' in fields) {
+      applyEnabledState(entry, fields.enabled, { by: 'patch', reason: fields.enabled ? '' : 'manual' });
+    }
     for (const [k, v] of Object.entries(fields)) {
+      if (k === 'enabled') continue;
       if (v === undefined) delete entry[k];
       else entry[k] = v;
     }
@@ -541,6 +557,13 @@ export class SourceRegistry {
         // 页面按包排查时只能看到空值
         pack: e.pack,
         enabled: e.enabled,
+        // 统一启停状态必须落盘，否则重启后只剩布尔值，「为什么关」又丢了。
+        // additive：老文件没有这些字段，读侧按 legacy 布尔处理。
+        reason: e.reason,
+        by: e.by,
+        at: e.at,
+        // 自动隔离标记：以前不在白名单里，写进内存后一重启就丢，隔离清单会凭空清空。
+        quarantined: e.quarantined && typeof e.quarantined === 'object' ? e.quarantined : undefined,
         timeout: e.timeout,
         headers: e.headers,
         // 应用根内的文件写成相对路径：绝对路径出了这台机器就是死链

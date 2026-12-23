@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bulkPatch, normalizeBulkPatch } from '../src/server/bulk.js';
+import { applyEnabledState } from '../src/core/enabled-state.js';
 
-/** 内存版注册表：只实现 bulkPatch 用到的 get / patch。 */
+/** 内存版注册表：实现 bulkPatch 用到的 get / patch / setEnabled。 */
 function fakeRegistry(entries) {
   const map = new Map(entries.map((e) => [e.id, { ...e }]));
   return {
@@ -11,6 +12,12 @@ function fakeRegistry(entries) {
       const e = map.get(id);
       if (!e) return null;
       Object.assign(e, fields);
+      return e;
+    },
+    setEnabled: (id, enabled, meta) => {
+      const e = map.get(id);
+      if (!e) return null;
+      applyEnabledState(e, enabled, meta);
       return e;
     },
     all: () => [...map.values()]

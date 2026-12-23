@@ -52,7 +52,18 @@ export function bulkPatch(registry, { ids = [], patch = {} } = {}) {
       missing.push(id);
       continue;
     }
-    const next = registry.patch(entry.id, fields);
+    // 启停走统一状态模型；分类仍走 patch（两者可以在一次批量里同时出现）
+    let next = null;
+    if ('enabled' in fields) {
+      next = registry.setEnabled(entry.id, fields.enabled, {
+        by: 'bulk',
+        reason: fields.enabled ? '' : 'manual',
+        clearQuarantine: Boolean(fields.enabled)
+      });
+    }
+    const rest = { ...fields };
+    delete rest.enabled;
+    if (Object.keys(rest).length) next = registry.patch(entry.id, rest);
     // 传空分类 = 让系统按媒体类型重新判断，而不是真的留空变成「未分类」
     if (next && 'group' in fields && !fields.group) normalizeGroupFields(next);
     if (next) changed.push(next.id);

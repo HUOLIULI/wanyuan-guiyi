@@ -19,6 +19,13 @@ function fakeRegistry(entries = []) {
       if (e) Object.assign(e, fields);
       return e || null;
     },
+    setEnabled: (id, enabled, meta = {}) => {
+      const e = entries.find((x) => x.id === id);
+      if (!e) return null;
+      e.enabled = !!enabled;
+      if (enabled && meta.clearQuarantine) delete e.quarantined;
+      return e;
+    },
     save: async () => {}
   };
 }

@@ -238,7 +238,10 @@ export class ModuleHost {
     const st = (this.state.modules[mod.id] = this.state.modules[mod.id] || {});
     st.enabled = true;
     st.installed = true;
-    if (st.enabledAt === undefined) st.enabledAt = Date.now();
+    st.reason = '';
+    st.by = 'module';
+    st.at = Date.now();
+    if (st.enabledAt === undefined) st.enabledAt = st.at;
     await this.#saveState();
     this.logger?.info('模块已启用', { module: mod.id, status: mod.status });
   }
@@ -296,6 +299,9 @@ export class ModuleHost {
     await mod.deactivate().catch((err) => this.logger?.warn('模块停用异常', { module: mod.id, err: err.message }));
     const st = (this.state.modules[mod.id] = this.state.modules[mod.id] || {});
     st.enabled = false;
+    st.reason = 'manual';
+    st.by = 'module';
+    st.at = Date.now();
     await this.#saveState();
     this.logger?.info('模块已停用', { module: mod.id });
   }

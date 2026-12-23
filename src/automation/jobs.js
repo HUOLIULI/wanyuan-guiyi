@@ -85,8 +85,8 @@ export async function runQuarantine(ctx, { state = {}, maxPerRun = 50 } = {}) {
     if (fresh && looksDead(rec)) {
       fails[entry.id] = (fails[entry.id] || 0) + 1;
       if (fails[entry.id] >= 2 && disabled.length < maxPerRun) {
+        ctx.registry.setEnabled(entry.id, false, { by: 'automation', reason: 'quarantine' });
         ctx.registry.patch(entry.id, {
-          enabled: false,
           quarantined: { at: now, reason: `连续 ${fails[entry.id]} 次体检搜索与正文均为空`, auto: true }
         });
         ctx.gateway?.invalidate?.(entry.id);
@@ -107,7 +107,7 @@ export async function runQuarantine(ctx, { state = {}, maxPerRun = 50 } = {}) {
 export async function runRestoreQuarantined(ctx) {
   const list = ctx.registry.list().filter((e) => e.quarantined && e.enabled === false);
   for (const entry of list) {
-    ctx.registry.patch(entry.id, { enabled: true });
+    ctx.registry.setEnabled(entry.id, true, { by: 'automation', reason: '', clearQuarantine: true });
     const live = ctx.registry.get(entry.id);
     if (live) delete live.quarantined;
     ctx.gateway?.invalidate?.(entry.id);

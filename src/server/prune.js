@@ -239,8 +239,7 @@ export function registerPrune(router, ctx) {
       if (ctx.registry.remove(x.id)) removed.push(x);
     }
     for (const x of disables.filter((i) => !iptvIds.has(i.id))) {
-      ctx.registry.setEnabled(x.id, false);
-      ctx.registry.patch(x.id, { disabledBy: 'prune', disabledAt: Date.now() });
+      ctx.registry.setEnabled(x.id, false, { by: 'prune', reason: 'prune' });
       ctx.gateway?.invalidate?.(x.id);
       disabled.push(x);
     }
