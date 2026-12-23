@@ -646,6 +646,12 @@ export function registerPool(router, ctx) {
       }
     }
 
+    // 手动启用等于用户否决了巡检的停用结论：名单必须同步清，否则巡检条还挂着
+    // “已停用 N”，而源其实已经开了。只允许 Patrol 写名单，这里只发清除指令。
+    if ('enabled' in patch && patch.enabled !== false) {
+      await ctx.patrol?.clearDisabledByPatrolMany?.([...regIds, ...liveIds, ...catIds]);
+    }
+
     await ctx.audit?.record('pool.bulk', {
       target: `${result.updated}/${keys.length}`,
       detail: JSON.stringify({ patch })

@@ -449,6 +449,8 @@ export function registerSourceRoutes(router, ctx) {
       : registry.setEnabled(params.id, body.enabled !== false);
     if (!entry) throw new AppError(ErrorCode.SOURCE_NOT_FOUND, `源不存在：${params.id}`, 404);
     await gateway.invalidate(entry.id);
+    // 手动启用同样是对巡检停用的否决；清名单只能由 Patrol 做，这里只下指令。
+    if (entry.enabled !== false) await ctx.patrol?.clearDisabledByPatrol?.(entry.id);
     return {
       id: entry.id,
       name: entry.name,
@@ -626,6 +628,7 @@ export function registerSourceRoutes(router, ctx) {
 
   router.delete('/api/v1/sources/:id', async (req, url, params) => {
     await gateway.drop(params.id);
+    await ctx.patrol?.clearDisabledByPatrol?.(params.id);
     await ctx.audit?.record('source.delete', { target: params.id });
     return { removed: params.id };
   });

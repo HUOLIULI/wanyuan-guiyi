@@ -976,6 +976,7 @@ export async function runRecheck(ctx, {
         dropped.push(r.id);
       }
     }
+    if (dropped.length) await ctx.patrol?.clearDisabledByPatrolMany?.(dropped);
   }
   return {
     total: rows.length,

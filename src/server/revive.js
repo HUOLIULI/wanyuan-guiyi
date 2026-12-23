@@ -70,7 +70,7 @@ export function registerRevive(router, ctx) {
     const disabled = ctx.registry.list({ enabled: false });
     let list = disabled;
     if (scope === 'patrol') {
-      const byPatrol = new Set(ctx.patrol?.state?.disabledByPatrol || []);
+      const byPatrol = new Set(ctx.patrol?.listDisabledByPatrol?.() || []);
       list = disabled.filter((e) => byPatrol.has(e.id));
     }
     if (board) list = list.filter((e) => boardOf(e) === board);
@@ -141,7 +141,12 @@ export function registerRevive(router, ctx) {
       }
     }
     state.progress = { phase: 'done', total: list.length, done: list.length, startedAt: state.progress?.startedAt || 0, finishedAt: Date.now() };
-    if (!opts.dryRun && revived.length) await ctx.registry.save();
+    if (!opts.dryRun && revived.length) {
+      await ctx.registry.save();
+      // 按体检恢复成功后，巡检名单必须同步清掉。之前只 setEnabled(true)，
+      // 源已经开了但巡检条还挂着“已停用 N”，用户以为没恢复。
+      await ctx.patrol?.clearDisabledByPatrolMany?.(revived.map((x) => x.id));
+    }
 
     state.result = {
       checked: rows.length,
@@ -159,7 +164,7 @@ export function registerRevive(router, ctx) {
   router.get('/api/v1/revive', async () => {
     // 顺便把「有多少停用源、其中多少是巡检关的」报出来，前端才知道按钮该不该亮
     const disabled = ctx.registry.list({ enabled: false });
-    const byPatrol = new Set(ctx.patrol?.state?.disabledByPatrol || []);
+    const byPatrol = new Set(ctx.patrol?.listDisabledByPatrol?.() || []);
     const all = ctx.registry.list();
     return {
       ...snapshot(),

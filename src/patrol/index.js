@@ -177,7 +177,7 @@ export class Patrol {
     if (next.length !== (this.state.disabledByPatrol || []).length) {
       this.logger?.info?.('巡检对账：认回被自己停用的源', { count: next.length });
     }
-    this.state.disabledByPatrol = next;
+    this.writeDisabledByPatrol(next);
   }
 
   catSummary() {
@@ -245,6 +245,58 @@ export class Patrol {
     return false;
   }
 
+  /** 只读入口：其它模块要知道“谁被巡检关了”，读这里，不要碰 state。 */
+  listDisabledByPatrol() {
+    return [...(this.state.disabledByPatrol || [])];
+  }
+
+  isDisabledByPatrol(id) {
+    return (this.state.disabledByPatrol || []).includes(String(id || '').trim());
+  }
+
+  /**
+   * disabledByPatrol 的唯一写入口。
+   * 去重、去空、保持原顺序；外部恢复/启用只能调 clearDisabledByPatrol*，
+   * 这样“源已经开了但名单还挂着”的状态不可能再出现。
+   */
+  writeDisabledByPatrol(ids = []) {
+    const next = [];
+    const seen = new Set();
+    for (const raw of ids) {
+      const id = String(raw || '').trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      next.push(id);
+    }
+    this.state.disabledByPatrol = next;
+    return next;
+  }
+
+  markDisabledByPatrol(id) {
+    const key = String(id || '').trim();
+    if (!key) return this.listDisabledByPatrol();
+    if (!this.isDisabledByPatrol(key)) this.state.disabledByPatrol.push(key);
+    return this.listDisabledByPatrol();
+  }
+
+  async clearDisabledByPatrol(id) {
+    return this.clearDisabledByPatrolMany([id]);
+  }
+
+  /** 批量清名单，只写一次盘：池子一次启用 100 条时不要 100 次落盘。 */
+  async clearDisabledByPatrolMany(ids = []) {
+    const drop = new Set((Array.isArray(ids) ? ids : [ids]).map((x) => String(x || '').trim()).filter(Boolean));
+    if (!drop.size) return this.listDisabledByPatrol();
+    const before = this.listDisabledByPatrol();
+    const next = before.filter((id) => !drop.has(id));
+    for (const id of drop) delete this.state.streak[id];
+    if (next.length !== before.length) {
+      this.writeDisabledByPatrol(next);
+      await this.save();
+    }
+    return this.listDisabledByPatrol();
+  }
+
   async save() {
     try {
       await fs.promises.mkdir(path.dirname(this.file), { recursive: true });
@@ -304,7 +356,7 @@ export class Patrol {
     const seen = new Set(entries.map((e) => e.id));
     // 源被删了，连续失败计数别一直留着
     for (const id of Object.keys(this.state.streak)) if (!seen.has(id)) delete this.state.streak[id];
-    this.state.disabledByPatrol = this.state.disabledByPatrol.filter((id) => seen.has(id));
+    this.writeDisabledByPatrol(this.listDisabledByPatrol().filter((id) => seen.has(id)));
     // 主机级连败计数同理：模块下线或整站源被清空后，键别一直留着占位
     const hosts = new Set(entries.map((e) => hostOf(e)).filter(Boolean));
     for (const host of Object.keys(this.state.siteStreak)) if (!hosts.has(host)) delete this.state.siteStreak[host];
@@ -557,8 +609,8 @@ export class Patrol {
   }
 
   async priorityPass(opts = {}) {
-    const ids = (this.state.disabledByPatrol || []).filter((id) => this.entryOf(id));
-    this.state.disabledByPatrol = ids;
+    const ids = this.listDisabledByPatrol().filter((id) => this.entryOf(id));
+    this.writeDisabledByPatrol(ids);
     if (!ids.length) {
       this.state.revived = [];
       return { ids: [], rows: [], ok: 0, dead: 0, revived: [] };
@@ -590,7 +642,7 @@ export class Patrol {
       rows.push(...((await this.recheckIptv({ ids: tvIds })).rows || []));
       if (this.state.progress?.phase === 'priority') this.state.progress.done = ids.length;
     }
-    const back = new Set(this.state.disabledByPatrol);
+    const back = new Set(this.listDisabledByPatrol());
     const revived = [];
     for (const r of rows) {
       if (!r || !r.id) continue;
@@ -604,7 +656,7 @@ export class Patrol {
         this.state.streak[r.id] = (this.state.streak[r.id] || 0) + 1;
       }
     }
-    this.state.disabledByPatrol = [...back];
+    this.writeDisabledByPatrol([...back]);
     this.state.revived = revived;
     if (revived.length) {
       this.logger?.info?.('巡检复检通过，已自动恢复', { count: revived.length });
@@ -709,7 +761,7 @@ export class Patrol {
       const entry = this.entryOf(id);
       if (!entry || entry.enabled === false) continue;
       await this.setSourceEnabled(id, false);
-      if (!this.state.disabledByPatrol.includes(id)) this.state.disabledByPatrol.push(id);
+      this.markDisabledByPatrol(id);
       done.push({ id, name: entry.name, streak: n });
       this.logger?.warn?.('巡检停用源（连续失败达阈值）', { id, name: entry.name, streak: n });
     }
@@ -882,7 +934,7 @@ export class Patrol {
         registry.remove(e.id);
         this.rootCtx?.gateway?.invalidate?.(e.id);
         delete this.state.streak[e.id];
-        this.state.disabledByPatrol = this.state.disabledByPatrol.filter((x) => x !== e.id);
+        this.writeDisabledByPatrol(this.listDisabledByPatrol().filter((x) => x !== e.id));
       }
       delete this.state.siteStreak[host];
     }
@@ -896,14 +948,14 @@ export class Patrol {
   /** 手动恢复：把巡检停用的源一次性启用回来（换网络/挂代理后常用）。 */
   async reviveAll() {
     const back = [];
-    for (const id of this.state.disabledByPatrol.slice()) {
+    for (const id of this.listDisabledByPatrol()) {
       const entry = this.rootCtx?.registry?.get?.(id);
       if (!entry) continue;
       this.rootCtx.registry.setEnabled(id, true);
       back.push({ id, name: entry.name });
       delete this.state.streak[id];
     }
-    this.state.disabledByPatrol = [];
+    this.writeDisabledByPatrol([]);
     await this.save();
     return back;
   }
@@ -915,7 +967,7 @@ export class Patrol {
     if (!entry) return null;
     this.rootCtx.registry.setEnabled(key, true);
     this.rootCtx?.gateway?.invalidate?.(key);
-    this.state.disabledByPatrol = this.state.disabledByPatrol.filter((x) => x !== key);
+    this.writeDisabledByPatrol(this.listDisabledByPatrol().filter((x) => x !== key));
     delete this.state.streak[key];
     await this.save();
     return { id: key, name: entry.name };

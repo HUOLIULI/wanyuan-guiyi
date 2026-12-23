@@ -244,7 +244,11 @@ export function registerPrune(router, ctx) {
       ctx.gateway?.invalidate?.(x.id);
       disabled.push(x);
     }
-    if (removed.length || disabled.length) await ctx.registry.save();
+    if (removed.length || disabled.length) {
+      await ctx.registry.save();
+      // 清理动作让源离开了“可巡检”集合；名单同步清，避免巡检条继续报幽灵数字。
+      await ctx.patrol?.clearDisabledByPatrolMany?.([...removed, ...disabled].map((x) => x.id));
+    }
 
     // 用过的计划就丢掉：再点一次「应用」不该把同一批源再删一遍
     ctx.pruneState = null;
