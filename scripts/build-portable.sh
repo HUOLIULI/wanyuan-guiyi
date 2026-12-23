@@ -274,6 +274,7 @@ node scripts/check-release.mjs "$APP" $DEPS_ARG || { echo "发布闸门未通过
 # 架构与界面接线：依赖方向反了、页面引用了不存在的 id，都不许发版
 node scripts/check-arch.mjs || { echo "架构检查未通过，停止打包"; rm -rf "$WORK"; exit 1; }
 node scripts/check-ui.mjs || { echo "界面接线检查未通过，停止打包"; rm -rf "$WORK"; exit 1; }
+node scripts/check-features.mjs || { echo "功能主表检查未通过，停止打包"; rm -rf "$WORK"; exit 1; }
 
 cd "$WORK"
 rm -f "$OUT/$ZIP_NAME"
