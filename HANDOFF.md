@@ -42,7 +42,7 @@ WANYUAN_PORT=7790 WANYUAN_TOKEN=smoke npm start   # 另开终端
 WANYUAN_SMOKE_BASE=http://127.0.0.1:7790 WANYUAN_TOKEN=smoke npm run smoke
 ```
 
-`npm run ui` 现在包含 `check-docs-numbers`：三份文档的 METRICS 段与 `metrics.json` 不一致就红。`check-arch` 还把 `repo → ai` 的反向边锁在 2 条，新增即红。
+`npm run ui` 现在包含 `check-docs-numbers`：三份文档的 METRICS 段与 `metrics.json` 不一致就红。`check-arch` 还把 `repo → ai` 的反向边锁在 2 条，新增即红；并检查所有相对 `import` / `require` 目标真实存在，缺失即红。
 
 ## 2. 项目是什么
 

@@ -124,13 +124,13 @@ node src/index.js module install <id>
 ```bash
 npm test                  # 全量回归
 npm run lint              # 语法 + 分片拼接
-npm run arch              # 依赖方向 + 模块清单
+npm run arch              # 依赖方向 + 本地引用存在性 + 模块清单
 npm run ui                # 页面 id / 接口调用 / 功能主表 / 文档数字
 npm run smoke             # 运行态冒烟，需要已启动的实例
 npm run metrics:refresh   # 重跑全部门禁，刷新 metrics.json 与三份文档数字段
 ```
 
-`check-arch` 还把 `repo → ai` 的反向边锁在 2 条（`repo/manager` 诊断/归因）；新增即红。裁决与理由见 [KNOWN-GAPS](KNOWN-GAPS.md)。
+`check-arch` 还把 `repo → ai` 的反向边锁在 2 条（`repo/manager` 诊断/归因）；新增即红。所有相对 `import` / `require`（含动态 import）的目标文件必须真实存在，缺失即红；测试夹具/注释里的字符串不算引用。裁决与理由见 [KNOWN-GAPS](KNOWN-GAPS.md)。
 
 ## 目录
 

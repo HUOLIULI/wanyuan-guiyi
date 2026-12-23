@@ -58,9 +58,169 @@ function listJs(dir) {
   return out;
 }
 
+
+/**
+ * 去掉注释但保留字符串内容与换行。
+ *
+ * 引用检查不能直接对原文跑正则：`src/jx/runtime.js` 里有一句注释示例
+ * `$.require('./_lib.request.js')`，照原文扫会把注释当真实依赖。
+ */
+function stripComments(text) {
+  let out = '';
+  let i = 0;
+  let quote = '';
+  while (i < text.length) {
+    const ch = text[i];
+    const next = text[i + 1];
+    if (quote) {
+      out += ch;
+      if (ch === '\\') {
+        if (i + 1 < text.length) out += text[i + 1];
+        i += 2;
+        continue;
+      }
+      if (ch === quote) quote = '';
+      i += 1;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch;
+      out += ch;
+      i += 1;
+      continue;
+    }
+    if (ch === '/' && next === '/') {
+      while (i < text.length && text[i] !== '\n') {
+        out += ' ';
+        i += 1;
+      }
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      out += '  ';
+      i += 2;
+      while (i < text.length && !(text[i] === '*' && text[i + 1] === '/')) {
+        out += text[i] === '\n' ? '\n' : ' ';
+        i += 1;
+      }
+      if (i < text.length) {
+        out += '  ';
+        i += 2;
+      }
+      continue;
+    }
+    out += ch;
+    i += 1;
+  }
+  return out;
+}
+
+/** 字符串字面量的区间；stripComments 保持原长度，所以区间可直接用于原文/去注释文本。 */
+function stringRanges(text) {
+  const ranges = [];
+  let quote = '';
+  let start = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\') i += 1;
+      else if (ch === quote) {
+        ranges.push([start, i + 1]);
+        quote = '';
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch;
+      start = i;
+    }
+  }
+  return ranges;
+}
+
+function inRanges(index, ranges) {
+  return ranges.some(([start, end]) => index >= start && index < end);
+}
+
+const REFERENCE_PATTERNS = [
+  // import x from './a.js' / import { x } from "./a.js" / import './a.js'
+  /(?:^|[^\w$.])import\s+(?:[^'"]*?\sfrom\s+)?['"]([^'"]+)['"]/g,
+  // require('./a.js')
+  /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+  // import('./a.js')
+  /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g
+];
+
+function resolveLocalSpecifier(file, spec) {
+  const base = path.resolve(path.dirname(file), spec);
+  const candidates = [
+    base,
+    `${base}.js`,
+    `${base}.mjs`,
+    `${base}.cjs`,
+    `${base}.json`,
+    path.join(base, 'index.js'),
+    path.join(base, 'index.mjs'),
+    path.join(base, 'index.cjs'),
+    path.join(base, 'index.json')
+  ];
+  for (const candidate of candidates) {
+    try {
+      if (fs.statSync(candidate).isFile()) return candidate;
+    } catch {
+      /* 继续试下一种扩展名 */
+    }
+  }
+  return '';
+}
+
+/**
+ * 本地引用存在性：所有相对 import/require 的目标必须真实存在。
+ *
+ * 只查相对路径；包名交给 npm 解析，不在这里冒充模块解析器。
+ * 覆盖静态 import、副作用 import、require、动态 import，并先剥注释。
+ */
+export function checkLocalImports(root = ROOT) {
+  const missing = [];
+  let checked = 0;
+  const seen = new Set();
+  const bases = [path.join(root, 'src'), path.join(root, 'scripts'), path.join(root, 'test')];
+  for (const base of bases) {
+    if (!fs.existsSync(base)) continue;
+    for (const file of listJs(base)) {
+      const text = stripComments(fs.readFileSync(file, 'utf8'));
+      const strings = stringRanges(text);
+      const specs = new Set();
+      for (const pattern of REFERENCE_PATTERNS) {
+        for (const m of text.matchAll(pattern)) {
+          // 跳过测试夹具/示例字符串里的 “import './x'”：它不是真实依赖。
+          const keyword = m[0].search(/\b(?:import|require)\b/);
+          if (keyword >= 0 && inRanges(m.index + keyword, strings)) continue;
+          specs.add(m[1]);
+        }
+      }
+      for (const spec of specs) {
+        if (!spec.startsWith('.')) continue;
+        if (seen.has(`${file}\0${spec}`)) continue;
+        seen.add(`${file}\0${spec}`);
+        checked += 1;
+        if (!resolveLocalSpecifier(file, spec)) {
+          missing.push({
+            file: path.relative(root, file).split(path.sep).join('/'),
+            specifier: spec,
+            resolved: path.relative(root, path.resolve(path.dirname(file), spec)).split(path.sep).join('/')
+          });
+        }
+      }
+    }
+  }
+  return { checked, missing };
+}
+
 /** 扫一遍 import，找出跨层且违反方向的边。 */
 export function checkArchitecture(root = ROOT) {
   const src = path.join(root, 'src');
+  const local = checkLocalImports(root);
   const violations = [];
   const reverseEdges = {};
   let edges = 0;
@@ -100,7 +260,7 @@ export function checkArchitecture(root = ROOT) {
       });
     }
   }
-  return { violations, edges, reverseEdges, checked: Object.keys(RULES).length };
+  return { violations, edges, reverseEdges, checked: Object.keys(RULES).length, localImports: local.checked, missingImports: local.missing };
 }
 
 /** 模块清单体检：一个模块没清单就不该出现在目录里；清单缺字段在启动时才发现太晚。 */
@@ -171,12 +331,16 @@ if (isMain) {
     console.error('✗ 依赖方向违规：');
     for (const v of arch.violations) console.error(`  ${v.file} → ${v.imports}（${v.reason}）`);
   }
+  if (arch.missingImports.length) {
+    console.error('✗ 本地引用目标不存在：');
+    for (const m of arch.missingImports) console.error(`  ${m.file} → ${m.specifier}（解析为 ${m.resolved}）`);
+  }
   if (mods.problems.length) {
     console.error('✗ 模块清单问题：');
     for (const p of mods.problems) console.error(`  ${p.module}: ${p.problem}`);
   }
-  if (!arch.violations.length && !mods.problems.length) {
-    console.log(`✓ 架构检查通过：${arch.edges} 条跨层 import，${mods.modules.length} 个模块清单正常`);
+  if (!arch.violations.length && !arch.missingImports.length && !mods.problems.length) {
+    console.log(`✓ 架构检查通过：${arch.edges} 条跨层 import，${arch.localImports} 条本地引用全部存在，${mods.modules.length} 个模块清单正常`);
   } else {
     process.exit(1);
   }

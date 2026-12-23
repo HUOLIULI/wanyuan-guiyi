@@ -6,9 +6,35 @@ import path from 'node:path';
 import { checkArchitecture, checkModules, REVERSE_EDGE_LIMITS } from '../scripts/check-arch.mjs';
 
 test('依赖方向：core 的模块不反向依赖 kernel / server', () => {
-  const { violations } = checkArchitecture();
-  assert.deepEqual(violations, [], '依赖方向被破坏：' + JSON.stringify(violations));
-  assert.equal(checkArchitecture().checked, 13, '架构规则应覆盖 13 个域');
+  const arch = checkArchitecture();
+  assert.deepEqual(arch.violations, [], '依赖方向被破坏：' + JSON.stringify(arch.violations));
+  assert.equal(arch.checked, 13, '架构规则应覆盖 13 个域');
+  assert.deepEqual(arch.missingImports, [], '本地引用目标不存在：' + JSON.stringify(arch.missingImports));
+  assert.ok(arch.localImports > 500, `本地引用应覆盖全仓，当前 ${arch.localImports}`);
+});
+
+test('本地引用存在性：目标缺失会红，注释/字符串夹具不算引用', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wy-arch-refs-'));
+  await fs.mkdir(path.join(root, 'src/core'), { recursive: true });
+  const entry = path.join(root, 'src/core/a.js');
+  await fs.writeFile(entry, "import './missing.js';\n");
+  let arch = checkArchitecture(root);
+  assert.equal(arch.missingImports.length, 1);
+  assert.equal(arch.missingImports[0].specifier, './missing.js');
+
+  await fs.writeFile(path.join(root, 'src/core/missing.js'), 'export const ok = 1;\n');
+  await fs.writeFile(entry, [
+    "import './missing.js';",
+    "import './dir';",
+    "const fixture = \"import './also-missing.js'\";",
+    "// require('./commented-out.js')",
+    "export { fixture };"
+  ].join('\n'));
+  await fs.mkdir(path.join(root, 'src/core/dir'));
+  await fs.writeFile(path.join(root, 'src/core/dir/index.js'), 'export const dir = 1;\n');
+  arch = checkArchitecture(root);
+  assert.deepEqual(arch.missingImports, []);
+  await fs.rm(root, { recursive: true, force: true });
 });
 
 test('架构裁决：repo → ai 反向边锁在 2 条，加第三条必须红', async () => {
