@@ -92,17 +92,20 @@ export async function fetchText(input, {
   timeout = 20_000,
   maxBytes = DEFAULT_MAX_BYTES,
   maxRedirects = 5,
-  acceptHttpErrors = false
+  acceptHttpErrors = false,
+  // 只给测试注入：lookup 模拟 DNS，fetchImpl 模拟上游响应；业务调用不传。
+  lookup = null,
+  fetchImpl = fetch
 } = {}) {
   let current = String(input || '').trim();
   let requestHeaders = sanitizeHeaders({ 'User-Agent': 'Mozilla/5.0 wanyuan/1.0', ...(headers || {}) });
   let redirects = 0;
 
   while (true) {
-    const target = await assertPublicUrl(current);
+    const target = await assertPublicUrl(current, lookup ? { lookup } : undefined);
     let res;
     try {
-      res = await fetch(target, {
+      res = await fetchImpl(target, {
         method: 'GET',
         headers: requestHeaders,
         redirect: 'manual',
