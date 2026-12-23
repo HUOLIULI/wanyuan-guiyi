@@ -113,7 +113,7 @@ curl -X PATCH 'http://127.0.0.1:7788/api/v1/sources/legado-po文学-ec59c6' \
 
 ### `POST /api/v1/sources/bulk`
 
-批量改分类 / 批量启停。管理台「批量改分类」用的就是它，作用对象是当前筛选结果。
+批量改分类 / 批量启停的对外接口。管理台已统一走 `POST /pool/bulk`；这个接口保留给脚本和旧调用方，单条失败不中断整批。
 
 ```bash
 curl -X POST 'http://127.0.0.1:7788/api/v1/sources/bulk' \
@@ -122,10 +122,10 @@ curl -X POST 'http://127.0.0.1:7788/api/v1/sources/bulk' \
 ```
 
 ```json
-{ "code": 0, "msg": "ok", "data": { "updated": 2, "ids": ["legado-a-1","legado-b-2"], "missing": [], "fields": { "group": "book" } } }
+{ "code": 0, "msg": "ok", "data": { "updated": 2, "ids": ["legado-a-1","legado-b-2"], "ok": ["legado-a-1","legado-b-2"], "missing": [], "failed": [], "fields": { "group": "book" } } }
 ```
 
-字典外的分类整批拒掉（一条都不写）；`missing` 是找不到的 id，不影响其余条目，单批上限 2000 条。
+字典外的分类整批拒掉（一条都不写）；`missing` 是找不到的 id，`ok`/`failed` 给出逐条结果，单条失败不影响其余条目，单批上限 2000 条。
 
 ### `POST /api/v1/sources/:id/test`
 
@@ -175,6 +175,7 @@ curl -X POST 'http://127.0.0.1:7788/api/v1/sources/legado-po文学-ec59c6/test' 
 | `GET /play` | `source`、`id` | `flag` | 播放地址 |
 | `POST /play/fallback` | JSON：`source`、`id`、`title` | `mediaType`、`limit`、`verify` | 当前源失败时按标题跨纯净源找直链；`verify=1` 会真的探字节，返回 `fallback/sourceId/tried` |
 | `GET /pool/duplicates` | — | `min`（默认 2）、`off=1` | 语义查重预览：按去除清晰度/版本噪声后的源名分组，只读不删 |
+| `POST /pool/bulk` | body | `{keys[], patch}` | 源池批量启停/改分类；一次请求处理整批，返回 `ok[]` 与逐条 `failed[{id,error}]`，单条失败不中断 |
 | `POST /pool/merge` | body | `{keep, ids[]}` | 合并同名源：保留主源，其余停用并记 `aliasOf`；旧 id 仍解析到主源 |
 | `POST /pool/unmerge` | body | `{id}` | 撤销别名，恢复合并前启停状态 |
 
