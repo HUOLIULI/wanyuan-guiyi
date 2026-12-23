@@ -11,4 +11,9 @@ test('功能主表：计数、文件行号、路由与前端调用全部可核�
   assert.equal(r.autoEntries, 6);
   assert.equal(r.calls, 110);
   assert.equal(r.routes, 183);
+  assert.equal(r.visibility['默认可见'], 53);
+  assert.equal(r.visibility['需展开或切换'], 325);
+  assert.equal(r.visibility['仅深链可达'], 5);
+  assert.equal(r.visibility['默认隐藏实际不可达'], 0);
+  assert.equal(r.unreachable, 0);
 });

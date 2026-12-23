@@ -20,9 +20,9 @@
     "autoEntries": 6,
     "tableFiles": 31,
     "appFiles": 29,
-    "staticPageIds": 340,
-    "apiCalls": 111,
-    "apiCallsCovered": 111,
+    "staticPageIds": 338,
+    "apiCalls": 110,
+    "apiCallsCovered": 110,
     "apiCallsMissing": 0,
     "backendRoutes": 183,
     "routesWithCaller": 128,
@@ -58,7 +58,31 @@
         "rows": 11
       }
     ],
-    "missingCalls": 0
+    "missingCalls": 0,
+    "visibility": {
+      "默认可见": 53,
+      "需展开或切换": 325,
+      "仅深链可达": 5,
+      "默认隐藏实际不可达": 0
+    },
+    "unreachable": 0,
+    "archImports": 458,
+    "lintFiles": 278,
+    "testCases": 341,
+    "current": {
+      "features": 189,
+      "entries": 383,
+      "actionEntries": 377,
+      "autoEntries": 6,
+      "uiIds": 338,
+      "uiRefs": 299,
+      "uiCalls": 110,
+      "uiRoutes": 183,
+      "archImports": 458,
+      "archModules": 11,
+      "lintFiles": 278,
+      "testCases": 341
+    }
   },
   "features": [
     {
@@ -86,7 +110,8 @@
           "reach": "顶部导航",
           "gen": "静态HTML",
           "auto": false,
-          "note": "data-tab=pool"
+          "note": "data-tab=pool",
+          "visibility": "默认可见"
         },
         {
           "id": "nav.pool.e2",
@@ -98,7 +123,8 @@
           "reach": "顶部导航→源池",
           "gen": "静态HTML",
           "auto": false,
-          "note": "poolTotalCard"
+          "note": "poolTotalCard",
+          "visibility": "默认可见"
         },
         {
           "id": "nav.pool.e3",
@@ -110,7 +136,8 @@
           "reach": "顶部导航→源池→二级栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "data-hub=pool"
+          "note": "data-hub=pool",
+          "visibility": "默认可见"
         }
       ]
     },
@@ -140,7 +167,8 @@
           "reach": "顶部导航",
           "gen": "静态HTML",
           "auto": false,
-          "note": "data-tab=api"
+          "note": "data-tab=api",
+          "visibility": "默认可见"
         }
       ]
     },
@@ -169,7 +197,8 @@
           "reach": "顶部导航",
           "gen": "静态HTML",
           "auto": false,
-          "note": "data-tab=system；showTab 会归一到 modules"
+          "note": "data-tab=system；showTab 会归一到 modules",
+          "visibility": "默认可见"
         },
         {
           "id": "nav.system.e2",
@@ -181,7 +210,8 @@
           "reach": "顶部导航→系统→二级栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "data-sys=modules"
+          "note": "data-sys=modules",
+          "visibility": "需展开或切换"
         },
         {
           "id": "nav.system.e3",
@@ -193,7 +223,8 @@
           "reach": "顶部导航→系统→二级栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "data-sys=auto"
+          "note": "data-sys=auto",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -222,7 +253,8 @@
           "reach": "顶部导航→源池→二级栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "data-hub=ai"
+          "note": "data-hub=ai",
+          "visibility": "默认可见"
         }
       ]
     },
@@ -251,7 +283,8 @@
           "reach": "详情视图顶部",
           "gen": "静态HTML",
           "auto": false,
-          "note": "detailBack"
+          "note": "detailBack",
+          "visibility": "需展开或切换"
         },
         {
           "id": "nav.detail.back.e2",
@@ -263,7 +296,8 @@
           "reach": "源池详情弹层",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -290,7 +324,8 @@
           "reach": "顶部导航/首页卡",
           "gen": "静态HTML",
           "auto": false,
-          "note": "frontMusic；静态 href 在 00-core 里补 token"
+          "note": "frontMusic；静态 href 在 00-core 里补 token",
+          "visibility": "默认可见"
         }
       ]
     },
@@ -317,7 +352,8 @@
           "reach": "顶部导航/首页卡",
           "gen": "静态HTML",
           "auto": false,
-          "note": "frontMv"
+          "note": "frontMv",
+          "visibility": "默认可见"
         }
       ]
     },
@@ -342,7 +378,8 @@
           "reach": "顶部导航",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "默认可见"
         },
         {
           "id": "nav.guide.e2",
@@ -354,7 +391,8 @@
           "reach": "导入面板底部",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "nav.guide.e3",
@@ -366,7 +404,8 @@
           "reach": "使用说明目录",
           "gen": "静态HTML",
           "auto": false,
-          "note": "同页 8 个目录锚点之一"
+          "note": "同页 8 个目录锚点之一",
+          "visibility": "默认可见"
         }
       ]
     },
@@ -393,7 +432,8 @@
           "reach": "使用说明目录",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "默认可见"
         },
         {
           "id": "guide.toc.e2",
@@ -405,7 +445,8 @@
           "reach": "使用说明目录",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "默认可见"
         },
         {
           "id": "guide.toc.e3",
@@ -417,7 +458,8 @@
           "reach": "使用说明目录",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "默认可见"
         },
         {
           "id": "guide.toc.e4",
@@ -429,7 +471,8 @@
           "reach": "使用说明目录",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "默认可见"
         },
         {
           "id": "guide.toc.e5",
@@ -441,7 +484,8 @@
           "reach": "使用说明目录",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "默认可见"
         },
         {
           "id": "guide.toc.e6",
@@ -453,7 +497,8 @@
           "reach": "使用说明目录",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "默认可见"
         },
         {
           "id": "guide.toc.e7",
@@ -465,7 +510,8 @@
           "reach": "使用说明目录",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "默认可见"
         }
       ]
     },
@@ -492,7 +538,8 @@
           "reach": "使用说明→常见故障",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "默认可见"
         },
         {
           "id": "guide.faq.fold.e2",
@@ -504,7 +551,8 @@
           "reach": "使用说明→常见故障",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "默认可见"
         },
         {
           "id": "guide.faq.fold.e3",
@@ -516,7 +564,8 @@
           "reach": "使用说明→常见故障",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "默认可见"
         },
         {
           "id": "guide.faq.fold.e4",
@@ -528,7 +577,8 @@
           "reach": "使用说明→常见故障",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "默认可见"
         },
         {
           "id": "guide.faq.fold.e5",
@@ -540,7 +590,8 @@
           "reach": "使用说明→常见故障",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "默认可见"
         },
         {
           "id": "guide.faq.fold.e6",
@@ -552,7 +603,8 @@
           "reach": "使用说明→常见故障",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "默认可见"
         },
         {
           "id": "guide.faq.fold.e7",
@@ -564,7 +616,8 @@
           "reach": "使用说明→常见故障",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "默认可见"
         }
       ]
     },
@@ -594,7 +647,8 @@
           "reach": "侧栏主题点",
           "gen": "静态HTML",
           "auto": false,
-          "note": ".skin-dot[data-skin=aurora]"
+          "note": ".skin-dot[data-skin=aurora]",
+          "visibility": "默认可见"
         },
         {
           "id": "ui.theme.e2",
@@ -606,7 +660,8 @@
           "reach": "侧栏主题点",
           "gen": "静态HTML",
           "auto": false,
-          "note": ".skin-dot[data-skin=obsidian]"
+          "note": ".skin-dot[data-skin=obsidian]",
+          "visibility": "默认可见"
         },
         {
           "id": "ui.theme.e3",
@@ -618,7 +673,8 @@
           "reach": "侧栏主题点",
           "gen": "静态HTML",
           "auto": false,
-          "note": ".skin-dot[data-skin=neon]"
+          "note": ".skin-dot[data-skin=neon]",
+          "visibility": "默认可见"
         },
         {
           "id": "ui.theme.e4",
@@ -630,7 +686,8 @@
           "reach": "指令台（Ctrl/⌘+K、/）",
           "gen": "JS DOM",
           "auto": false,
-          "note": "3 条外观指令"
+          "note": "3 条外观指令",
+          "visibility": "需展开或切换"
         },
         {
           "id": "ui.theme.e5",
@@ -642,7 +699,8 @@
           "reach": "全局键盘",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -671,7 +729,8 @@
           "reach": "顶部导航",
           "gen": "静态HTML",
           "auto": false,
-          "note": "cmdOpen"
+          "note": "cmdOpen",
+          "visibility": "默认可见"
         },
         {
           "id": "ui.command.open.e2",
@@ -683,7 +742,8 @@
           "reach": "移动端顶栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "cmdOpenMobile"
+          "note": "cmdOpenMobile",
+          "visibility": "默认可见"
         },
         {
           "id": "ui.command.open.e3",
@@ -695,7 +755,8 @@
           "reach": "指令台弹层",
           "gen": "静态HTML",
           "auto": false,
-          "note": "cmdClose"
+          "note": "cmdClose",
+          "visibility": "需展开或切换"
         },
         {
           "id": "ui.command.open.e4",
@@ -707,7 +768,8 @@
           "reach": "指令台弹层",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "ui.command.open.e5",
@@ -719,7 +781,8 @@
           "reach": "全局键盘",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -746,7 +809,8 @@
           "reach": "源池移动端筛选条",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "默认可见"
         }
       ]
     },
@@ -773,7 +837,8 @@
           "reach": "全局确认弹层",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "ui.confirm.e2",
@@ -785,7 +850,8 @@
           "reach": "全局确认弹层",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -815,7 +881,8 @@
           "reach": "源池→工具栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "poolReload"
+          "note": "poolReload",
+          "visibility": "默认可见"
         },
         {
           "id": "pool.load.e2",
@@ -827,7 +894,8 @@
           "reach": "源池页面装载",
           "gen": "JS 调用",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "默认可见"
         }
       ]
     },
@@ -854,7 +922,8 @@
           "reach": "源池→工具栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "poolImport"
+          "note": "poolImport",
+          "visibility": "默认可见"
         },
         {
           "id": "pool.import.open.e2",
@@ -866,7 +935,8 @@
           "reach": "指令台",
           "gen": "JS DOM",
           "auto": false,
-          "note": "showTab(pool)+later(#btnImportToggle)"
+          "note": "showTab(pool)+later(#btnImportToggle)",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -893,7 +963,8 @@
           "reach": "源池→工具栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "poolRepo"
+          "note": "poolRepo",
+          "visibility": "默认可见"
         },
         {
           "id": "pool.repo.open.e2",
@@ -905,7 +976,8 @@
           "reach": "指令台",
           "gen": "JS DOM",
           "auto": false,
-          "note": "showTab(sources)+showLegadoPane(repo)"
+          "note": "showTab(sources)+showLegadoPane(repo)",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -932,7 +1004,8 @@
           "reach": "源池→工具栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "poolCheck"
+          "note": "poolCheck",
+          "visibility": "默认可见"
         },
         {
           "id": "pool.health.open.e2",
@@ -944,7 +1017,8 @@
           "reach": "指令台",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -971,7 +1045,8 @@
           "reach": "源池→工具栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "poolAi"
+          "note": "poolAi",
+          "visibility": "默认可见"
         },
         {
           "id": "pool.ai.open.e2",
@@ -983,7 +1058,8 @@
           "reach": "指令台",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -1010,7 +1086,8 @@
           "reach": "源池→工具栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "poolDedupe"
+          "note": "poolDedupe",
+          "visibility": "默认可见"
         }
       ]
     },
@@ -1039,7 +1116,8 @@
           "reach": "源池→工具栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "poolGatePlay"
+          "note": "poolGatePlay",
+          "visibility": "需展开或切换"
         },
         {
           "id": "pool.gate.toggle.e2",
@@ -1051,7 +1129,8 @@
           "reach": "源池→工具栏",
           "gen": "JS 事件",
           "auto": false,
-          "note": "同一控件另一条 PATCH 分支"
+          "note": "同一控件另一条 PATCH 分支",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -1080,7 +1159,8 @@
           "reach": "源池→工具栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "poolGateTest"
+          "note": "poolGateTest",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -1109,7 +1189,8 @@
           "reach": "源池→工具栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "poolGateAction"
+          "note": "poolGateAction",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -1138,7 +1219,8 @@
           "reach": "源池→筛选栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "poolQ"
+          "note": "poolQ",
+          "visibility": "需展开或切换"
         },
         {
           "id": "pool.filter.query.e2",
@@ -1150,7 +1232,8 @@
           "reach": "源仓库→源列表",
           "gen": "静态HTML+JS 事件",
           "auto": false,
-          "note": "#q；与 poolQ 是两个输入框、两套状态"
+          "note": "#q；与 poolQ 是两个输入框、两套状态",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -1179,7 +1262,8 @@
           "reach": "源池→筛选栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "poolStatus"
+          "note": "poolStatus",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -1206,7 +1290,8 @@
           "reach": "源池→筛选栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "poolClear"
+          "note": "poolClear",
+          "visibility": "需展开或切换"
         },
         {
           "id": "pool.filter.reset.e2",
@@ -1218,7 +1303,8 @@
           "reach": "源池→空表",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "默认可见"
         }
       ]
     },
@@ -1247,7 +1333,8 @@
           "reach": "源池→板块卡",
           "gen": "JS 模板",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "默认可见"
         }
       ]
     },
@@ -1276,7 +1363,8 @@
           "reach": "源池→筛选栏",
           "gen": "JS 模板",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "pool.filter.channel.e2",
@@ -1288,7 +1376,8 @@
           "reach": "源仓库→源列表顶部",
           "gen": "静态HTML+JS 事件",
           "auto": false,
-          "note": "三个按钮同一能力，另一处入口"
+          "note": "三个按钮同一能力，另一处入口",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -1317,7 +1406,8 @@
           "reach": "源池→失败卡",
           "gen": "JS 模板",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "默认可见"
         }
       ]
     },
@@ -1346,7 +1436,8 @@
           "reach": "源池→批量条",
           "gen": "静态HTML",
           "auto": false,
-          "note": "poolSelectAll"
+          "note": "poolSelectAll",
+          "visibility": "需展开或切换"
         },
         {
           "id": "pool.selection.e2",
@@ -1358,7 +1449,8 @@
           "reach": "源池→批量条",
           "gen": "静态HTML",
           "auto": false,
-          "note": "poolSelClear"
+          "note": "poolSelClear",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -1385,7 +1477,8 @@
           "reach": "源池→批量条",
           "gen": "静态HTML",
           "auto": false,
-          "note": "阶段2修正：page.html:213 只是空按钮，#poolCred 的 onclick 在 166 行挂载；打开弹层不请求 GET"
+          "note": "阶段2修正：page.html:213 只是空按钮，#poolCred 的 onclick 在 166 行挂载；打开弹层不请求 GET",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -1414,7 +1507,8 @@
           "reach": "源池→批量条",
           "gen": "静态HTML",
           "auto": false,
-          "note": "poolBulkOn"
+          "note": "poolBulkOn",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -1443,7 +1537,8 @@
           "reach": "源池→批量条",
           "gen": "静态HTML",
           "auto": false,
-          "note": "poolBulkOff"
+          "note": "poolBulkOff",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -1472,7 +1567,8 @@
           "reach": "源池→批量条",
           "gen": "静态HTML",
           "auto": false,
-          "note": "poolBulkGroup"
+          "note": "poolBulkGroup",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -1501,7 +1597,8 @@
           "reach": "源池→表格底部",
           "gen": "静态HTML",
           "auto": false,
-          "note": "poolMore"
+          "note": "poolMore",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -1530,7 +1627,8 @@
           "reach": "源池→KPI 区",
           "gen": "静态HTML",
           "auto": false,
-          "note": "总卡同时出现在顶部卡与 KPI"
+          "note": "总卡同时出现在顶部卡与 KPI",
+          "visibility": "默认可见"
         },
         {
           "id": "pool.kpi.click.e2",
@@ -1542,7 +1640,8 @@
           "reach": "源池→KPI 区",
           "gen": "JS 模板",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "默认可见"
         },
         {
           "id": "pool.kpi.click.e3",
@@ -1554,7 +1653,8 @@
           "reach": "源池→类型卡",
           "gen": "JS 模板",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "默认可见"
         }
       ]
     },
@@ -1583,7 +1683,8 @@
           "reach": "源池→源表行",
           "gen": "JS 模板",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "默认可见"
         },
         {
           "id": "source.detail.open.e2",
@@ -1595,7 +1696,8 @@
           "reach": "源池→详情抽屉",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "source.detail.open.e3",
@@ -1607,7 +1709,8 @@
           "reach": "源池→源表行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "默认可见"
         }
       ]
     },
@@ -1636,7 +1739,8 @@
           "reach": "源仓库→源表行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "source.row.test.e2",
@@ -1648,7 +1752,8 @@
           "reach": "源池→源表行",
           "gen": "JS 模板",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "默认可见"
         },
         {
           "id": "source.row.test.e3",
@@ -1660,7 +1765,8 @@
           "reach": "源池→源表行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "默认可见"
         }
       ]
     },
@@ -1689,7 +1795,8 @@
           "reach": "源池→详情抽屉",
           "gen": "JS DOM",
           "auto": false,
-          "note": "阶段2修正：原主表记 111 行 bindCredDialog，实为 293 行"
+          "note": "阶段2修正：原主表记 111 行 bindCredDialog，实为 293 行",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -1718,7 +1825,8 @@
           "reach": "源仓库→源表行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -1747,7 +1855,8 @@
           "reach": "源仓库→源表行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -1775,7 +1884,8 @@
           "reach": "凭证弹层",
           "gen": "静态HTML",
           "auto": false,
-          "note": "credOpen；不调后端"
+          "note": "credOpen；不调后端",
+          "visibility": "需展开或切换"
         },
         {
           "id": "source.row.credentials.e3",
@@ -1787,7 +1897,8 @@
           "reach": "凭证弹层",
           "gen": "静态HTML",
           "auto": false,
-          "note": "credEmail；输入字段，保存时才写"
+          "note": "credEmail；输入字段，保存时才写",
+          "visibility": "需展开或切换"
         },
         {
           "id": "source.row.credentials.e4",
@@ -1799,7 +1910,8 @@
           "reach": "凭证弹层",
           "gen": "静态HTML",
           "auto": false,
-          "note": "credPassword；输入字段，保存时才写"
+          "note": "credPassword；输入字段，保存时才写",
+          "visibility": "需展开或切换"
         },
         {
           "id": "source.row.credentials.e5",
@@ -1811,7 +1923,8 @@
           "reach": "凭证弹层",
           "gen": "静态HTML",
           "auto": false,
-          "note": "credCookie；输入字段，保存时才写"
+          "note": "credCookie；输入字段，保存时才写",
+          "visibility": "需展开或切换"
         },
         {
           "id": "source.row.credentials.e6",
@@ -1823,7 +1936,8 @@
           "reach": "凭证弹层",
           "gen": "静态HTML",
           "auto": false,
-          "note": "只关弹层"
+          "note": "只关弹层",
+          "visibility": "需展开或切换"
         },
         {
           "id": "source.row.credentials.e7",
@@ -1835,7 +1949,8 @@
           "reach": "凭证弹层",
           "gen": "静态HTML",
           "auto": false,
-          "note": "credDelete；实际 DELETE"
+          "note": "credDelete；实际 DELETE",
+          "visibility": "需展开或切换"
         },
         {
           "id": "source.row.credentials.e8",
@@ -1847,7 +1962,8 @@
           "reach": "凭证弹层",
           "gen": "静态HTML",
           "auto": false,
-          "note": "credSave；实际 PUT 写入"
+          "note": "credSave；实际 PUT 写入",
+          "visibility": "需展开或切换"
         },
         {
           "id": "source.row.credentials.e9",
@@ -1859,7 +1975,8 @@
           "reach": "源池→源表行",
           "gen": "JS DOM",
           "auto": false,
-          "note": "打开本地弹层，不请求 GET；读取用池快照里的 credential 字段"
+          "note": "打开本地弹层，不请求 GET；读取用池快照里的 credential 字段",
+          "visibility": "默认可见"
         }
       ]
     },
@@ -1886,7 +2003,8 @@
           "reach": "源仓库→源表行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -1916,7 +2034,8 @@
           "reach": "源仓库→源表行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -1945,7 +2064,8 @@
           "reach": "源仓库→源表行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -1974,7 +2094,8 @@
           "reach": "源仓库→源表行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "source.row.channel.e2",
@@ -1986,7 +2107,8 @@
           "reach": "源仓库→源表行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -2015,7 +2137,8 @@
           "reach": "源池→查重弹层",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -2044,7 +2167,8 @@
           "reach": "影视源→引擎 tabs",
           "gen": "JS 模板",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tvbox.tab.e2",
@@ -2056,7 +2180,8 @@
           "reach": "影视源→引擎 tabs",
           "gen": "静态HTML",
           "auto": false,
-          "note": "data-eng=all"
+          "note": "data-eng=all",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tvbox.tab.e3",
@@ -2068,7 +2193,8 @@
           "reach": "影视源→引擎 tabs",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tvbox.tab.e4",
@@ -2080,7 +2206,8 @@
           "reach": "影视源→引擎 tabs",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tvbox.tab.e5",
@@ -2092,7 +2219,8 @@
           "reach": "影视源→引擎 tabs",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -2119,7 +2247,8 @@
           "reach": "影视源→工具栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnImportToggle2"
+          "note": "btnImportToggle2",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tvbox.import.e2",
@@ -2131,7 +2260,8 @@
           "reach": "影视源→导入面板",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnTbImp"
+          "note": "btnTbImp",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tvbox.import.e3",
@@ -2143,7 +2273,8 @@
           "reach": "影视源→导入面板",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tvbox.import.e4",
@@ -2155,7 +2286,8 @@
           "reach": "影视源→导入面板",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tvbox.import.e5",
@@ -2167,7 +2299,8 @@
           "reach": "影视源→导入面板",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tvbox.import.e6",
@@ -2179,7 +2312,8 @@
           "reach": "影视源→导入面板",
           "gen": "静态HTML",
           "auto": false,
-          "note": "tbImpUrl"
+          "note": "tbImpUrl",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tvbox.import.e7",
@@ -2191,7 +2325,8 @@
           "reach": "影视源→导入面板",
           "gen": "静态HTML",
           "auto": false,
-          "note": "tbImpText"
+          "note": "tbImpText",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tvbox.import.e8",
@@ -2203,7 +2338,8 @@
           "reach": "影视源→导入面板",
           "gen": "静态HTML",
           "auto": false,
-          "note": "tbImpName"
+          "note": "tbImpName",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tvbox.import.e9",
@@ -2215,7 +2351,8 @@
           "reach": "指令台",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -2244,7 +2381,8 @@
           "reach": "影视源→工具栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnTbRecheck"
+          "note": "btnTbRecheck",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tvbox.recheck.e2",
@@ -2256,7 +2394,8 @@
           "reach": "影视源→工具栏",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tvbox.recheck.e3",
@@ -2268,7 +2407,8 @@
           "reach": "影视源→工具栏",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -2297,7 +2437,8 @@
           "reach": "影视源→工具栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnTbReload"
+          "note": "btnTbReload",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tvbox.reload.e2",
@@ -2309,7 +2450,8 @@
           "reach": "影视源页面装载",
           "gen": "JS 调用",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tvbox.reload.e3",
@@ -2321,7 +2463,8 @@
           "reach": "影视源页面装载",
           "gen": "JS 调用",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -2350,7 +2493,8 @@
           "reach": "影视源→源表行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -2379,7 +2523,8 @@
           "reach": "影视源→源表行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tvbox.row.toggle.e2",
@@ -2391,7 +2536,8 @@
           "reach": "影视源→筛选条",
           "gen": "静态HTML",
           "auto": false,
-          "note": "tvOnlyOk；只影响显示"
+          "note": "tvOnlyOk；只影响显示",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -2420,7 +2566,8 @@
           "reach": "影视源→源表行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -2449,7 +2596,8 @@
           "reach": "影视源→详情",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tvbox.detail.e2",
@@ -2461,7 +2609,8 @@
           "reach": "影视源→详情",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -2490,7 +2639,8 @@
           "reach": "影视源→筛选条",
           "gen": "静态HTML",
           "auto": false,
-          "note": "tbQ"
+          "note": "tbQ",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tvbox.filter.e2",
@@ -2502,7 +2652,8 @@
           "reach": "影视源→猫源",
           "gen": "静态HTML",
           "auto": false,
-          "note": "catQ"
+          "note": "catQ",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tvbox.filter.e3",
@@ -2514,7 +2665,8 @@
           "reach": "影视源→猫源",
           "gen": "静态HTML",
           "auto": false,
-          "note": "catOrder"
+          "note": "catOrder",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -2541,7 +2693,8 @@
           "reach": "影视源→猫源",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnCatToggle"
+          "note": "btnCatToggle",
+          "visibility": "需展开或切换"
         },
         {
           "id": "cat.add.e2",
@@ -2553,7 +2706,8 @@
           "reach": "影视源→猫源添加面板",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnCatAdd"
+          "note": "btnCatAdd",
+          "visibility": "需展开或切换"
         },
         {
           "id": "cat.add.e3",
@@ -2565,7 +2719,8 @@
           "reach": "影视源→猫源添加面板",
           "gen": "静态HTML",
           "auto": false,
-          "note": "catUrl"
+          "note": "catUrl",
+          "visibility": "需展开或切换"
         },
         {
           "id": "cat.add.e4",
@@ -2577,7 +2732,8 @@
           "reach": "影视源→猫源添加面板",
           "gen": "静态HTML",
           "auto": false,
-          "note": "catName"
+          "note": "catName",
+          "visibility": "需展开或切换"
         },
         {
           "id": "cat.add.e5",
@@ -2589,7 +2745,8 @@
           "reach": "影视源→猫源",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -2618,7 +2775,8 @@
           "reach": "影视源→猫源",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnCatProbe"
+          "note": "btnCatProbe",
+          "visibility": "需展开或切换"
         },
         {
           "id": "cat.probe.e2",
@@ -2630,7 +2788,8 @@
           "reach": "影视源→猫源",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "cat.probe.e3",
@@ -2642,7 +2801,8 @@
           "reach": "影视源→猫源",
           "gen": "JS 轮询",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -2671,7 +2831,8 @@
           "reach": "影视源→猫源",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnCatImport"
+          "note": "btnCatImport",
+          "visibility": "需展开或切换"
         },
         {
           "id": "cat.import.e2",
@@ -2683,7 +2844,8 @@
           "reach": "影视源→猫源",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -2712,7 +2874,8 @@
           "reach": "影视源→猫源卡片",
           "gen": "JS 模板",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -2741,7 +2904,8 @@
           "reach": "影视源→猫源卡片",
           "gen": "JS 模板",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -2770,7 +2934,8 @@
           "reach": "影视源→猫源卡片",
           "gen": "JS 模板",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -2799,7 +2964,8 @@
           "reach": "影视源→猫源卡片",
           "gen": "JS 模板",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -2828,7 +2994,8 @@
           "reach": "影视源→猫源站点分页",
           "gen": "JS 模板",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -2857,7 +3024,8 @@
           "reach": "直播→二级 tabs",
           "gen": "静态HTML",
           "auto": false,
-          "note": "data-tab=src"
+          "note": "data-tab=src",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tv.tab.e2",
@@ -2869,7 +3037,8 @@
           "reach": "直播→二级 tabs",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tv.tab.e3",
@@ -2881,7 +3050,8 @@
           "reach": "直播→二级 tabs",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -2910,7 +3080,8 @@
           "reach": "直播→工具栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnTvProbe"
+          "note": "btnTvProbe",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tv.probe.e2",
@@ -2922,7 +3093,8 @@
           "reach": "直播→工具栏",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tv.probe.e3",
@@ -2934,7 +3106,8 @@
           "reach": "直播→测速进度",
           "gen": "JS 轮询",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -2963,7 +3136,8 @@
           "reach": "直播→工具栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnTvRefresh"
+          "note": "btnTvRefresh",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tv.refresh.e2",
@@ -2975,7 +3149,8 @@
           "reach": "直播→工具栏",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -3002,7 +3177,8 @@
           "reach": "直播→工具栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnTvToggle"
+          "note": "btnTvToggle",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tv.add.e2",
@@ -3014,7 +3190,8 @@
           "reach": "直播→添加面板",
           "gen": "静态HTML",
           "auto": false,
-          "note": "tvUrl"
+          "note": "tvUrl",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tv.add.e3",
@@ -3026,7 +3203,8 @@
           "reach": "直播→添加面板",
           "gen": "静态HTML",
           "auto": false,
-          "note": "tvName"
+          "note": "tvName",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tv.add.e4",
@@ -3038,7 +3216,8 @@
           "reach": "直播→添加面板",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnTvAdd"
+          "note": "btnTvAdd",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -3067,7 +3246,8 @@
           "reach": "直播→频道筛选",
           "gen": "静态HTML",
           "auto": false,
-          "note": "tvQ"
+          "note": "tvQ",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tv.filter.e2",
@@ -3079,7 +3259,8 @@
           "reach": "直播→频道筛选",
           "gen": "静态HTML",
           "auto": false,
-          "note": "tvOrder"
+          "note": "tvOrder",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tv.filter.e3",
@@ -3091,7 +3272,8 @@
           "reach": "直播→频道筛选",
           "gen": "静态HTML",
           "auto": false,
-          "note": "tvOnlyOk"
+          "note": "tvOnlyOk",
+          "visibility": "需展开或切换"
         },
         {
           "id": "tv.filter.e4",
@@ -3103,7 +3285,8 @@
           "reach": "直播→频道列表",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnChMore"
+          "note": "btnChMore",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -3132,7 +3315,8 @@
           "reach": "直播→上游行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -3161,7 +3345,8 @@
           "reach": "直播→上游行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -3190,7 +3375,8 @@
           "reach": "直播→上游行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -3219,7 +3405,8 @@
           "reach": "直播→上游行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -3248,7 +3435,8 @@
           "reach": "直播→频道行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -3275,7 +3463,8 @@
           "reach": "维护页顶部",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "health.journey.e2",
@@ -3287,7 +3476,8 @@
           "reach": "维护页顶部",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "health.journey.e3",
@@ -3299,7 +3489,8 @@
           "reach": "维护页顶部",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -3328,7 +3519,8 @@
           "reach": "维护页→体检区",
           "gen": "静态HTML",
           "auto": false,
-          "note": "aiHealthScope"
+          "note": "aiHealthScope",
+          "visibility": "需展开或切换"
         },
         {
           "id": "health.scope.e2",
@@ -3340,7 +3532,8 @@
           "reach": "维护页→体检区",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -3369,7 +3562,8 @@
           "reach": "维护页→体检区",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnAiHealth"
+          "note": "btnAiHealth",
+          "visibility": "需展开或切换"
         },
         {
           "id": "health.run.e2",
@@ -3381,7 +3575,8 @@
           "reach": "维护页→体检区",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "health.run.e3",
@@ -3393,7 +3588,8 @@
           "reach": "指令台",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -3422,7 +3618,8 @@
           "reach": "维护页→体检区",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnPlayProbe"
+          "note": "btnPlayProbe",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -3451,7 +3648,8 @@
           "reach": "维护页→更多体检选项",
           "gen": "静态HTML",
           "auto": false,
-          "note": "aiAutoEnqueue"
+          "note": "aiAutoEnqueue",
+          "visibility": "需展开或切换"
         },
         {
           "id": "health.enqueue.e2",
@@ -3463,7 +3661,8 @@
           "reach": "维护页→修复区",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnQueueHealth"
+          "note": "btnQueueHealth",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -3493,7 +3692,8 @@
           "reach": "维护页→修复区",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnFixBatch"
+          "note": "btnFixBatch",
+          "visibility": "需展开或切换"
         },
         {
           "id": "health.fix.batch.e2",
@@ -3505,7 +3705,8 @@
           "reach": "维护页→修复区",
           "gen": "静态HTML",
           "auto": false,
-          "note": "fixDeep"
+          "note": "fixDeep",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -3532,7 +3733,8 @@
           "reach": "维护页→修复区",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnAiQueue"
+          "note": "btnAiQueue",
+          "visibility": "需展开或切换"
         },
         {
           "id": "health.queue.view.e2",
@@ -3544,7 +3746,8 @@
           "reach": "维护页→修复区",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -3574,7 +3777,8 @@
           "reach": "维护页→修复区",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnAiQueueRun"
+          "note": "btnAiQueueRun",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -3603,7 +3807,8 @@
           "reach": "维护页→按症状单独修",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnProbeSearch"
+          "note": "btnProbeSearch",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -3633,7 +3838,8 @@
           "reach": "维护页→按症状单独修",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnFixPaging"
+          "note": "btnFixPaging",
+          "visibility": "需展开或切换"
         },
         {
           "id": "health.paging.fix.e2",
@@ -3645,7 +3851,8 @@
           "reach": "指令台",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -3674,7 +3881,8 @@
           "reach": "维护页→按症状单独修",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnClassScan"
+          "note": "btnClassScan",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -3703,7 +3911,8 @@
           "reach": "维护页→按症状单独修",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnTaxonomy"
+          "note": "btnTaxonomy",
+          "visibility": "需展开或切换"
         },
         {
           "id": "health.taxonomy.e2",
@@ -3715,7 +3924,8 @@
           "reach": "维护页→按症状单独修",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnContentTax"
+          "note": "btnContentTax",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -3744,7 +3954,8 @@
           "reach": "维护页→清理区",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnPrune"
+          "note": "btnPrune",
+          "visibility": "需展开或切换"
         },
         {
           "id": "health.prune.e2",
@@ -3756,7 +3967,8 @@
           "reach": "维护页→清理预览",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -3785,7 +3997,8 @@
           "reach": "维护页→清理预览",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "health.prune.apply.e2",
@@ -3797,7 +4010,8 @@
           "reach": "维护页→清理预览",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "health.prune.apply.e3",
@@ -3809,7 +4023,8 @@
           "reach": "维护页→清理预览",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -3839,7 +4054,8 @@
           "reach": "源池/系统→巡检条",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "maintenance.patrol.e2",
@@ -3851,7 +4067,8 @@
           "reach": "巡检条",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "maintenance.patrol.e3",
@@ -3863,7 +4080,8 @@
           "reach": "巡检条",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "maintenance.patrol.e4",
@@ -3875,7 +4093,8 @@
           "reach": "巡检条",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "maintenance.patrol.e5",
@@ -3887,7 +4106,8 @@
           "reach": "巡检条",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "maintenance.patrol.e6",
@@ -3899,7 +4119,8 @@
           "reach": "任意长任务进度条",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -3926,7 +4147,8 @@
           "reach": "源仓库→工具栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnImportToggle"
+          "note": "btnImportToggle",
+          "visibility": "需展开或切换"
         },
         {
           "id": "import.panel.e2",
@@ -3938,7 +4160,8 @@
           "reach": "导入面板",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnImportClose"
+          "note": "btnImportClose",
+          "visibility": "需展开或切换"
         },
         {
           "id": "import.panel.e3",
@@ -3950,7 +4173,8 @@
           "reach": "导入面板",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnImportClose 的另一处"
+          "note": "btnImportClose 的另一处",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -3977,7 +4201,8 @@
           "reach": "源仓库→订阅折叠面板",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnSubAdd"
+          "note": "btnSubAdd",
+          "visibility": "需展开或切换"
         },
         {
           "id": "import.subs.add.e2",
@@ -3989,7 +4214,8 @@
           "reach": "源仓库→订阅折叠面板",
           "gen": "静态HTML",
           "auto": false,
-          "note": "subUrl"
+          "note": "subUrl",
+          "visibility": "需展开或切换"
         },
         {
           "id": "import.subs.add.e3",
@@ -4001,7 +4227,8 @@
           "reach": "源仓库→订阅折叠面板",
           "gen": "静态HTML",
           "auto": false,
-          "note": "subName"
+          "note": "subName",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -4031,7 +4258,8 @@
           "reach": "源仓库→订阅折叠面板",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnSubAll"
+          "note": "btnSubAll",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -4061,7 +4289,8 @@
           "reach": "源仓库→订阅行",
           "gen": "JS 模板",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -4090,7 +4319,8 @@
           "reach": "源仓库→订阅行",
           "gen": "JS 模板",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -4117,7 +4347,8 @@
           "reach": "导入面板→JSON",
           "gen": "静态HTML",
           "auto": false,
-          "note": "jsonText"
+          "note": "jsonText",
+          "visibility": "需展开或切换"
         },
         {
           "id": "import.json.e2",
@@ -4129,7 +4360,8 @@
           "reach": "导入面板→JSON",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnJson；直接提交，绕过预览"
+          "note": "btnJson；直接提交，绕过预览",
+          "visibility": "需展开或切换"
         },
         {
           "id": "import.json.e3",
@@ -4141,7 +4373,8 @@
           "reach": "导入面板→JSON",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -4168,7 +4401,8 @@
           "reach": "导入面板→URL",
           "gen": "静态HTML",
           "auto": false,
-          "note": "urlText"
+          "note": "urlText",
+          "visibility": "需展开或切换"
         },
         {
           "id": "import.url.e2",
@@ -4180,7 +4414,8 @@
           "reach": "导入面板→URL",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnUrl"
+          "note": "btnUrl",
+          "visibility": "需展开或切换"
         },
         {
           "id": "import.url.e3",
@@ -4192,7 +4427,8 @@
           "reach": "导入面板→URL",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -4219,7 +4455,8 @@
           "reach": "导入面板→文件",
           "gen": "静态HTML",
           "auto": false,
-          "note": "fileInput"
+          "note": "fileInput",
+          "visibility": "需展开或切换"
         },
         {
           "id": "import.file.e2",
@@ -4231,7 +4468,8 @@
           "reach": "导入面板→文件",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -4258,7 +4496,8 @@
           "reach": "导入面板→预览",
           "gen": "静态HTML",
           "auto": false,
-          "note": "batchText"
+          "note": "batchText",
+          "visibility": "需展开或切换"
         },
         {
           "id": "import.preview.run.e2",
@@ -4270,7 +4509,8 @@
           "reach": "导入面板→预览",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnPreview"
+          "note": "btnPreview",
+          "visibility": "需展开或切换"
         },
         {
           "id": "import.preview.run.e3",
@@ -4282,7 +4522,8 @@
           "reach": "导入面板→预览",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -4311,7 +4552,8 @@
           "reach": "导入面板→预览结果",
           "gen": "静态HTML",
           "auto": false,
-          "note": "pvSelectAll"
+          "note": "pvSelectAll",
+          "visibility": "需展开或切换"
         },
         {
           "id": "import.preview.select.e2",
@@ -4323,7 +4565,8 @@
           "reach": "导入面板→预览结果",
           "gen": "静态HTML",
           "auto": false,
-          "note": "pvProbe"
+          "note": "pvProbe",
+          "visibility": "需展开或切换"
         },
         {
           "id": "import.preview.select.e3",
@@ -4335,7 +4578,8 @@
           "reach": "导入面板→预览结果",
           "gen": "静态HTML",
           "auto": false,
-          "note": "pvAll + 表头"
+          "note": "pvAll + 表头",
+          "visibility": "需展开或切换"
         },
         {
           "id": "import.preview.select.e4",
@@ -4347,7 +4591,8 @@
           "reach": "导入面板→预览结果",
           "gen": "JS 模板",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -4376,7 +4621,8 @@
           "reach": "导入面板→预览结果",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnCommit"
+          "note": "btnCommit",
+          "visibility": "需展开或切换"
         },
         {
           "id": "import.commit.e2",
@@ -4388,7 +4634,8 @@
           "reach": "导入面板→预览结果",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -4415,7 +4662,8 @@
           "reach": "源仓库→上游面板",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnAddUp"
+          "note": "btnAddUp",
+          "visibility": "需展开或切换"
         },
         {
           "id": "repo.upstream.add.e2",
@@ -4427,7 +4675,8 @@
           "reach": "源仓库→上游面板",
           "gen": "静态HTML",
           "auto": false,
-          "note": "upUrl"
+          "note": "upUrl",
+          "visibility": "需展开或切换"
         },
         {
           "id": "repo.upstream.add.e3",
@@ -4439,7 +4688,8 @@
           "reach": "源仓库→上游面板",
           "gen": "静态HTML",
           "auto": false,
-          "note": "upKind"
+          "note": "upKind",
+          "visibility": "需展开或切换"
         },
         {
           "id": "repo.upstream.add.e4",
@@ -4451,7 +4701,8 @@
           "reach": "源仓库→上游面板",
           "gen": "静态HTML",
           "auto": false,
-          "note": "upMax"
+          "note": "upMax",
+          "visibility": "需展开或切换"
         },
         {
           "id": "repo.upstream.add.e5",
@@ -4463,7 +4714,8 @@
           "reach": "源仓库→上游面板",
           "gen": "静态HTML",
           "auto": false,
-          "note": "upPages"
+          "note": "upPages",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -4493,7 +4745,8 @@
           "reach": "源仓库→工具栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnSync"
+          "note": "btnSync",
+          "visibility": "需展开或切换"
         },
         {
           "id": "repo.sync.e2",
@@ -4505,7 +4758,8 @@
           "reach": "指令台",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "repo.sync.e3",
@@ -4517,7 +4771,8 @@
           "reach": "源仓库→上游行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "repo.sync.e4",
@@ -4529,7 +4784,8 @@
           "reach": "源仓库→工具栏",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -4558,7 +4814,8 @@
           "reach": "源仓库→工具栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnStatus"
+          "note": "btnStatus",
+          "visibility": "需展开或切换"
         },
         {
           "id": "repo.sync.status.e2",
@@ -4570,7 +4827,8 @@
           "reach": "源仓库→同步状态",
           "gen": "JS 轮询",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -4599,7 +4857,8 @@
           "reach": "源仓库→工具栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnSyncDiff"
+          "note": "btnSyncDiff",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -4628,7 +4887,8 @@
           "reach": "源仓库→工具栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnSyncRollback"
+          "note": "btnSyncRollback",
+          "visibility": "需展开或切换"
         },
         {
           "id": "repo.sync.rollback.e2",
@@ -4640,7 +4900,8 @@
           "reach": "源仓库→回滚弹层",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -4669,7 +4930,8 @@
           "reach": "源仓库→工具栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnProbe"
+          "note": "btnProbe",
+          "visibility": "需展开或切换"
         },
         {
           "id": "repo.probe.e2",
@@ -4681,7 +4943,8 @@
           "reach": "指令台",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -4710,7 +4973,8 @@
           "reach": "源仓库→候选池",
           "gen": "静态HTML",
           "auto": false,
-          "note": "candStatus"
+          "note": "candStatus",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -4739,7 +5003,8 @@
           "reach": "源仓库→候选池",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnCandReprobe"
+          "note": "btnCandReprobe",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -4768,7 +5033,8 @@
           "reach": "源仓库→候选池",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnCandImportAlive"
+          "note": "btnCandImportAlive",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -4797,7 +5063,8 @@
           "reach": "源仓库→候选池",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnStageApply"
+          "note": "btnStageApply",
+          "visibility": "需展开或切换"
         },
         {
           "id": "repo.staging.apply.e2",
@@ -4809,7 +5076,8 @@
           "reach": "源仓库→候选池行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -4838,7 +5106,8 @@
           "reach": "源仓库→候选池",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnStageDiscard"
+          "note": "btnStageDiscard",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -4867,7 +5136,8 @@
           "reach": "源仓库→候选池",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnCandPrune"
+          "note": "btnCandPrune",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -4896,7 +5166,8 @@
           "reach": "源仓库→候选池行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -4926,7 +5197,8 @@
           "reach": "源仓库→候选池行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -4955,7 +5227,8 @@
           "reach": "源仓库→候选池行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -4984,7 +5257,8 @@
           "reach": "源仓库→上游行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -5013,7 +5287,8 @@
           "reach": "源仓库→上游行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -5042,7 +5317,8 @@
           "reach": "AI 工坊装载",
           "gen": "JS 调用",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -5069,7 +5345,8 @@
           "reach": "AI 工坊→模型与技能",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnAiSave"
+          "note": "btnAiSave",
+          "visibility": "需展开或切换"
         },
         {
           "id": "ai.config.save.e2",
@@ -5081,7 +5358,8 @@
           "reach": "AI 工坊→高级设置",
           "gen": "静态HTML",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "ai.config.save.e3",
@@ -5093,7 +5371,8 @@
           "reach": "AI 工坊→高级设置",
           "gen": "静态HTML",
           "auto": false,
-          "note": "aiBase"
+          "note": "aiBase",
+          "visibility": "需展开或切换"
         },
         {
           "id": "ai.config.save.e4",
@@ -5105,7 +5384,8 @@
           "reach": "AI 工坊→高级设置",
           "gen": "静态HTML",
           "auto": false,
-          "note": "aiModel"
+          "note": "aiModel",
+          "visibility": "需展开或切换"
         },
         {
           "id": "ai.config.save.e5",
@@ -5117,7 +5397,8 @@
           "reach": "AI 工坊→高级设置",
           "gen": "静态HTML",
           "auto": false,
-          "note": "aiKey"
+          "note": "aiKey",
+          "visibility": "需展开或切换"
         },
         {
           "id": "ai.config.save.e6",
@@ -5129,7 +5410,8 @@
           "reach": "AI 工坊→高级设置",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -5156,7 +5438,8 @@
           "reach": "AI 工坊→高级设置",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnAiTest"
+          "note": "btnAiTest",
+          "visibility": "需展开或切换"
         },
         {
           "id": "ai.config.test.e2",
@@ -5168,7 +5451,8 @@
           "reach": "AI 工坊→高级设置",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -5195,7 +5479,8 @@
           "reach": "AI 工坊→造源",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnMake"
+          "note": "btnMake",
+          "visibility": "需展开或切换"
         },
         {
           "id": "ai.make.e2",
@@ -5207,7 +5492,8 @@
           "reach": "AI 工坊→造源",
           "gen": "静态HTML",
           "auto": false,
-          "note": "makeUrl"
+          "note": "makeUrl",
+          "visibility": "需展开或切换"
         },
         {
           "id": "ai.make.e3",
@@ -5219,7 +5505,8 @@
           "reach": "AI 工坊→造源",
           "gen": "静态HTML",
           "auto": false,
-          "note": "makeEngine"
+          "note": "makeEngine",
+          "visibility": "需展开或切换"
         },
         {
           "id": "ai.make.e4",
@@ -5231,7 +5518,8 @@
           "reach": "AI 工坊→造源",
           "gen": "静态HTML",
           "auto": false,
-          "note": "makeKw"
+          "note": "makeKw",
+          "visibility": "需展开或切换"
         },
         {
           "id": "ai.make.e5",
@@ -5243,7 +5531,8 @@
           "reach": "AI 工坊→造源",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "ai.make.e6",
@@ -5255,7 +5544,8 @@
           "reach": "指令台",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -5285,7 +5575,8 @@
           "reach": "源池/AI 工坊",
           "gen": "JS 调用",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "ai.classify.e2",
@@ -5297,7 +5588,8 @@
           "reach": "源池→工具栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "poolAi；与 AI 工坊的分类入口同能力"
+          "note": "poolAi；与 AI 工坊的分类入口同能力",
+          "visibility": "默认可见"
         }
       ]
     },
@@ -5326,7 +5618,8 @@
           "reach": "接入页→接口卡",
           "gen": "JS 模板",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -5355,7 +5648,8 @@
           "reach": "接入页→外部接口",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnGwCheck"
+          "note": "btnGwCheck",
+          "visibility": "需展开或切换"
         },
         {
           "id": "endpoint.check.all.e2",
@@ -5367,7 +5661,8 @@
           "reach": "接入页→外部接口",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -5394,7 +5689,8 @@
           "reach": "接入页→接口卡",
           "gen": "JS 模板",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -5423,7 +5719,8 @@
           "reach": "接入页装载",
           "gen": "JS 调用",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "endpoint.list.e2",
@@ -5435,7 +5732,8 @@
           "reach": "接入页装载",
           "gen": "JS 调用",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -5462,7 +5760,8 @@
           "reach": "接入页",
           "gen": "静态HTML",
           "auto": false,
-          "note": "gwToggle"
+          "note": "gwToggle",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -5491,7 +5790,8 @@
           "reach": "接入页→壳子地址卡",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "shells.copy.e2",
@@ -5503,7 +5803,8 @@
           "reach": "接入页装载",
           "gen": "JS 调用",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -5530,7 +5831,8 @@
           "reach": "接入页→模块卡",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "shells.open.e2",
@@ -5542,7 +5844,8 @@
           "reach": "系统→模块行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -5571,7 +5874,8 @@
           "reach": "接入页→模块卡",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -5600,7 +5904,8 @@
           "reach": "接入页装载",
           "gen": "JS 调用",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -5630,7 +5935,8 @@
           "reach": "系统→模块装载",
           "gen": "JS 调用",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "modules.load.e2",
@@ -5642,7 +5948,8 @@
           "reach": "系统→模块页可见时",
           "gen": "JS 轮询",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -5671,7 +5978,8 @@
           "reach": "系统→模块工具栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "modQ"
+          "note": "modQ",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -5700,7 +6008,8 @@
           "reach": "系统→模块工具栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnModReload"
+          "note": "btnModReload",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -5729,7 +6038,8 @@
           "reach": "系统→模块工具栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnModScan"
+          "note": "btnModScan",
+          "visibility": "需展开或切换"
         },
         {
           "id": "modules.scan.e2",
@@ -5741,7 +6051,8 @@
           "reach": "指令台",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "modules.scan.e3",
@@ -5753,7 +6064,8 @@
           "reach": "系统→模块工具栏",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -5782,7 +6094,8 @@
           "reach": "系统→模块工具栏",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnModStartAll"
+          "note": "btnModStartAll",
+          "visibility": "需展开或切换"
         },
         {
           "id": "modules.startAll.e2",
@@ -5794,7 +6107,8 @@
           "reach": "指令台",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -5823,7 +6137,8 @@
           "reach": "系统→模块页",
           "gen": "静态HTML",
           "auto": false,
-          "note": "adultSw"
+          "note": "adultSw",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -5852,7 +6167,8 @@
           "reach": "系统→模块行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -5881,7 +6197,8 @@
           "reach": "系统→模块行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -5910,7 +6227,8 @@
           "reach": "系统→模块行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -5937,7 +6255,8 @@
           "reach": "系统→红果模块行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "modules.row.douyinLogin.e2",
@@ -5949,7 +6268,8 @@
           "reach": "抖音登录弹窗",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "modules.row.douyinLogin.e3",
@@ -5961,7 +6281,8 @@
           "reach": "抖音登录弹窗",
           "gen": "JS 轮询",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "modules.row.douyinLogin.e4",
@@ -5973,7 +6294,8 @@
           "reach": "抖音登录弹窗→手动导入",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "modules.row.douyinLogin.e5",
@@ -5985,7 +6307,8 @@
           "reach": "抖音登录弹窗",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "modules.row.douyinLogin.e6",
@@ -5997,7 +6320,8 @@
           "reach": "抖音登录弹窗",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "modules.row.douyinLogin.e7",
@@ -6009,7 +6333,8 @@
           "reach": "抖音登录弹窗",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -6038,7 +6363,8 @@
           "reach": "系统→模块行→更多",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "modules.row.logs.e2",
@@ -6050,7 +6376,8 @@
           "reach": "系统→模块行→更多",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -6079,7 +6406,8 @@
           "reach": "系统→模块行→更多",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "modules.row.resync.e2",
@@ -6091,7 +6419,8 @@
           "reach": "系统→模块行→更多",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -6120,7 +6449,8 @@
           "reach": "系统→模块行→更多",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "modules.row.upstream.check.e2",
@@ -6132,7 +6462,8 @@
           "reach": "系统→模块行→更多",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -6161,7 +6492,8 @@
           "reach": "系统→模块行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "modules.row.upstream.update.e2",
@@ -6173,7 +6505,8 @@
           "reach": "系统→模块行→更多",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "modules.row.upstream.update.e3",
@@ -6185,7 +6518,8 @@
           "reach": "系统→模块行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -6214,7 +6548,8 @@
           "reach": "系统→模块行→展开上游",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -6243,7 +6578,8 @@
           "reach": "系统→模块行→更多",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "modules.row.pack.import.e2",
@@ -6255,7 +6591,8 @@
           "reach": "系统→模块行→展开源包",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "modules.row.pack.import.e3",
@@ -6267,7 +6604,8 @@
           "reach": "系统→模块行→展开源包",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -6296,7 +6634,8 @@
           "reach": "系统→模块行→更多",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "modules.row.uninstall.e2",
@@ -6308,7 +6647,8 @@
           "reach": "系统→模块行→更多",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -6337,7 +6677,8 @@
           "reach": "系统→模块→出口",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "modules.outlets.e2",
@@ -6349,7 +6690,8 @@
           "reach": "系统→模块→启动入口",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -6378,7 +6720,8 @@
           "reach": "系统→自动化与更新",
           "gen": "静态HTML",
           "auto": false,
-          "note": "autoMaster"
+          "note": "autoMaster",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -6407,7 +6750,8 @@
           "reach": "系统→自动化与更新",
           "gen": "静态HTML",
           "auto": false,
-          "note": "btnAutoRestore"
+          "note": "btnAutoRestore",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -6436,7 +6780,8 @@
           "reach": "系统→自动化→作业行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -6465,7 +6810,8 @@
           "reach": "系统→自动化→作业行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -6494,7 +6840,8 @@
           "reach": "系统→自动化→作业行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -6523,7 +6870,8 @@
           "reach": "系统→自动化装载",
           "gen": "JS 调用",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -6552,7 +6900,8 @@
           "reach": "系统→自动化与更新",
           "gen": "静态HTML",
           "auto": false,
-          "note": "updCheck"
+          "note": "updCheck",
+          "visibility": "需展开或切换"
         },
         {
           "id": "update.check.e2",
@@ -6564,7 +6913,8 @@
           "reach": "系统→自动化与更新",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -6594,7 +6944,8 @@
           "reach": "系统→自动化与更新",
           "gen": "静态HTML",
           "auto": false,
-          "note": "updApply"
+          "note": "updApply",
+          "visibility": "需展开或切换"
         },
         {
           "id": "update.apply.e2",
@@ -6606,7 +6957,8 @@
           "reach": "系统→自动化与更新",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -6635,7 +6987,8 @@
           "reach": "系统→自动化与更新",
           "gen": "静态HTML",
           "auto": false,
-          "note": "updAutoCheck"
+          "note": "updAutoCheck",
+          "visibility": "需展开或切换"
         },
         {
           "id": "update.autoCheck.e2",
@@ -6647,7 +7000,8 @@
           "reach": "系统→自动化与更新",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -6676,7 +7030,8 @@
           "reach": "系统→自动化与更新",
           "gen": "静态HTML",
           "auto": false,
-          "note": "updAutoApply"
+          "note": "updAutoApply",
+          "visibility": "需展开或切换"
         },
         {
           "id": "update.autoApply.e2",
@@ -6688,7 +7043,8 @@
           "reach": "系统→自动化与更新",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -6715,7 +7071,8 @@
           "reach": "系统→自动化与更新",
           "gen": "静态HTML",
           "auto": false,
-          "note": "updRelease"
+          "note": "updRelease",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -6742,7 +7099,8 @@
           "reach": "系统→自动化与更新",
           "gen": "JS 调用",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -6771,7 +7129,8 @@
           "reach": "系统→自动化与更新装载",
           "gen": "JS 调用",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "update.load.e2",
@@ -6783,7 +7142,8 @@
           "reach": "系统→更新进行中",
           "gen": "JS 轮询",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -6812,7 +7172,8 @@
           "reach": "系统→自动化与更新→内置音乐源",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -6841,7 +7202,8 @@
           "reach": "系统→自动化与更新→内置音乐源",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -6871,7 +7233,8 @@
           "reach": "系统→自动化与更新→内置音乐源",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -6900,7 +7263,8 @@
           "reach": "系统→自动化与更新→内置音乐源",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -6929,7 +7293,8 @@
           "reach": "系统→自动化与更新装载",
           "gen": "JS 调用",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -6958,7 +7323,8 @@
           "reach": "任意深链",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "仅深链可达"
         },
         {
           "id": "router.hash.e2",
@@ -6970,7 +7336,8 @@
           "reach": "深链 #repo",
           "gen": "JS 事件",
           "auto": false,
-          "note": "兼容跳转"
+          "note": "兼容跳转",
+          "visibility": "仅深链可达"
         },
         {
           "id": "router.hash.e3",
@@ -6982,7 +7349,8 @@
           "reach": "深链 #update",
           "gen": "JS 事件",
           "auto": false,
-          "note": "showTab 内部归一到 auto"
+          "note": "showTab 内部归一到 auto",
+          "visibility": "仅深链可达"
         },
         {
           "id": "router.hash.e4",
@@ -6994,7 +7362,8 @@
           "reach": "深链 #tvbox/<sub>",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "仅深链可达"
         },
         {
           "id": "router.hash.e5",
@@ -7006,7 +7375,8 @@
           "reach": "深链 #sources/<sub>",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "仅深链可达"
         },
         {
           "id": "router.hash.e6",
@@ -7018,7 +7388,8 @@
           "reach": "导航与深链共用",
           "gen": "JS 函数",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -7045,7 +7416,8 @@
           "reach": "全局弹层",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "core.bindings.e2",
@@ -7057,7 +7429,8 @@
           "reach": "顶部导航",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "默认可见"
         },
         {
           "id": "core.bindings.e3",
@@ -7069,7 +7442,8 @@
           "reach": "源池二级栏",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "core.bindings.e4",
@@ -7081,7 +7455,8 @@
           "reach": "详情视图",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "core.bindings.e5",
@@ -7093,7 +7468,8 @@
           "reach": "顶部导航/首页卡",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "默认可见"
         },
         {
           "id": "core.bindings.e6",
@@ -7105,7 +7481,8 @@
           "reach": "系统二级栏",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -7134,7 +7511,8 @@
           "reach": "源仓库→质量徽标",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -7163,7 +7541,8 @@
           "reach": "维护页→空分类扫描",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "health.class.list.e2",
@@ -7175,7 +7554,8 @@
           "reach": "维护页→空分类扫描",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -7204,7 +7584,8 @@
           "reach": "维护页→题材标签",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "health.taxonomy.scan.e2",
@@ -7216,7 +7597,8 @@
           "reach": "维护页→题材标签",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "health.taxonomy.scan.e3",
@@ -7228,7 +7610,8 @@
           "reach": "维护页→内容校准",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -7257,7 +7640,8 @@
           "reach": "维护页→清理进度",
           "gen": "JS 轮询",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "health.prune.status.e2",
@@ -7269,7 +7653,8 @@
           "reach": "维护页→清理预览",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -7298,7 +7683,8 @@
           "reach": "源池→详情抽屉",
           "gen": "JS 调用",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -7327,7 +7713,8 @@
           "reach": "源池→批量条",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -7358,7 +7745,8 @@
           "reach": "源仓库→筛选栏",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -7387,7 +7775,8 @@
           "reach": "源池→源表行",
           "gen": "JS DOM",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "默认可见"
         }
       ]
     },
@@ -7416,7 +7805,8 @@
           "reach": "任意长任务",
           "gen": "JS DOM",
           "auto": true,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "maintenance.progress.e2",
@@ -7428,7 +7818,8 @@
           "reach": "任意长任务",
           "gen": "JS DOM",
           "auto": true,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "maintenance.progress.e3",
@@ -7440,7 +7831,8 @@
           "reach": "任意长任务",
           "gen": "JS DOM",
           "auto": true,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "maintenance.progress.e4",
@@ -7452,7 +7844,8 @@
           "reach": "任意长任务",
           "gen": "JS DOM",
           "auto": true,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -7481,7 +7874,8 @@
           "reach": "源池/系统→巡检条",
           "gen": "JS 轮询",
           "auto": true,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         },
         {
           "id": "maintenance.patrol.bar.e2",
@@ -7493,7 +7887,8 @@
           "reach": "巡检条",
           "gen": "JS 调用",
           "auto": true,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -7522,7 +7917,8 @@
           "reach": "源仓库→纯净/圣人计数",
           "gen": "JS 调用",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -7551,7 +7947,8 @@
           "reach": "影视源装载",
           "gen": "JS 调用",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -7580,7 +7977,8 @@
           "reach": "源仓库→源表行",
           "gen": "JS 事件",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -7610,7 +8008,8 @@
           "reach": "源仓库装载",
           "gen": "JS 调用",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -7639,7 +8038,8 @@
           "reach": "源仓库→候选池",
           "gen": "JS 调用",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -7669,7 +8069,8 @@
           "reach": "直播页装载",
           "gen": "JS 调用",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -7698,7 +8099,8 @@
           "reach": "影视源→猫源装载",
           "gen": "JS 调用",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -7727,7 +8129,8 @@
           "reach": "影视源→猫源站点",
           "gen": "JS 调用",
           "auto": false,
-          "note": ""
+          "note": "",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -7756,7 +8159,8 @@
           "reach": "源池→源表行 / 详情抽屉",
           "gen": "JS DOM",
           "auto": false,
-          "note": "实际调用 poolApply，批量端点单条复用"
+          "note": "实际调用 poolApply，批量端点单条复用",
+          "visibility": "需展开或切换"
         },
         {
           "id": "pool.row.toggle.e2",
@@ -7768,7 +8172,8 @@
           "reach": "源池→源表行",
           "gen": "JS DOM",
           "auto": false,
-          "note": "实际调用 poolToggle"
+          "note": "实际调用 poolToggle",
+          "visibility": "默认可见"
         },
         {
           "id": "pool.row.toggle.e3",
@@ -7780,7 +8185,8 @@
           "reach": "源池→详情抽屉",
           "gen": "JS DOM",
           "auto": false,
-          "note": "阶段2修正：原主表记为 130 行 PATCH，实为 310 行"
+          "note": "阶段2修正：原主表记为 130 行 PATCH，实为 310 行",
+          "visibility": "需展开或切换"
         }
       ]
     },
@@ -7801,9 +8207,16 @@
           "handler": "50-import.js:goPoolBulk→showTab(pool)",
           "route": "",
           "reach": "#sources 源仓库工具条",
-          "gen": false
+          "gen": false,
+          "visibility": "需展开或切换"
         }
       ]
     }
-  ]
+  ],
+  "visibilityLegend": {
+    "默认可见": "打开管理台默认页/所在默认页面即可见，无需额外导航或展开",
+    "需展开或切换": "通过导航、页签、行操作、弹层、选择或条件触发后可见",
+    "仅深链可达": "没有常规 UI 入口，只能通过 hash/深链路由进入",
+    "默认隐藏实际不可达": "容器默认隐藏，且 page.html 与分片逻辑中不存在任何展开/切换路径"
+  }
 }

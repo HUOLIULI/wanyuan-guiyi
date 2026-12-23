@@ -19,6 +19,8 @@ const ROOT = path.resolve(new URL('..', import.meta.url).pathname);
 const FEATURES = path.join(ROOT, 'src/server/admin/features.json');
 const read = (p) => fs.readFileSync(p, 'utf8');
 
+export const VISIBILITIES = ['默认可见', '需展开或切换', '仅深链可达', '默认隐藏实际不可达'];
+
 /** 统一 method+path：去查询串/hash、去尾斜杠，<id>/:id 都折成 :id。 */
 export function routePath(route) {
   return String(route || '')
@@ -50,6 +52,7 @@ export function checkFeatures(root = ROOT) {
   const features = Array.isArray(data.features) ? data.features : [];
   const entries = features.flatMap((f) => (f.entries || []).map((e) => ({ ...e, feature: f.id })));
   const problems = [];
+  const visibility = Object.fromEntries(VISIBILITIES.map((v) => [v, 0]));
   const routes = backendRoutes(root);
   const calls = frontendCalls(root);
 
@@ -74,6 +77,11 @@ export function checkFeatures(root = ROOT) {
   }
 
   for (const e of entries) {
+    if (!VISIBILITIES.includes(e.visibility)) {
+      problems.push(`入口可见性非法：${e.id || '(无 id)'} ${e.visibility || '(空)'}`);
+    } else {
+      visibility[e.visibility] += 1;
+    }
     if (!e.id) problems.push('入口缺少 id');
     else if (eids.has(e.id)) problems.push(`入口 id 重复：${e.id}`);
     else eids.add(e.id);
@@ -104,6 +112,12 @@ export function checkFeatures(root = ROOT) {
   });
   for (const c of missingCalls) problems.push(`前端调用没有入口承接：${c}`);
 
+  for (const v of VISIBILITIES) {
+    if (data.counts?.visibility?.[v] !== visibility[v]) {
+      problems.push(`counts.visibility.${v}=${data.counts?.visibility?.[v]}，实际 ${visibility[v]}`);
+    }
+  }
+
   return {
     features: features.length,
     entries: entries.length,
@@ -112,6 +126,8 @@ export function checkFeatures(root = ROOT) {
     calls: calls.length,
     routes: routes.length,
     missingCalls,
+    visibility,
+    unreachable: visibility['默认隐藏实际不可达'],
     problems,
   };
 }
