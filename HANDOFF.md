@@ -80,7 +80,7 @@ WANYUAN_SMOKE_BASE=http://127.0.0.1:7790 WANYUAN_TOKEN=smoke npm run smoke
 - A1：源池「测一下」误判修复，抽出共享 `testVerdict` / `probeVerdict`。
 - A2：批量操作部分失败不再吞，toast 显示成功 / 失败。
 - A3：按体检启用后巡检名单同步下降。
-- A4：死绑定清理，383 入口口径修正。
+- A4：死绑定清理，入口口径随主表修正。
 - A5：模块回收站「重装」真实走通。
 - A6：巡检 dryRun 语义与隔离清单。
 
