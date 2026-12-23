@@ -402,12 +402,6 @@
     <div class="catchips" id="catChips" aria-label="按分类筛选"></div>
     <div class="catchips sub" id="packChips" aria-label="按来源包筛选"></div>
 
-    <div class="countline selection-strip">
-      <span class="strip-label">批量</span>
-      <span class="spacer"></span>
-      <button class="btn mini" id="btnGoPoolBulk" title="批量启停与改分类统一在源池勾选后操作">去源池批量操作</button>
-    </div>
-
     <div class="wrap" id="srcTableWrap"><table>
       <thead><tr><th class="c-sw">启用</th><th class="c-name">源 / 元信息</th><th class="c-status">状态</th><th class="c-act">操作</th></tr></thead>
       <tbody id="srcBody" class="tbl"><tr><td colspan="4" class="muted">加载中…</td></tr></tbody>
@@ -420,6 +414,7 @@
       <button class="btn" id="btnProbe">全量探活</button>
       <button class="btn" id="btnSyncDiff" title="只拉取、探活并落暂存，不直接入库；之后逐条勾选入库">同步暂存</button>
       <button class="btn" id="btnSyncRollback" title="恢复同步前快照，并摘掉上次同步新增的源">回滚上次</button>
+      <button class="btn" id="btnGoPoolBulk" title="批量启停与改分类统一在源池勾选后操作">去源池批量操作</button>
       <span id="syncState" class="muted"></span>
     </div>
     <div class="wrap"><table>

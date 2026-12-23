@@ -347,7 +347,7 @@
         {
           "id": "nav.guide.e2",
           "file": "page.html",
-          "line": 890,
+          "line": 886,
           "label": "第一次用？看新手说明",
           "handler": "静态链接",
           "route": "GET /guide.html",
@@ -676,7 +676,7 @@
         {
           "id": "ui.command.open.e2",
           "file": "page.html",
-          "line": 891,
+          "line": 887,
           "label": "⌘ 移动端指令台",
           "handler": "02-skin.js:initCommandDeck→open",
           "route": "",
@@ -688,7 +688,7 @@
         {
           "id": "ui.command.open.e3",
           "file": "page.html",
-          "line": 899,
+          "line": 895,
           "label": "ESC 关闭",
           "handler": "02-skin.js:initCommandDeck→close",
           "route": "",
@@ -766,7 +766,7 @@
         {
           "id": "ui.confirm.e1",
           "file": "page.html",
-          "line": 932,
+          "line": 928,
           "label": "取消",
           "handler": "00-core.js:closeConfirm",
           "route": "",
@@ -778,7 +778,7 @@
         {
           "id": "ui.confirm.e2",
           "file": "page.html",
-          "line": 933,
+          "line": 929,
           "label": "确认",
           "handler": "00-core.js:closeConfirm",
           "route": "",
@@ -1768,7 +1768,7 @@
         {
           "id": "source.row.credentials.e2",
           "file": "page.html",
-          "line": 913,
+          "line": 909,
           "label": "打开源站登录页",
           "handler": "静态链接（href 注入）",
           "route": "",
@@ -1780,7 +1780,7 @@
         {
           "id": "source.row.credentials.e3",
           "file": "page.html",
-          "line": 914,
+          "line": 910,
           "label": "邮箱",
           "handler": "25-pool-20-detail.js:bindCredDialog",
           "route": "",
@@ -1792,7 +1792,7 @@
         {
           "id": "source.row.credentials.e4",
           "file": "page.html",
-          "line": 915,
+          "line": 911,
           "label": "密码",
           "handler": "25-pool-20-detail.js:bindCredDialog",
           "route": "",
@@ -1804,7 +1804,7 @@
         {
           "id": "source.row.credentials.e5",
           "file": "page.html",
-          "line": 917,
+          "line": 913,
           "label": "Cookie",
           "handler": "25-pool-20-detail.js:bindCredDialog",
           "route": "",
@@ -1816,7 +1816,7 @@
         {
           "id": "source.row.credentials.e6",
           "file": "page.html",
-          "line": 921,
+          "line": 917,
           "label": "取消",
           "handler": "closeCredDialog",
           "route": "",
@@ -1828,7 +1828,7 @@
         {
           "id": "source.row.credentials.e7",
           "file": "page.html",
-          "line": 922,
+          "line": 918,
           "label": "清除凭证",
           "handler": "25-pool-20-detail.js:bindCredDialog",
           "route": "DELETE /api/v1/sources/:id/credentials",
@@ -1840,7 +1840,7 @@
         {
           "id": "source.row.credentials.e8",
           "file": "page.html",
-          "line": 923,
+          "line": 919,
           "label": "保存并登录",
           "handler": "25-pool-20-detail.js:bindCredDialog",
           "route": "PUT /api/v1/sources/:id/credentials",
@@ -2049,7 +2049,7 @@
         {
           "id": "tvbox.tab.e2",
           "file": "page.html",
-          "line": 773,
+          "line": 769,
           "label": "全部",
           "handler": "30-tvbox.js:bindTbEngTabs",
           "route": "",
@@ -2061,7 +2061,7 @@
         {
           "id": "tvbox.tab.e3",
           "file": "page.html",
-          "line": 774,
+          "line": 770,
           "label": "JSON / XML 配置",
           "handler": "30-tvbox.js:bindTbEngTabs",
           "route": "",
@@ -2073,7 +2073,7 @@
         {
           "id": "tvbox.tab.e4",
           "file": "page.html",
-          "line": 775,
+          "line": 771,
           "label": "JS 源（drpy）",
           "handler": "30-tvbox.js:bindTbEngTabs",
           "route": "",
@@ -2085,7 +2085,7 @@
         {
           "id": "tvbox.tab.e5",
           "file": "page.html",
-          "line": 776,
+          "line": 772,
           "label": "Python 源",
           "handler": "30-tvbox.js:bindTbEngTabs",
           "route": "",
@@ -2112,7 +2112,7 @@
         {
           "id": "tvbox.import.e1",
           "file": "page.html",
-          "line": 787,
+          "line": 783,
           "label": "导入影视源",
           "handler": "30-tvbox.js:toggleTbImport",
           "route": "POST /api/v1/sources",
@@ -2124,7 +2124,7 @@
         {
           "id": "tvbox.import.e2",
           "file": "page.html",
-          "line": 802,
+          "line": 798,
           "label": "导入",
           "handler": "30-tvbox.js:submitTbImport",
           "route": "POST /api/v1/sources",
@@ -2136,7 +2136,7 @@
         {
           "id": "tvbox.import.e3",
           "file": "page.html",
-          "line": 792,
+          "line": 788,
           "label": "JSON / XML 配置",
           "handler": "30-tvbox.js:paintTbImp",
           "route": "POST /api/v1/sources",
@@ -2148,7 +2148,7 @@
         {
           "id": "tvbox.import.e4",
           "file": "page.html",
-          "line": 793,
+          "line": 789,
           "label": "JS 源（drpy）",
           "handler": "30-tvbox.js:paintTbImp",
           "route": "POST /api/v1/sources",
@@ -2160,7 +2160,7 @@
         {
           "id": "tvbox.import.e5",
           "file": "page.html",
-          "line": 794,
+          "line": 790,
           "label": "Python 源",
           "handler": "30-tvbox.js:paintTbImp",
           "route": "POST /api/v1/sources",
@@ -2172,7 +2172,7 @@
         {
           "id": "tvbox.import.e6",
           "file": "page.html",
-          "line": 797,
+          "line": 793,
           "label": "影视源地址",
           "handler": "30-tvbox.js:submitTbImport",
           "route": "POST /api/v1/sources",
@@ -2184,7 +2184,7 @@
         {
           "id": "tvbox.import.e7",
           "file": "page.html",
-          "line": 799,
+          "line": 795,
           "label": "粘贴配置",
           "handler": "30-tvbox.js:submitTbImport",
           "route": "POST /api/v1/sources",
@@ -2196,7 +2196,7 @@
         {
           "id": "tvbox.import.e8",
           "file": "page.html",
-          "line": 801,
+          "line": 797,
           "label": "源名称",
           "handler": "30-tvbox.js:submitTbImport",
           "route": "POST /api/v1/sources",
@@ -2237,7 +2237,7 @@
         {
           "id": "tvbox.recheck.e1",
           "file": "page.html",
-          "line": 785,
+          "line": 781,
           "label": "批量复检",
           "handler": "30-tvbox.js:recheckTvbox",
           "route": "GET /health-recheck?ids=...",
@@ -2290,7 +2290,7 @@
         {
           "id": "tvbox.reload.e1",
           "file": "page.html",
-          "line": 786,
+          "line": 782,
           "label": "刷新",
           "handler": "30-tvbox.js:bindTvboxTools→loadSources",
           "route": "GET /api/v1/sources?channel=all",
@@ -2384,7 +2384,7 @@
         {
           "id": "tvbox.row.toggle.e2",
           "file": "page.html",
-          "line": 683,
+          "line": 679,
           "label": "只看可用",
           "handler": "30-tvbox.js:renderTvboxSources",
           "route": "PATCH /api/v1/sources/:id",
@@ -2483,7 +2483,7 @@
         {
           "id": "tvbox.filter.e1",
           "file": "page.html",
-          "line": 781,
+          "line": 777,
           "label": "搜索影视源",
           "handler": "30-tvbox.js:renderTvboxSources",
           "route": "",
@@ -2495,7 +2495,7 @@
         {
           "id": "tvbox.filter.e2",
           "file": "page.html",
-          "line": 715,
+          "line": 711,
           "label": "猫源搜索",
           "handler": "90-cat.js:renderCatSites",
           "route": "",
@@ -2507,7 +2507,7 @@
         {
           "id": "tvbox.filter.e3",
           "file": "page.html",
-          "line": 721,
+          "line": 717,
           "label": "猫源排序",
           "handler": "90-cat.js:renderCatSites",
           "route": "",
@@ -2534,7 +2534,7 @@
         {
           "id": "cat.add.e1",
           "file": "page.html",
-          "line": 719,
+          "line": 715,
           "label": "添加猫源",
           "handler": "90-cat.js:bindCat",
           "route": "POST /api/v1/cat/hosts",
@@ -2546,7 +2546,7 @@
         {
           "id": "cat.add.e2",
           "file": "page.html",
-          "line": 734,
+          "line": 730,
           "label": "拉取并启动",
           "handler": "90-cat.js:bindCat",
           "route": "POST /api/v1/cat/hosts",
@@ -2558,7 +2558,7 @@
         {
           "id": "cat.add.e3",
           "file": "page.html",
-          "line": 731,
+          "line": 727,
           "label": "猫源地址",
           "handler": "90-cat.js:bindCat",
           "route": "POST /api/v1/cat/hosts",
@@ -2570,7 +2570,7 @@
         {
           "id": "cat.add.e4",
           "file": "page.html",
-          "line": 733,
+          "line": 729,
           "label": "猫源名称",
           "handler": "90-cat.js:bindCat",
           "route": "POST /api/v1/cat/hosts",
@@ -2611,7 +2611,7 @@
         {
           "id": "cat.probe.e1",
           "file": "page.html",
-          "line": 717,
+          "line": 713,
           "label": "全部探活",
           "handler": "90-cat.js:bindCat",
           "route": "POST /api/v1/cat/probe",
@@ -2664,7 +2664,7 @@
         {
           "id": "cat.import.e1",
           "file": "page.html",
-          "line": 718,
+          "line": 714,
           "label": "导入可用",
           "handler": "90-cat.js:bindCat",
           "route": "POST /api/v1/cat/import",
@@ -2850,7 +2850,7 @@
         {
           "id": "tv.tab.e1",
           "file": "page.html",
-          "line": 633,
+          "line": 629,
           "label": "上游源",
           "handler": "80-iptv.js:bindTv",
           "route": "",
@@ -2862,7 +2862,7 @@
         {
           "id": "tv.tab.e2",
           "file": "page.html",
-          "line": 634,
+          "line": 630,
           "label": "频道",
           "handler": "80-iptv.js:bindTv",
           "route": "",
@@ -2874,7 +2874,7 @@
         {
           "id": "tv.tab.e3",
           "file": "page.html",
-          "line": 635,
+          "line": 631,
           "label": "播放地址",
           "handler": "80-iptv.js:bindTv",
           "route": "",
@@ -2903,7 +2903,7 @@
         {
           "id": "tv.probe.e1",
           "file": "page.html",
-          "line": 644,
+          "line": 640,
           "label": "全部测速",
           "handler": "80-iptv.js:bindTv",
           "route": "POST /api/v1/iptv/probe",
@@ -2956,7 +2956,7 @@
         {
           "id": "tv.refresh.e1",
           "file": "page.html",
-          "line": 645,
+          "line": 641,
           "label": "重拉列表",
           "handler": "80-iptv.js:bindTv",
           "route": "POST /api/v1/iptv/refresh",
@@ -2995,7 +2995,7 @@
         {
           "id": "tv.add.e1",
           "file": "page.html",
-          "line": 646,
+          "line": 642,
           "label": "添加源",
           "handler": "80-iptv.js:bindTv",
           "route": "POST /api/v1/iptv/sources",
@@ -3007,7 +3007,7 @@
         {
           "id": "tv.add.e2",
           "file": "page.html",
-          "line": 664,
+          "line": 660,
           "label": "播放列表地址",
           "handler": "80-iptv.js:bindTv",
           "route": "POST /api/v1/iptv/sources",
@@ -3019,7 +3019,7 @@
         {
           "id": "tv.add.e3",
           "file": "page.html",
-          "line": 666,
+          "line": 662,
           "label": "源名称",
           "handler": "80-iptv.js:bindTv",
           "route": "POST /api/v1/iptv/sources",
@@ -3031,7 +3031,7 @@
         {
           "id": "tv.add.e4",
           "file": "page.html",
-          "line": 667,
+          "line": 663,
           "label": "拉取并入库",
           "handler": "80-iptv.js:bindTv",
           "route": "POST /api/v1/iptv/sources",
@@ -3060,7 +3060,7 @@
         {
           "id": "tv.filter.e1",
           "file": "page.html",
-          "line": 652,
+          "line": 648,
           "label": "搜索频道",
           "handler": "80-iptv.js:renderTvChannels",
           "route": "",
@@ -3072,7 +3072,7 @@
         {
           "id": "tv.filter.e2",
           "file": "page.html",
-          "line": 655,
+          "line": 651,
           "label": "排序",
           "handler": "80-iptv.js:renderTvChannels",
           "route": "",
@@ -3084,7 +3084,7 @@
         {
           "id": "tv.filter.e3",
           "file": "page.html",
-          "line": 683,
+          "line": 679,
           "label": "只看可用",
           "handler": "80-iptv.js:renderTvChannels",
           "route": "",
@@ -3096,7 +3096,7 @@
         {
           "id": "tv.filter.e4",
           "file": "page.html",
-          "line": 689,
+          "line": 685,
           "label": "再看 80 个",
           "handler": "80-iptv.js:bindTv",
           "route": "",
@@ -3268,7 +3268,7 @@
         {
           "id": "health.journey.e1",
           "file": "page.html",
-          "line": 510,
+          "line": 506,
           "label": "01 体检 先看状态",
           "handler": "静态锚点",
           "route": "",
@@ -3280,7 +3280,7 @@
         {
           "id": "health.journey.e2",
           "file": "page.html",
-          "line": 511,
+          "line": 507,
           "label": "02 修复 只动坏源",
           "handler": "静态锚点",
           "route": "",
@@ -3292,7 +3292,7 @@
         {
           "id": "health.journey.e3",
           "file": "page.html",
-          "line": 512,
+          "line": 508,
           "label": "03 清理 预检后执行",
           "handler": "静态锚点",
           "route": "",
@@ -3321,7 +3321,7 @@
         {
           "id": "health.scope.e1",
           "file": "page.html",
-          "line": 528,
+          "line": 524,
           "label": "体检范围",
           "handler": "40-health.js:aiHealthRun",
           "route": "",
@@ -3333,7 +3333,7 @@
         {
           "id": "health.scope.e2",
           "file": "page.html",
-          "line": 543,
+          "line": 539,
           "label": "更多体检选项",
           "handler": "静态 details",
           "route": "",
@@ -3362,7 +3362,7 @@
         {
           "id": "health.run.e1",
           "file": "page.html",
-          "line": 538,
+          "line": 534,
           "label": "开始体检",
           "handler": "40-health.js:aiHealthRun",
           "route": "GET /health-report?refresh=1&deep=1&ids=...",
@@ -3415,7 +3415,7 @@
         {
           "id": "health.play.e1",
           "file": "page.html",
-          "line": 539,
+          "line": 535,
           "label": "播放深检",
           "handler": "40-health.js:playProbeRun",
           "route": "POST /api/v1/health/play-probe",
@@ -3444,7 +3444,7 @@
         {
           "id": "health.enqueue.e1",
           "file": "page.html",
-          "line": 544,
+          "line": 540,
           "label": "体检后把可修源入队",
           "handler": "40-health.js:aiHealthRun",
           "route": "POST /api/v1/health/enqueue-repairs",
@@ -3456,7 +3456,7 @@
         {
           "id": "health.enqueue.e2",
           "file": "page.html",
-          "line": 559,
+          "line": 555,
           "label": "按最近体检入队",
           "handler": "40-health.js:bindQueue",
           "route": "POST /api/v1/health/enqueue-repairs",
@@ -3486,7 +3486,7 @@
         {
           "id": "health.fix.batch.e1",
           "file": "page.html",
-          "line": 553,
+          "line": 549,
           "label": "批量修复",
           "handler": "40-health.js:bindFixBatch",
           "route": "POST /api/v1/ai/fix-batch",
@@ -3498,7 +3498,7 @@
         {
           "id": "health.fix.batch.e2",
           "file": "page.html",
-          "line": 567,
+          "line": 563,
           "label": "深检详情/播放",
           "handler": "40-health.js:bindFixBatch",
           "route": "POST /api/v1/ai/fix-batch",
@@ -3525,7 +3525,7 @@
         {
           "id": "health.queue.view.e1",
           "file": "page.html",
-          "line": 555,
+          "line": 551,
           "label": "队列状态",
           "handler": "40-health.js:showQueue",
           "route": "GET /api/v1/ai/queue?limit=30",
@@ -3567,7 +3567,7 @@
         {
           "id": "health.queue.process.e1",
           "file": "page.html",
-          "line": 554,
+          "line": 550,
           "label": "消费队列",
           "handler": "40-health.js:bindQueue",
           "route": "POST /api/v1/ai/queue/process",
@@ -3596,7 +3596,7 @@
         {
           "id": "health.search.probe.e1",
           "file": "page.html",
-          "line": 565,
+          "line": 561,
           "label": "搜不到分流",
           "handler": "40-health.js:bindSearchProbe",
           "route": "POST /api/v1/sources/probe-search-batch",
@@ -3626,7 +3626,7 @@
         {
           "id": "health.paging.fix.e1",
           "file": "page.html",
-          "line": 566,
+          "line": 562,
           "label": "修翻页",
           "handler": "40-health.js:fixPaging",
           "route": "POST /api/v1/sources/probe-paging",
@@ -3667,7 +3667,7 @@
         {
           "id": "health.class.scan.e1",
           "file": "page.html",
-          "line": 570,
+          "line": 566,
           "label": "空分类扫描",
           "handler": "46-classscan.js:start",
           "route": "POST /api/v1/classes/scan",
@@ -3696,7 +3696,7 @@
         {
           "id": "health.taxonomy.e1",
           "file": "page.html",
-          "line": 571,
+          "line": 567,
           "label": "题材标签",
           "handler": "46-classscan.js:start",
           "route": "POST /api/v1/taxonomy/probe",
@@ -3708,7 +3708,7 @@
         {
           "id": "health.taxonomy.e2",
           "file": "page.html",
-          "line": 572,
+          "line": 568,
           "label": "内容校准",
           "handler": "46-classscan.js:start",
           "route": "POST /api/v1/taxonomy/probe",
@@ -3737,7 +3737,7 @@
         {
           "id": "health.prune.e1",
           "file": "page.html",
-          "line": 583,
+          "line": 579,
           "label": "清理失效源",
           "handler": "47-prune.js:apply",
           "route": "GET /api/v1/prune/plan",
@@ -3931,7 +3931,7 @@
         {
           "id": "import.panel.e2",
           "file": "page.html",
-          "line": 850,
+          "line": 846,
           "label": "收起",
           "handler": "50-import.js:toggleImport",
           "route": "",
@@ -3943,7 +3943,7 @@
         {
           "id": "import.panel.e3",
           "file": "page.html",
-          "line": 852,
+          "line": 848,
           "label": "收起",
           "handler": "50-import.js:toggleImport",
           "route": "",
@@ -3970,7 +3970,7 @@
         {
           "id": "import.subs.add.e1",
           "file": "page.html",
-          "line": 485,
+          "line": 481,
           "label": "加入订阅",
           "handler": "50-import.js:bindSubs",
           "route": "POST /api/v1/subs",
@@ -3982,7 +3982,7 @@
         {
           "id": "import.subs.add.e2",
           "file": "page.html",
-          "line": 483,
+          "line": 479,
           "label": "订阅地址",
           "handler": "50-import.js:bindSubs",
           "route": "POST /api/v1/subs",
@@ -3994,7 +3994,7 @@
         {
           "id": "import.subs.add.e3",
           "file": "page.html",
-          "line": 484,
+          "line": 480,
           "label": "订阅名称",
           "handler": "50-import.js:bindSubs",
           "route": "POST /api/v1/subs",
@@ -4024,7 +4024,7 @@
         {
           "id": "import.subs.refreshAll.e1",
           "file": "page.html",
-          "line": 486,
+          "line": 482,
           "label": "全部刷新",
           "handler": "50-import.js:bindSubs",
           "route": "POST /api/v1/subs/refresh",
@@ -4110,7 +4110,7 @@
         {
           "id": "import.json.e1",
           "file": "page.html",
-          "line": 858,
+          "line": 854,
           "label": "粘贴 JSON/配置",
           "handler": "55-preview.js:bindImport",
           "route": "POST /api/v1/sources",
@@ -4122,7 +4122,7 @@
         {
           "id": "import.json.e2",
           "file": "page.html",
-          "line": 860,
+          "line": 856,
           "label": "导入 JSON",
           "handler": "55-preview.js:bindImport",
           "route": "POST /api/v1/sources",
@@ -4161,7 +4161,7 @@
         {
           "id": "import.url.e1",
           "file": "page.html",
-          "line": 864,
+          "line": 860,
           "label": "源地址",
           "handler": "55-preview.js:bindImport",
           "route": "POST /api/v1/sources",
@@ -4173,7 +4173,7 @@
         {
           "id": "import.url.e2",
           "file": "page.html",
-          "line": 865,
+          "line": 861,
           "label": "从地址导入",
           "handler": "55-preview.js:bindImport",
           "route": "POST /api/v1/sources",
@@ -4212,7 +4212,7 @@
         {
           "id": "import.file.e1",
           "file": "page.html",
-          "line": 867,
+          "line": 863,
           "label": "选择文件",
           "handler": "55-preview.js:bindImport",
           "route": "POST /api/v1/sources",
@@ -4251,7 +4251,7 @@
         {
           "id": "import.preview.run.e1",
           "file": "page.html",
-          "line": 872,
+          "line": 868,
           "label": "批量文本",
           "handler": "55-preview.js:batchText",
           "route": "POST /api/v1/sources/preview",
@@ -4263,7 +4263,7 @@
         {
           "id": "import.preview.run.e2",
           "file": "page.html",
-          "line": 874,
+          "line": 870,
           "label": "先预览",
           "handler": "55-preview.js:bindPreview",
           "route": "POST /api/v1/sources/preview",
@@ -4304,7 +4304,7 @@
         {
           "id": "import.preview.select.e1",
           "file": "page.html",
-          "line": 876,
+          "line": 872,
           "label": "全选",
           "handler": "55-preview.js:pvSetAll",
           "route": "",
@@ -4316,7 +4316,7 @@
         {
           "id": "import.preview.select.e2",
           "file": "page.html",
-          "line": 877,
+          "line": 873,
           "label": "入库前探活",
           "handler": "55-preview.js:bindPreview",
           "route": "",
@@ -4328,7 +4328,7 @@
         {
           "id": "import.preview.select.e3",
           "file": "page.html",
-          "line": 882,
+          "line": 878,
           "label": "名称/引擎/类型/分组/状态表头",
           "handler": "55-preview.js:renderPreview",
           "route": "",
@@ -4369,7 +4369,7 @@
         {
           "id": "import.commit.e1",
           "file": "page.html",
-          "line": 875,
+          "line": 871,
           "label": "入库",
           "handler": "55-preview.js:bindPreview",
           "route": "POST /api/v1/sources/batch",
@@ -4408,7 +4408,7 @@
         {
           "id": "repo.upstream.add.e1",
           "file": "page.html",
-          "line": 448,
+          "line": 444,
           "label": "添加",
           "handler": "60-repo.js:bindUpstream",
           "route": "POST /api/v1/repo/upstreams",
@@ -4420,7 +4420,7 @@
         {
           "id": "repo.upstream.add.e2",
           "file": "page.html",
-          "line": 435,
+          "line": 431,
           "label": "上游地址",
           "handler": "60-repo.js:bindUpstream",
           "route": "POST /api/v1/repo/upstreams",
@@ -4432,7 +4432,7 @@
         {
           "id": "repo.upstream.add.e3",
           "file": "page.html",
-          "line": 440,
+          "line": 436,
           "label": "上游类型",
           "handler": "60-repo.js:bindUpstream",
           "route": "POST /api/v1/repo/upstreams",
@@ -4444,7 +4444,7 @@
         {
           "id": "repo.upstream.add.e4",
           "file": "page.html",
-          "line": 446,
+          "line": 442,
           "label": "最大条数",
           "handler": "60-repo.js:bindUpstream",
           "route": "POST /api/v1/repo/upstreams",
@@ -4456,7 +4456,7 @@
         {
           "id": "repo.upstream.add.e5",
           "file": "page.html",
-          "line": 447,
+          "line": 443,
           "label": "页数",
           "handler": "60-repo.js:bindUpstream",
           "route": "POST /api/v1/repo/upstreams",
@@ -4486,7 +4486,7 @@
         {
           "id": "repo.sync.e1",
           "file": "page.html",
-          "line": 418,
+          "line": 413,
           "label": "同步全部上游",
           "handler": "60-repo.js:bindRepo",
           "route": "POST /api/v1/repo/sync",
@@ -4551,7 +4551,7 @@
         {
           "id": "repo.sync.status.e1",
           "file": "page.html",
-          "line": 419,
+          "line": 414,
           "label": "刷新同步状态",
           "handler": "60-repo.js:pollSync",
           "route": "GET /api/v1/repo/sync/status",
@@ -4592,7 +4592,7 @@
         {
           "id": "repo.sync.preview.e1",
           "file": "page.html",
-          "line": 421,
+          "line": 416,
           "label": "同步暂存",
           "handler": "60-repo.js:bindRepo",
           "route": "POST /api/v1/repo/sync",
@@ -4621,7 +4621,7 @@
         {
           "id": "repo.sync.rollback.e1",
           "file": "page.html",
-          "line": 422,
+          "line": 417,
           "label": "回滚上次",
           "handler": "60-repo.js:bindRepo",
           "route": "POST /api/v1/repo/sync/rollback",
@@ -4662,7 +4662,7 @@
         {
           "id": "repo.probe.e1",
           "file": "page.html",
-          "line": 420,
+          "line": 415,
           "label": "全量探活",
           "handler": "60-repo.js:bindRepo",
           "route": "POST /api/v1/repo/probe",
@@ -4703,7 +4703,7 @@
         {
           "id": "repo.candidate.filter.e1",
           "file": "page.html",
-          "line": 457,
+          "line": 453,
           "label": "候选状态",
           "handler": "60-repo.js:loadRepo",
           "route": "",
@@ -4732,7 +4732,7 @@
         {
           "id": "repo.candidate.reprobe.e1",
           "file": "page.html",
-          "line": 467,
+          "line": 463,
           "label": "重测这批",
           "handler": "60-repo.js:bindCandTools",
           "route": "POST /api/v1/repo/candidates/reprobe",
@@ -4761,7 +4761,7 @@
         {
           "id": "repo.candidate.importAlive.e1",
           "file": "page.html",
-          "line": 470,
+          "line": 466,
           "label": "入库可用",
           "handler": "60-repo.js:bindCandTools",
           "route": "POST /api/v1/repo/candidates/import-alive",
@@ -4790,7 +4790,7 @@
         {
           "id": "repo.staging.apply.e1",
           "file": "page.html",
-          "line": 468,
+          "line": 464,
           "label": "入库勾选",
           "handler": "60-repo.js:bindCandTools",
           "route": "POST /api/v1/repo/staging/apply",
@@ -4831,7 +4831,7 @@
         {
           "id": "repo.staging.discard.e1",
           "file": "page.html",
-          "line": 469,
+          "line": 465,
           "label": "丢弃暂存",
           "handler": "60-repo.js:bindCandTools",
           "route": "POST /api/v1/repo/staging/discard",
@@ -4860,7 +4860,7 @@
         {
           "id": "repo.candidate.prune.e1",
           "file": "page.html",
-          "line": 471,
+          "line": 467,
           "label": "清理死源",
           "handler": "60-repo.js:bindCandTools",
           "route": "POST /api/v1/repo/candidates/prune",
@@ -5062,7 +5062,7 @@
         {
           "id": "ai.config.save.e1",
           "file": "page.html",
-          "line": 623,
+          "line": 619,
           "label": "保存并启用",
           "handler": "70-ai.js:bindAi",
           "route": "POST /api/v1/ai/config",
@@ -5074,7 +5074,7 @@
         {
           "id": "ai.config.save.e2",
           "file": "page.html",
-          "line": 607,
+          "line": 603,
           "label": "模型与技能 高级设置",
           "handler": "静态 details",
           "route": "POST /api/v1/ai/config",
@@ -5086,7 +5086,7 @@
         {
           "id": "ai.config.save.e3",
           "file": "page.html",
-          "line": 612,
+          "line": 608,
           "label": "Base URL",
           "handler": "70-ai.js:aiBody",
           "route": "POST /api/v1/ai/config",
@@ -5098,7 +5098,7 @@
         {
           "id": "ai.config.save.e4",
           "file": "page.html",
-          "line": 616,
+          "line": 612,
           "label": "模型名",
           "handler": "70-ai.js:aiBody",
           "route": "POST /api/v1/ai/config",
@@ -5110,7 +5110,7 @@
         {
           "id": "ai.config.save.e5",
           "file": "page.html",
-          "line": 620,
+          "line": 616,
           "label": "API Key",
           "handler": "70-ai.js:aiBody",
           "route": "POST /api/v1/ai/config",
@@ -5149,7 +5149,7 @@
         {
           "id": "ai.config.test.e1",
           "file": "page.html",
-          "line": 624,
+          "line": 620,
           "label": "测试连接",
           "handler": "70-ai.js:bindAi",
           "route": "POST /api/v1/ai/test",
@@ -5188,7 +5188,7 @@
         {
           "id": "ai.make.e1",
           "file": "page.html",
-          "line": 601,
+          "line": 597,
           "label": "探测结构并造源",
           "handler": "70-ai.js:bindMake",
           "route": "POST /api/v1/ai/make",
@@ -5200,7 +5200,7 @@
         {
           "id": "ai.make.e2",
           "file": "page.html",
-          "line": 592,
+          "line": 588,
           "label": "站点地址",
           "handler": "70-ai.js:bindMake",
           "route": "POST /api/v1/ai/make",
@@ -5212,7 +5212,7 @@
         {
           "id": "ai.make.e3",
           "file": "page.html",
-          "line": 594,
+          "line": 590,
           "label": "引擎",
           "handler": "70-ai.js:bindMake",
           "route": "POST /api/v1/ai/make",
@@ -5224,7 +5224,7 @@
         {
           "id": "ai.make.e4",
           "file": "page.html",
-          "line": 600,
+          "line": 596,
           "label": "测试关键词",
           "handler": "70-ai.js:bindMake",
           "route": "POST /api/v1/ai/make",
@@ -5348,7 +5348,7 @@
         {
           "id": "endpoint.check.all.e1",
           "file": "page.html",
-          "line": 748,
+          "line": 744,
           "label": "全部检测",
           "handler": "91-endpoints.js:bindEndpoints",
           "route": "POST /api/v1/endpoints/check",
@@ -5455,7 +5455,7 @@
         {
           "id": "endpoint.collapse.e1",
           "file": "page.html",
-          "line": 747,
+          "line": 743,
           "label": "展开接口",
           "handler": "30-tvbox.js:bindGwToggle",
           "route": "",
@@ -7796,11 +7796,11 @@
         {
           "id": "source.repo.bulk-jump.e1",
           "file": "page.html",
-          "line": 408,
+          "line": 417,
           "label": "去源池批量操作",
           "handler": "50-import.js:goPoolBulk→showTab(pool)",
           "route": "",
-          "reach": "#sources 页内按钮",
+          "reach": "#sources 源仓库工具条",
           "gen": false
         }
       ]
