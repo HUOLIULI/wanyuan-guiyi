@@ -86,7 +86,7 @@
           removedN + '</button>' : '') +
         (revived ? '<span class="muted">已停用 ' + revived + '</span>' : '') +
         '<button class="btn mini" id="btnPatrolRun"' + (d.running ? ' disabled' : '') +
-        ' title="马上跑一轮体检（书源/影视/音乐/直播四个板块串行，几分钟；跑在后台，可关页面）">立即巡检</button>' +
+        ' title="按当前规则试跑一轮：书源/影视/音乐/直播四个板块串行，只出结论，不会停用或删除任何源；跑在后台，可关页面">试跑巡检（不改源）</button>' +
         '<button class="btn mini" id="btnPatrolRevive"' + (revived ? '' : ' disabled') +
         ' title="把巡检停用的源逐个真探一遍：通的自动恢复，不通的保持停用并列出原因（换网络或挂了代理之后用）">按体检恢复</button>';
 
@@ -95,7 +95,7 @@
         busy(run, true);
         api('/api/v1/patrol/once', { method: 'POST', body: { background: true, dryRun: true } })
           .then(function(r){
-            toast(r.started ? '巡检已开始，跑完这里会自己刷新' : '已经有一轮在跑了');
+            toast(r.started ? '试跑巡检已开始（不改源），跑完这里会自己刷新' : '已经有一轮在跑了');
             render(r);
             watch();
           })

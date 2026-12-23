@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Patrol } from '../src/patrol/index.js';
+import { registerPatrol } from '../src/server/patrol.js';
+import { Router } from '../src/server/http.js';
 
 function tempPatrol(ids = ['a', 'b']) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wy-patrol-'));
@@ -60,4 +62,34 @@ test('按体检恢复路由恢复成功后清巡检名单，而不是只 setEnab
   assert.match(pool, /clearDisabledByPatrolMany/);
   const sources = fs.readFileSync(path.join(path.resolve(new URL('..', import.meta.url).pathname), 'src/server/routes/sources.js'), 'utf8');
   assert.match(sources, /clearDisabledByPatrol\?\./);
+});
+
+test('试跑巡检：dryRun 只跑不改源，结束后恢复自动停用/删除配置', async () => {
+  const seen = [];
+  const p = {
+    state: { running: false },
+    conf: { autoDisable: true, autoRemove: true },
+    status: () => ({ running: false }),
+    logger: { warn: () => {} },
+    runOnce: async () => {
+      seen.push({ autoDisable: p.conf.autoDisable, autoRemove: p.conf.autoRemove });
+      return { total: 1, ok: 1, dead: 0 };
+    }
+  };
+  const router = new Router();
+  registerPatrol(router, { patrol: p });
+  const matched = router.match('POST', '/api/v1/patrol/once');
+  assert.ok(matched);
+  const body = {
+    headers: {},
+    async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify({ dryRun: true })); }
+  };
+  const out = await matched.route.handler(body, new URL('http://127.0.0.1/api/v1/patrol/once'), matched.params);
+  assert.equal(out.total, 1);
+  assert.deepEqual(seen, [{ autoDisable: false, autoRemove: false }], '跑的时候两个自动动作都必须关掉');
+  assert.deepEqual(p.conf, { autoDisable: true, autoRemove: true }, '跑完要恢复用户配置');
+
+  const src = fs.readFileSync(path.join(path.resolve(new URL('..', import.meta.url).pathname), 'src/server/admin/app/45-patrol.js'), 'utf8');
+  assert.match(src, /试跑巡检（不改源）/);
+  assert.match(src, /dryRun: true/);
 });

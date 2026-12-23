@@ -15,7 +15,18 @@ export function registerAutomation(router, ctx) {
 
   router.get('/api/v1/automation', async () => {
     const auto = need();
-    return { summary: auto.summary(), jobs: auto.list() };
+    // 隔离清单必须可见：恢复按钮不能只弹一句“全部恢复？”，
+    // 用户至少要知道会动哪几条、为什么被停。
+    const quarantined = (ctx.registry?.list?.() || [])
+      .filter((e) => e && e.quarantined)
+      .map((e) => ({
+        id: e.id,
+        name: e.name || e.id,
+        enabled: e.enabled !== false,
+        at: Number(e.quarantined.at) || 0,
+        reason: e.quarantined.reason || '连续体检未通过'
+      }));
+    return { summary: auto.summary(), jobs: auto.list(), quarantined };
   });
 
   router.patch('/api/v1/automation', async (req) => {

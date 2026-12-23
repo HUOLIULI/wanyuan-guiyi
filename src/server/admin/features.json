@@ -4047,14 +4047,14 @@
         {
           "id": "maintenance.patrol.e1",
           "file": "45-patrol.js",
-          "line": 96,
-          "label": "立即巡检",
+          "line": 89,
+          "label": "试跑巡检（不改源）",
           "handler": "bindPatrol",
           "route": "POST /api/v1/patrol/once",
           "reach": "源池/系统→巡检条",
           "gen": "JS DOM",
           "auto": false,
-          "note": "",
+          "note": "请求体固定 dryRun:true，只出结论不停用/不删除",
           "visibility": "需展开或切换"
         },
         {

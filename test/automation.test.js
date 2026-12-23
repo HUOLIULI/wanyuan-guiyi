@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { Automation } from '../src/automation/scheduler.js';
 import { looksDead, runReclassify } from '../src/automation/jobs.js';
+import { registerAutomation } from '../src/server/automation.js';
+import { Router } from '../src/server/http.js';
 
 /** 内存注册表：自动化只用到 list / patch / save。 */
 function fakeRegistry(entries = []) {
@@ -95,4 +97,25 @@ test('一键恢复：源被放回，连续失败计数同时清零（否则下�
   assert.deepEqual(auto.state.quarantineFails, { 'src-b': 1 }, '只清被恢复的那条');
   const saved = JSON.parse(await fs.readFile(path.join(dir, 'automation.json'), 'utf8'));
   assert.deepEqual(saved.quarantineFails, { 'src-b': 1 }, '计数要落盘，重启后不复活');
+});
+
+test('自动化接口：隔离清单带名称/原因/时间，恢复不是盲盒', async () => {
+  const rows = [
+    { id: 'dead-1', name: '死源一', enabled: false, quarantined: { at: 1700000000000, reason: '连续 2 次体检搜索与正文均为空' } },
+    { id: 'live-1', name: '活源', enabled: true },
+    { id: 'stale', name: '手动启用但标记残留', enabled: true, quarantined: { at: 1700000001000, reason: '旧标记' } }
+  ];
+  const router = new Router();
+  registerAutomation(router, {
+    automation: { summary: () => ({ enabled: true }), list: () => [], restoreQuarantined: async () => ({ restored: 0 }) },
+    registry: { list: () => rows }
+  });
+  const matched = router.match('GET', '/api/v1/automation');
+  assert.ok(matched);
+  const out = await matched.route.handler({ headers: {} }, new URL('http://127.0.0.1/api/v1/automation'), matched.params);
+  assert.equal(out.quarantined.length, 2, '带标记的都要列出，包含已手动启用的残留标记');
+  assert.deepEqual(out.quarantined.map((x) => x.id), ['dead-1', 'stale']);
+  assert.equal(out.quarantined[0].name, '死源一');
+  assert.match(out.quarantined[0].reason, /搜索与正文/);
+  assert.equal(out.quarantined[0].enabled, false);
 });
