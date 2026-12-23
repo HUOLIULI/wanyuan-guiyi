@@ -20,9 +20,30 @@ const OUT = process.env.EVIDENCE_OUT || path.resolve(new URL('../../audit-stage3
 
 const realFetch = globalThis.fetch;
 let fetchCalls = 0;
-globalThis.fetch = (...args) => {
+let phase = 'preview';
+const requestLog = [];
+globalThis.fetch = async (...args) => {
   fetchCalls += 1;
-  return realFetch(...args);
+  const started = Date.now();
+  try {
+    const res = await realFetch(...args);
+    requestLog.push({
+      phase,
+      url: String(args[0]).slice(0, 240),
+      status: res.status,
+      ms: Date.now() - started
+    });
+    return res;
+  } catch (error) {
+    requestLog.push({
+      phase,
+      url: String(args[0]).slice(0, 240),
+      status: 0,
+      ms: Date.now() - started,
+      error: error?.message || String(error)
+    });
+    throw error;
+  }
 };
 
 async function listFiles(dir) {
@@ -43,6 +64,7 @@ try {
   for (let i = 1; i <= ROUNDS; i += 1) {
     const beforeCalls = fetchCalls;
     const beforeFiles = await listFiles(dir);
+    phase = 'preview';
     const plan = await preview({ registry, urls: [TARGET] });
     const afterFiles = await listFiles(dir);
     const row = {
@@ -58,6 +80,7 @@ try {
 
     if (i === 1) {
       const probeBefore = fetchCalls;
+      phase = 'probe';
       probe = await probeEntry(plan.items[0].entry, { timeout: 20_000 });
       row.probeRequests = fetchCalls - probeBefore;
       row.probe = { status: probe.status, stage: probe.stage, count: probe.count, ms: probe.ms, error: probe.error };
@@ -79,6 +102,7 @@ try {
     committed: commitResult?.count || 0,
     probe: probe ? { status: probe.status, stage: probe.stage, count: probe.count, ms: probe.ms, error: probe.error } : null,
     registryWrites: (await listFiles(dir)).filter((f) => f.includes('sources.runtime')),
+    requestLog,
     rows
   };
   const outPath = path.resolve(OUT);
