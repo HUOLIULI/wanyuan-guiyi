@@ -179,6 +179,21 @@
         rbBtn = el('button', { class: 'btn mini ghost', text: '↺', title: '回滚到修复前（' + fmtTime(e.repairedAt) + '）' });
         rbBtn.addEventListener('click', function(){ rollbackSource(e.id, rbBtn); });
       }
+      // 巡检的两个单条动作放在行内：以前只有「全量恢复」，保护名单只能改配置。
+      var patrolOff = !!(state.patrol && (state.patrol.disabledByPatrol || []).indexOf(e.id) >= 0);
+      var kept = !!(state.patrol && (state.patrol.keep || []).indexOf(e.id) >= 0);
+      var reviveBtn = patrolOff ? el('button', {
+        class: 'btn mini warn',
+        text: '恢复',
+        title: '巡检停用了这条源；点一下立刻启用，不等下一轮复检'
+      }) : null;
+      if (reviveBtn) reviveBtn.addEventListener('click', function(){ window.__wyRevivePatrolSource(e, reviveBtn); });
+      var keepBtn = state.patrol ? el('button', {
+        class: 'btn mini ghost' + (kept ? ' on' : ''),
+        text: kept ? '已保护' : '保护',
+        title: kept ? '取消巡检保护：下轮起重新参与自动停用' : '加巡检保护：自动巡检不会停用这条源'
+      }) : null;
+      if (keepBtn) keepBtn.addEventListener('click', function(){ window.__wyTogglePatrolKeep(e, !kept, keepBtn); });
       body.append(el('tr', { class: 'source-row', 'data-st': e.enabled === false ? 'off' : 'on' }, [
         el('td', { class: 'l-sw' }, [el('label', { class: 'sw' }, [cb, el('i')])]),
         el('td', { class: 'l-name' }, [
@@ -191,7 +206,7 @@
           ])
         ]),
         el('td', { class: 'l-status' }, [statusCell(e), qualityCell(e)]),
-        el('td', { class: 'l-act' }, [el('div', { class: 'row' }, rbBtn ? [rbBtn, fixBtn, test, t4, del].filter(Boolean) : (fixBtn ? [fixBtn, test, t4, del] : [test, t4, del]))])
+        el('td', { class: 'l-act' }, [el('div', { class: 'row' }, [reviveBtn, keepBtn, rbBtn, fixBtn, test, t4, del].filter(Boolean))])
       ]));
     });
   }

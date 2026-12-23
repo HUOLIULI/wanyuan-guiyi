@@ -136,6 +136,39 @@
     // 保护名单在状态列的徽标里也能改，改完要刷这一条
     window.loadPatrolBar = status;
 
+    /** 被巡检停用的源：行内点一下立刻开回来，不要求全量恢复。 */
+    function revivePatrolSource(e, btn){
+      busy(btn, true);
+      api('/api/v1/patrol/revive', { method: 'POST', body: { id: e.id } })
+        .then(function(list){
+          toast((list && list.length ? '已恢复：' + e.name : '这条已经不在停用名单里'));
+          if (state.patrol && list && list.length) {
+            state.patrol.disabledByPatrol = (state.patrol.disabledByPatrol || []).filter(function(x){ return x !== e.id; });
+          }
+          if (typeof renderSources === 'function') renderSources();
+          if (typeof loadPatrolBar === 'function') loadPatrolBar();
+          return loadSources();
+        })
+        .catch(function(err){ toast('恢复失败：' + err.message, true); })
+        .finally(function(){ busy(btn, false); });
+    }
+
+    /** 单条巡检保护：加了之后自动巡检不会再停用它。 */
+    function togglePatrolKeep(e, on, btn){
+      busy(btn, true);
+      api('/api/v1/patrol/keep', { method: 'POST', body: { id: e.id, on: on } })
+        .then(function(r){
+          toast(on ? '已加保护：' + e.name : '已取消保护：' + e.name);
+          if (state.patrol) state.patrol.keep = r.keep || [];
+          if (typeof renderSources === 'function') renderSources();
+          if (typeof loadPatrolBar === 'function') loadPatrolBar();
+        })
+        .catch(function(err){ toast('没改成：' + err.message, true); })
+        .finally(function(){ busy(btn, false); });
+    }
+    window.__wyRevivePatrolSource = revivePatrolSource;
+    window.__wyTogglePatrolKeep = togglePatrolKeep;
+
     // 巡检在后台跑，前端只负责看它什么时候停。停了就把源列表重新拉一遍——
     // 体检结果会改变筛选项与徽标，不刷新的话页面上还是旧颜色
     function watch(){
