@@ -282,8 +282,10 @@
         var pane = $('#tvbox-' + key);
         if (pane) pane.classList.toggle('on', key === k);
       });
-      // 子面板也进地址栏：#tvbox/cms 能直接发给别人
-      history.replaceState(null, '', '#tvbox' + (k === 'cms' ? '/cms' : ''));
+      // 子面板也进地址栏：#tvbox/cat、#tvbox/cms 都能直接发给别人；
+      // 老 #tvbox 仍按默认「猫源」解释，不删旧入口。
+      history.replaceState(null, '', '#tvbox/' + k);
+      syncSourceHub('tvbox');
       if (k === 'cat') loadCat(); else renderTvboxSources();
     });
 
@@ -313,7 +315,19 @@
   //   - 系统只管模块生命周期与自动化。
   // 旧地址 #sources / #ai / #tv / #tvbox 继续可用，但都落回“源”这个顶层。
   var HUB_PARENT = { sources: 'pool', ai: 'pool', tv: 'pool', tvbox: 'pool' };
-  var SOURCE_HUBS = { pool: 1, ai: 1 };
+  var SOURCE_HUBS = { pool: 1, ai: 1, tvbox: 1, tv: 1 };
+
+  /** 源池二级导航高亮：影视/猫源共用 #view-tvbox，用内层页签区分。 */
+  function syncSourceHub(tab){
+    var subBtn = document.querySelector('#tvboxSub button.on');
+    var sub = subBtn ? subBtn.getAttribute('data-sub') : 'cat';
+    document.querySelectorAll('#sourceHub button[data-hub]').forEach(function(b){
+      var on = b.getAttribute('data-hub') === tab &&
+        (tab !== 'tvbox' || (b.getAttribute('data-sub') || 'cms') === sub);
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+  }
 
   /** 全局页签切换：系统只保留「模块」和「自动化与更新」两个二级页。 */
   var VIEW_META = {
@@ -354,11 +368,7 @@
     if (sourceHub) sourceHub.classList.toggle('hidden', !SOURCE_HUBS[tab]);
     var detailBack = $('#detailBack');
     if (detailBack) detailBack.classList.toggle('hidden', !(tab === 'sources' || tab === 'tvbox' || tab === 'tv'));
-    document.querySelectorAll('.hubbar button[data-hub]').forEach(function(b){
-      var on = b.getAttribute('data-hub') === tab;
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
+    syncSourceHub(tab);
     document.querySelectorAll('.view').forEach(function(v){ v.classList.remove('on'); });
     var view = $('#view-' + tab);
     if (view) view.classList.add('on');
@@ -395,7 +405,16 @@
     b.addEventListener('click', function(){ showTab(b.getAttribute('data-tab')); });
   });
   document.querySelectorAll('.hubbar button[data-hub]').forEach(function(b){
-    b.addEventListener('click', function(){ showTab(b.getAttribute('data-hub')); });
+    b.addEventListener('click', function(){
+      var tab = b.getAttribute('data-hub');
+      var sub = b.getAttribute('data-sub');
+      showTab(tab);
+      // 影视 / 猫源共用同一个 view，二级导航负责把内层页签也切过去
+      if (tab === 'tvbox' && sub) {
+        var target = document.querySelector('#tvboxSub button[data-sub="' + sub + '"]');
+        if (target) target.click();
+      }
+    });
   });
   var detailBackBtn = $('#detailBack');
   if (detailBackBtn) detailBackBtn.addEventListener('click', function(){ showTab('pool'); });
