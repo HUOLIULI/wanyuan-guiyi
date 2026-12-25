@@ -48,10 +48,67 @@
         }
       }
       aiLoaded = true;
+      refreshClassPendingBtn();
     }).catch(function(){
       if ($('#aiSkills')) $('#aiSkills').textContent = '读取失败，稍后重试';
     });
   }
+  function classLabel(x){
+    return (typeof KIND_LABEL !== 'undefined' && KIND_LABEL[x]) ? KIND_LABEL[x] : (x || '未分类');
+  }
+
+  function refreshClassPendingBtn(){
+    var btn = $('#btnAiClassPending');
+    if (!btn) return;
+    api('/api/v1/ai/classify/pending').then(function(r){
+      btn.textContent = '待确认分类' + (Number(r.total) ? '（' + r.total + '）' : '');
+    }).catch(function(){ /* 页面其它部分仍可用，不因这个角标弹错 */ });
+  }
+
+  function showClassPending(){
+    var mask = $('#poolDetailMask');
+    if (!mask) return;
+    var title = $('#poolDetailTitle'), sub = $('#poolDetailSub'), dot = $('#poolDetailDot');
+    var body = $('#poolDetailBody'), acts = $('#poolDetailActs');
+    api('/api/v1/ai/classify/pending').then(function(r){
+      var items = r.items || [];
+      if (title) title.textContent = '待确认分类';
+      if (sub) sub.textContent = (r.total || 0) + ' 条低置信度建议';
+      if (dot) dot.textContent = '类';
+      if (!body || !acts) return;
+      body.replaceChildren(); acts.replaceChildren();
+      if (!items.length) {
+        body.append(el('p', { class: 'hint', text: '没有待确认分类。低置信度建议不会自动写入源。' }));
+      }
+      items.forEach(function(item){
+        var card = el('div', { class: 'pd-rows', style: 'margin-bottom:10px' });
+        card.append(el('div', { class: 'pd-k', text: (item.name || item.id) + ' · ' + classLabel(item.from) + ' → ' + classLabel(item.to) }));
+        card.append(el('div', { class: 'hint', text: '置信度 ' + Math.round((Number(item.confidence) || 0) * 100) + '%' + (item.reason ? ' · ' + item.reason : '') }));
+        var apply = el('button', { class: 'btn mini primary', type: 'button', text: '采用' });
+        var drop = el('button', { class: 'btn mini ghost', type: 'button', text: '忽略' });
+        apply.addEventListener('click', function(){
+          busy(apply, true);
+          api('/api/v1/ai/classify/pending/' + encodeURIComponent(item.id), { method: 'POST', body: { action: 'apply', category: item.to } })
+            .then(function(out){ toast('已采用：' + (out.name || item.name) + ' → ' + classLabel(out.group)); if (typeof loadSources === 'function') loadSources(); if (typeof loadPool === 'function') loadPool(); showClassPending(); refreshClassPendingBtn(); })
+            .catch(fail).finally(function(){ busy(apply, false); });
+        });
+        drop.addEventListener('click', function(){
+          busy(drop, true);
+          api('/api/v1/ai/classify/pending/' + encodeURIComponent(item.id), { method: 'POST', body: { action: 'dismiss' } })
+            .then(function(){ toast('已忽略'); showClassPending(); refreshClassPendingBtn(); })
+            .catch(fail).finally(function(){ busy(drop, false); });
+        });
+        card.append(el('div', { class: 'row' }, [apply, drop]));
+        body.append(card);
+      });
+      var close = el('button', { class: 'btn', type: 'button', text: '关闭' });
+      close.addEventListener('click', poolDetailClose);
+      acts.append(close);
+      mask.hidden = false;
+      document.body.style.overflow = 'hidden';
+    }).catch(fail);
+  }
+
   function aiBody(){
     var body = {
       baseUrl: ($('#aiBase').value || '').trim(),
@@ -127,6 +184,9 @@
       })
       .catch(fail).finally(function(){ busy(makeBtn, false); });
   });
+  var pendingBtn = $('#btnAiClassPending');
+  if (pendingBtn) pendingBtn.addEventListener('click', showClassPending);
+
   var autoClass = $('#aiAutoClass');
   if (autoClass) {
     autoClass.checked = localStorage.getItem('wy.aiClassify') !== '0';
@@ -156,9 +216,10 @@
         var label = r.local ? '本地规则分类' : 'AI 分类';
         var text = r.enabled === false
           ? label + '没执行：' + (r.reason || '分类服务未就绪')
-          : label + '：判 ' + r.checked + ' 条，采用 ' + r.applied + ' 条，改动 ' + r.changed + ' 条' + (r.skipped ? '，跳过 ' + r.skipped + ' 条（手改/圣人/证据不足）' : '');
+          : label + '：判 ' + r.checked + ' 条，采用 ' + r.applied + ' 条，改动 ' + r.changed + ' 条' + (r.skipped ? '，跳过 ' + r.skipped + ' 条（手改/圣人/证据不足）' : '') + (r.pending ? '，待确认 ' + r.pending + ' 条' : '');
         setAiClassState(text, r.enabled === false || r.failed > 0);
         toast(text, r.enabled === false || r.failed > 0);
+        refreshClassPendingBtn();
         if (r.applied) {
           if (typeof loadSources === 'function') loadSources();
           if (typeof loadPool === 'function') loadPool();

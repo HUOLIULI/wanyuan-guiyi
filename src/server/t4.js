@@ -20,8 +20,64 @@ import { sniffPlayable } from '../adapters/tvbox/sniff.js';
 import { resolvePlayPage } from '../core/playpage.js';
 import { moduleOffline, moduleInfoOf } from '../core/module-status.js';
 import { playScheme } from '../core/play-url.js';
+import { profileAllowsEntry } from './profiles.js';
+import { healthScore } from '../core/quality.js';
+import { LineRankCache, normalizeLineRankConfig, planT4Lines } from '../core/line-rank.js';
 
 export const T4_ENGINE = 't4';
+
+const lineRankCaches = new WeakMap();
+
+function lineRankSettings(ctx, overrides = {}) {
+  return normalizeLineRankConfig({
+    t4: ctx?.config?.t4,
+    repo: ctx?.config?.repo,
+    ...overrides
+  });
+}
+
+function lineRankCacheFor(ctx, config, injected = null) {
+  if (injected) return injected;
+  if (!ctx || typeof ctx !== 'object') return new LineRankCache(config);
+
+  const signature = JSON.stringify(config);
+  const existing = lineRankCaches.get(ctx);
+  if (existing?.signature === signature) return existing.cache;
+
+  const cache = new LineRankCache(config);
+  lineRankCaches.set(ctx, { signature, cache });
+  return cache;
+}
+
+function lineFlagOf(line) {
+  // 兼容旧详情链路：猫源等适配器历史上使用 `line.flag || line.name`。
+  return String(line?.playFlag || line?.flag || line?.originalName || line?.name || '');
+}
+
+function episodeFlagOf(episode, line) {
+  // 未合并时不额外读取历史上不参与播放参数的 `episode.flag`；
+  // 合并阶段会为每集显式写入 `playFlag`，保留被合并线路自己的 flag。
+  return String(episode?.playFlag || lineFlagOf(line));
+}
+
+function rankMetadata(plan, sourceId, vodId) {
+  return plan.evidences.map((evidence) => {
+    const out = {
+      index: evidence.index,
+      name: evidence.name,
+      originalName: evidence.originalName,
+      score: evidence.score,
+      reason: evidence.reason,
+      confidence: evidence.confidence,
+      latencyMs: evidence.latencyMs ?? null,
+      failures: evidence.failures,
+      episodes: evidence.episodeCount
+    };
+    if (evidence.mergedFrom?.length) out.mergedFrom = evidence.mergedFrom;
+    if (evidence.unavailable) out.unavailable = true;
+    return out;
+  });
+}
 
 /**
  * 稳定短 key：同一源 id 永远得到同一个 key，壳子收藏/历史不漂移。
@@ -52,11 +108,24 @@ export function categoryOf(mediaType) {
   return MEDIA_CATEGORY[mediaType] || '影视';
 }
 
-export function buildT4Config({ registry, baseUrl, token = '', exclude = null, liveUrl = '', channel = '', group = '', parses = [], modules = null, searchOff = null }) {
+function sidecarOf(entry, healthRows) {
+  const row = healthRows?.[entry.id];
+  if (!row) return {};
+  const out = {};
+  const score = Number(row.score ?? healthScore(row));
+  const ms = Number(row.ms);
+  if (Number.isFinite(score)) out.score = Math.round(score);
+  if (Number.isFinite(ms) && ms > 0) out.ms = Math.round(ms);
+  return out;
+}
+
+export function buildT4Config({ registry, baseUrl, token = '', exclude = null, liveUrl = '', channel = '', group = '', parses = [], modules = null, searchOff = null, profile = null, healthRows = null }) {
   const sites = [];
   const used = new Set();
   // 按出口过滤：纯净出口永远不含圣人源；圣人出口只含圣人源
   for (const entry of registry.list({ enabled: true, channel, group: group || undefined })) {
+    // 配置档范围是出口合同：即使调用方没先筛，构建器也不把范围外的源写进配置。
+    if (profile && !profileAllowsEntry(profile, entry)) continue;
     // 未测/失败/停用都进 exclude，不进默认配置
     if (exclude && exclude.has(entry.id)) continue;
     // 模块停了但源记录还在时，不能把 /m/<id>/ 的死地址继续导给壳子。
@@ -87,7 +156,9 @@ export function buildT4Config({ registry, baseUrl, token = '', exclude = null, l
       wanyuanId: entry.id,
       mediaType: entry.mediaType,
       // DSPlayer 读 `类型`（T4Site.category），字面优先于名称标签
-      '类型': categoryOf(entry.mediaType)
+      '类型': categoryOf(entry.mediaType),
+      // 非标准 sidecar：壳子可用来排序/展示；标准壳子忽略。没有体检行就不写。
+      ...sidecarOf(entry, healthRows)
     });
   }
   // 直播挂 lives：type=0 = txt/DIYP 口径，playerType=1 = 播放器直连。
@@ -95,6 +166,7 @@ export function buildT4Config({ registry, baseUrl, token = '', exclude = null, l
   const lives = liveUrl ? [{ name: '万源归一', type: 0, url: liveUrl, playerType: 1 }] : [];
   return { spider: '', sites, parses: Array.isArray(parses) ? parses : [], lives, wallpaper: '', flag: ['youku', 'qq', 'iqiyi', 'qiyi', 'letv', 'sohu', 'tudou', 'pptv', 'mgtv', 'wasu', 'bilibili'] };
 }
+
 
 function guessCapabilities(entry, searchOff = null) {
   const caps = (() => {
@@ -149,12 +221,12 @@ export function retargetSelfLinks(value, baseUrl) {
  * T4 入口：算完再把「回环地址」的播放/封面链接换成请求用的对外地址。
  * 否则壳子从局域网地址进来自家源，详情里却是 127.0.0.1:7788，手机上点开就是黑屏。
  */
-export async function handleT4(ctx, key, query, baseUrl = '') {
-  const out = await handleT4Inner(ctx, key, query, baseUrl);
+export async function handleT4(ctx, key, query, baseUrl = '', token = ctx.config?.token || '', profile = null) {
+  const out = await handleT4Inner(ctx, key, query, baseUrl, token, profile);
   return retargetSelfLinks(out, baseUrl);
 }
 
-async function handleT4Inner(ctx, key, query, baseUrl = '') {
+async function handleT4Inner(ctx, key, query, baseUrl = '', token = ctx.config?.token || '', profile = null) {
   const { registry, gateway } = ctx;
   const entry = findEntryByKey(registry, key);
   if (!entry) throw new AppError(ErrorCode.SOURCE_NOT_FOUND, `T4 源不存在：${key}`, 404);
@@ -167,11 +239,14 @@ async function handleT4Inner(ctx, key, query, baseUrl = '') {
     throw new AppError(ErrorCode.FORBIDDEN, `圣人出口未启用：${ctx.channels.state.adult.reason || ''}`, 403);
   }
 
+  if (profile && !profileAllowsEntry(profile, entry)) {
+    throw new AppError(ErrorCode.FORBIDDEN, '该源不在当前配置档范围内', 403);
+  }
   const sourceId = entry.id;
   const params = query;
 
   // 分发优先级对齐 drpyS api.js：play > wd > ids > 分类 ac > home
-  if (params.play !== undefined) return playResponse(ctx, sourceId, params, entry, baseUrl);
+  if (params.play !== undefined) return playResponse(ctx, sourceId, params, entry, baseUrl, token);
   if (params.wd !== undefined) {
     const page = Number(params.pg) || 1;
     const data = await gateway.search({
@@ -196,8 +271,8 @@ async function handleT4Inner(ctx, key, query, baseUrl = '') {
     const list = [];
     for (const id of ids) {
       try {
-        const detail = await gateway.detail(sourceId, { id });
-        list.push(await detailVod(ctx, detail, entry, baseUrl, key));
+        const detail = await gateway.detail(sourceId, { id }, { token });
+        list.push(await detailVod(ctx, detail, entry, baseUrl, key, { token }));
       } catch (err) {
         if (ids.length === 1) throw err;
       }
@@ -237,7 +312,7 @@ async function handleT4Inner(ctx, key, query, baseUrl = '') {
     type: typeNameOf(entry), // drpyS 的 home 带 type，壳子按它做书架归类
     class: classesOf(home),
     filters: filtersOf(home),
-    list: (home.items || []).map((m) => vodOf(m, entry, baseUrl))
+    list: (home.items || []).map((m) => vodOf(m, entry, baseUrl, token))
   };
 }
 
@@ -273,8 +348,8 @@ function unwrapSelfPlay(raw, baseUrl) {
   }
 }
 
-export async function playResponse(ctx, sourceId, params, entry, baseUrl = '') {
-  const { gateway, config } = ctx;
+export async function playResponse(ctx, sourceId, params, entry, baseUrl = '', token = ctx.config?.token || '') {
+  const { gateway } = ctx;
   const unwrapped = unwrapSelfPlay(params.play, baseUrl);
   const target = splitPlayTarget(unwrapped.target);
   const flag = params.flag || unwrapped.flag || '';
@@ -285,12 +360,12 @@ export async function playResponse(ctx, sourceId, params, entry, baseUrl = '') {
     const wantsText = /^(txt|text|plain|webview)$/.test(String(params.mode || '').toLowerCase());
     if (wantsText) {
       const key = t4KeyOf(sourceId);
-      const prefix = config.token ? `/novel/${encodeURIComponent(config.token)}/${key}` : `/novel/${key}`;
+      const prefix = token ? `/novel/${encodeURIComponent(token)}/${key}` : `/novel/${key}`;
       const qs = new URLSearchParams({ f: String(target), flag: String(flag) });
       return { parse: 0, url: `${baseUrl}${prefix}?${qs.toString()}`, header: {}, flag };
     }
 
-    const content = await gateway.content(sourceId, { id: target, chapterUrl: target });
+    const content = await gateway.content(sourceId, { id: target, chapterUrl: target }, { token });
     const headers = content.headers || {};
     if (content.type === 'image') {
       const direct = content.imageMode === 'direct';
@@ -319,7 +394,7 @@ export async function playResponse(ctx, sourceId, params, entry, baseUrl = '') {
     };
   }
 
-  const play = await gateway.play(sourceId, { id: target, flag });
+  const play = await gateway.play(sourceId, { id: target, flag }, { token });
   let playUrl = play.url || '';
   let playParse = Number(play.parse) || 0;
   const headers = { ...(play.headers || {}) };
@@ -409,7 +484,7 @@ function absUrl(baseUrl, u) {
 }
 
 /** 统一 Media / Detail → T4 vod_* */
-export function vodOf(media, entry, baseUrl = '') {
+export function vodOf(media, entry, baseUrl = '', token = '') {
   const detail = media;
   const inline = buildPlayStrings(detail, entry);
   return {
@@ -446,15 +521,66 @@ export function vodOf(media, entry, baseUrl = '') {
  *     但播放页当直链播就是黑屏——这类集改写成走本服务的 play 接口，壳子拿到 parse=1
  *     才会去调解析器。直链线路一个字节都不动，保持少一跳。
  */
-export async function detailVod(ctx, detail, entry, baseUrl, key, { sniff = sniffPlayable } = {}) {
-  const vod = vodOf(detail, entry, baseUrl);
+export async function detailVod(
+  ctx,
+  detail,
+  entry,
+  baseUrl,
+  key,
+  {
+    sniff = sniffPlayable,
+    token = '',
+    history = null,
+    lineRanker = null,
+    lineRankConfig = null
+  } = {}
+) {
+  const vod = vodOf(detail, entry, baseUrl, token);
   const lines = (detail.lines || []).filter((l) => (l.episodes || []).length);
   if (!lines.length) return vod;
 
-  const render = (perLine) => lines.map((l) => l.episodes.map(perLine ?? ((e) => `${sanitizeName(e.name)}$${e.url}`)).join('#')).join('$$$');
+  let outputLines = lines;
+  let rankPlan = null;
+  if (entry.mediaType === 'video') {
+    const rankConfig = lineRankSettings(ctx, lineRankConfig ? { ...lineRankConfig } : {});
+    if (rankConfig.enabled) {
+      const ranker = lineRankCacheFor(ctx, rankConfig, lineRanker);
+      const probes = ranker.snapshot();
+      const lineHistory = history ?? ctx?.lineHistory ?? ctx?.t4LineHistory ?? null;
+      rankPlan = planT4Lines(lines, {
+        sourceId: entry.id,
+        vodId: detail.id,
+        history: lineHistory,
+        probes,
+        config: rankConfig
+      });
+      outputLines = rankPlan.lines;
 
-  // 先去空线路
-  vod.vod_play_from = lines.map((l) => l.name).join('$$$');
+      // 只读首包探测绝不阻塞当前详情：缓存未命中时本轮仍输出上游原序，
+      // 后台结果写入进程内缓存，下一次详情才应用排序/降权。
+      void ranker.schedule(rankPlan.rawEvidences);
+
+      // 已经在末尾的连败线路可能没有位置变化，但仍要把降权证据透出；
+      // 无证据且排序/合并均未发生时不增加非标准字段，尽量保持壳子响应稳定。
+      const hasUnavailableEvidence = rankPlan.evidences.some((evidence) => evidence.unavailable);
+      if (rankPlan.changed || hasUnavailableEvidence) {
+        vod.vod_line_rank = rankMetadata(rankPlan, entry.id, detail.id);
+        ctx?.logger?.debug?.('[t4.line-rank]', {
+          sourceId: entry.id,
+          vodId: detail.id,
+          order: outputLines.map((l) => l.name),
+          mergeGroups: rankPlan.mergeGroups.length,
+          decisions: rankPlan.rank.decisions.filter((d) => d.changed),
+          unavailable: rankPlan.evidences.filter((e) => e.unavailable).map((e) => e.name)
+        });
+      }
+    }
+  }
+
+  const render = (perLine) => outputLines.map((l) => l.episodes.map(perLine ?? ((e) => `${sanitizeName(e.name)}$${e.url}`)).join('#')).join('$$$');
+
+  // 空集线路已在前面过滤；启用合并时名称可能带“（合并：…）”，未启用时仍逐字使用上游线路名。
+  vod.vod_play_from = outputLines.map((l) => l.name).join('$$$');
   vod.vod_play_url = render();
 
   if (entry.mediaType !== 'video') return vod;
@@ -463,15 +589,16 @@ export async function detailVod(ctx, detail, entry, baseUrl, key, { sniff = snif
   // 壳子拿到 token 当直链播只会黑屏，所以详情必须把这串地址包成走本服务 play 端点，
   // 由 /play 去换出真正的直链（或带 parse 的播放页）。
   if (entry.engine === 'catvod') {
-    const token = ctx.config?.token || '';
     const prefix = token
       ? `${baseUrl}/t4/${encodeURIComponent(token)}/${key}`
       : `${baseUrl}/t4/${key}`;
-    vod.vod_play_url = lines
+    vod.vod_play_url = outputLines
       .map((l) =>
         l.episodes
           .map((e) => {
-            const qs = new URLSearchParams({ play: String(e.url || ''), flag: l.name });
+            // 合并后的展示名可能带标注；回传给猫源适配器的 flag 仍用被合并线路的原始名称，
+            // 避免把“线路A（合并：线路B）”当成猫源里不存在的播放标志。
+            const qs = new URLSearchParams({ play: String(e.url || ''), flag: episodeFlagOf(e, l) });
             return `${sanitizeName(e.name)}$${prefix}?${qs.toString()}`;
           })
           .join('#')
@@ -488,26 +615,25 @@ export async function detailVod(ctx, detail, entry, baseUrl, key, { sniff = snif
 
   // 每条线路嗅探第一集就够（结果有 5 分钟缓存），判错也只错一条线路
   const kinds = await Promise.all(
-    lines.map((l) => {
+    outputLines.map((l) => {
       const first = l.episodes[0]?.url || '';
       return playScheme(first) !== 'http' ? Promise.resolve('client') : (first ? sniff(first) : Promise.resolve('unknown'));
     })
   );
   if (!kinds.includes('page')) return vod;
 
-  const token = ctx.config?.token || '';
   const prefix = token
     ? `${baseUrl}/t4/${encodeURIComponent(token)}/${key}`
     : `${baseUrl}/t4/${key}`;
 
-  vod.vod_play_url = lines
+  vod.vod_play_url = outputLines
     .map((l, i) =>
       l.episodes
         .map((e) => {
           const raw = String(e.url || '');
           const via =
             kinds[i] === 'page' && /^https?:\/\//i.test(raw)
-              ? `${prefix}?play=${encodeURIComponent(raw)}&flag=${encodeURIComponent(l.name)}`
+              ? `${prefix}?play=${encodeURIComponent(raw)}&flag=${encodeURIComponent(episodeFlagOf(e, l))}`
               : raw;
           return `${sanitizeName(e.name)}$${via}`;
         })

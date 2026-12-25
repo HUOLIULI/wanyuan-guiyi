@@ -17,6 +17,7 @@ import { AppError, ErrorCode } from './errors.js';
 import { fetchText } from './safe-fetch.js';
 import { parseLooseJson } from './json-loose.js';
 import { categoryOf, categoryFromMedia } from './taxonomy.js';
+import { aliasKeysOf, identityOf, mergeAliases } from './identity.js';
 import { exists } from './fs.js';
 import { applyEnabledState, normalizeEnabledState } from './enabled-state.js';
 
@@ -154,6 +155,16 @@ export class SourceRegistry {
     this.runtimeFile = path.join(configDir, 'sources.runtime.json');
   }
 
+  /**
+   * 从磁盘整表重载（配置恢复用）。
+   * 必须先清空内存 entries，否则 load 会追加，恢复后变成「旧源 + 新源」的并集。
+   */
+  async reload() {
+    this.entries.clear();
+    this.revision += 1;
+    return this.load();
+  }
+
   /** 读取 config/sources.json + sources/*.json + sources.runtime.json。 */
   async load() {
     const main = path.join(this.configDir, 'sources.json');
@@ -251,6 +262,7 @@ export class SourceRegistry {
     entry.id = slug(entry.id);
 
     let old = this.entries.get(entry.id);
+    let previousAliases = [];
     if (old) {
       // 同名不等于同源：同 id 但接入点不同（两个站同名）时换一个带指纹的 id，避免互相覆盖
       await this.#hydrate(entry);
@@ -270,6 +282,7 @@ export class SourceRegistry {
       // 不能用它覆盖用户在源池里的停用选择；启停只由显式 PATCH/bulk 改。
       if (entry.module && old.module && entry.module === old.module) entry.enabled = old.enabled;
       entry.enabled = entry.enabled ?? old.enabled;
+      previousAliases = Array.isArray(old.aliases) ? old.aliases : [];
       this.entries.delete(entry.id);
     }
 
@@ -289,6 +302,10 @@ export class SourceRegistry {
     // 只有在 App 的网页视图里才跑得起来，纯 Node 侧没有 window。这类源不是「坏了」，
     // 是「本架构跑不了」——体检要能把它和「规则写错」分开，别每次都报可修的红。
     entry.needsWebview = /@webjs:/i.test(safeStringify(entry.raw));
+    // 逻辑身份在归一化之后算：名字/媒体类型/raw 都已就位，热更新也能继承旧别名。
+    const identity = identityOf({ ...entry, aliases: mergeAliases(previousAliases, entry.aliases) });
+    entry.canonicalId = identity.canonicalId;
+    entry.aliases = identity.aliases;
 
     this.entries.set(entry.id, entry);
     this.revision += 1;
@@ -453,8 +470,13 @@ export class SourceRegistry {
       const old = this.entries.get(slug(id));
       if (!old || old.id === keep.id || old.aliasOf) continue;
       old.aliasWasEnabled = old.enabled !== false;
+      // 合并不是「用户手动停用」，必须留下可审计的原因；否则读侧只能把它归成 legacy，
+      // 管理台也就答不出「这条源为什么不在池里」。
+      // 注意先写状态再挂 aliasOf：setEnabled 走 get() 会解析别名，先挂就会改到主源。
+      this.setEnabled(old.id, false, { by: 'merge', reason: 'merged' });
       old.aliasOf = keep.id;
-      old.enabled = false;
+      // 合并后的主源要记住被并入的 id/名字，否则下次查重又变成陌生人。
+      keep.aliases = mergeAliases(keep.aliases, aliasKeysOf(old), [`id:${old.id}`]);
       merged.push(old.id);
     }
     if (merged.length) await this.save();
@@ -470,6 +492,11 @@ export class SourceRegistry {
     entry.enabled = entry.aliasWasEnabled !== false;
     delete entry.aliasOf;
     delete entry.aliasWasEnabled;
+    // 撤销后旧 id 重新独立，主源不再把它算作自己的别名。
+    const keepEntry = this.entries.get(slug(keep));
+    if (keepEntry) keepEntry.aliases = (keepEntry.aliases || []).filter((x) => x !== `id:${entry.id}`);
+    // 恢复也走同一状态入口：清掉合并原因，保留 by/at 便于审计。
+    this.setEnabled(entry.id, entry.enabled, { by: 'unmerge', reason: '' });
     await this.save();
     this.revision += 1;
     return { id: entry.id, keep, enabled: entry.enabled };
@@ -553,6 +580,14 @@ export class SourceRegistry {
         channel: e.channel,
         module: e.module,
         group: e.group,
+        // 逻辑身份：重启后同站/同名的聚类不能从头再猜；别名只存名字与接入点，
+        // 不含 header/cookie，避免把凭证写进池子可读字段。
+        canonicalId: e.canonicalId || undefined,
+        aliases: Array.isArray(e.aliases) && e.aliases.length ? e.aliases : undefined,
+        // 分类来源必须落盘：只落 group 的话，重启后手改标记丢失，
+        // 下一轮自动分类会把用户确认过的分类改回去。
+        groupSource: e.groupSource || undefined,
+        aiClass: e.aiClass && typeof e.aiClass === 'object' ? e.aiClass : undefined,
         // 来源包也要落盘：只落 group 的话，重启后「这条来自哪个包」就丢了，
         // 页面按包排查时只能看到空值
         pack: e.pack,

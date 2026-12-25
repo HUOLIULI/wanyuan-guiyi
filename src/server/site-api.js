@@ -17,20 +17,20 @@ import { AppError, ErrorCode } from '../core/errors.js';
  * 单源接口：target 可以是 T4 key、源 id、源名（含 `[书]` 后缀）。
  * 参数语义与 /t4/<key> 完全一致：无参=首页，ac=list&t=分类，ac=detail&ids=，wd=搜索，play=播放。
  */
-export async function handleSiteApi(ctx, target, query, baseUrl) {
+export async function handleSiteApi(ctx, target, query, baseUrl, token = ctx.config?.token || '', profile = null) {
   const key = String(target || '').trim();
   if (!key) throw new AppError(ErrorCode.BAD_REQUEST, '缺少源标识', 400);
-  return handleT4(ctx, key, query, baseUrl);
+  return handleT4(ctx, key, query, baseUrl, token, profile);
 }
 
 /**
  * DSPlayer / TVBox 配置（drpy-node 同结构）。
  * type=4 是 drpy-node 的固定值：纯 HTTP，不需要插件，壳子按 T4 参数发请求。
  */
-export function buildDsConfig({ registry, baseUrl, token = '', only = '', liveUrl = '', channel = '', group = '', exclude = null, parses = [], modules = null, searchOff = null }) {
+export function buildDsConfig({ registry, baseUrl, token = '', only = '', liveUrl = '', channel = '', group = '', exclude = null, parses = [], modules = null, searchOff = null, profile = null, healthRows = null }) {
   // 兼容层不再维护第二套 sites 结构：T4 才是唯一协议，/api 只是同一批站点
   // 换一条 api 路径。这样 searchable/filterable/类型/[书] 标签不会两边漂移。
-  const t4 = buildT4Config({ registry, baseUrl, token, liveUrl, channel, group, exclude, parses, modules, searchOff });
+  const t4 = buildT4Config({ registry, baseUrl, token, liveUrl, channel, group, exclude, parses, modules, searchOff, profile, healthRows });
   const sites = t4.sites
     .filter((site) => !only || only === site.key || only === site.wanyuanId)
     .map((site) => ({

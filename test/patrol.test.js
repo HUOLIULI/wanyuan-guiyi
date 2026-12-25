@@ -93,3 +93,22 @@ test('试跑巡检：dryRun 走 Patrol 原生参数，不改配置也不改源',
   assert.match(src, /试跑巡检（不改源）/);
   assert.match(src, /dryRun: true/);
 });
+
+test('定时巡检加抖动，stop 后清掉定时器且不再续排', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wy-patrol-jitter-'));
+  const p = new Patrol({
+    configDir: path.join(root, 'config'),
+    rootCtx: { registry: { get: () => null, list: () => [], save: async () => {} } },
+    conf: { enabled: true, intervalMin: 5, jitterPct: 0.1 }
+  });
+  const before = Date.now();
+  p.start();
+  assert.ok(p.timer, '启用后应有定时器');
+  assert.ok(p.state.nextRunAt >= before + 4.5 * 60_000, '下次时间不能早于 0.9 倍周期');
+  assert.ok(p.state.nextRunAt <= Date.now() + 5.5 * 60_000, '下次时间不能晚于 1.1 倍周期');
+  const generation = p.generation;
+  p.stop();
+  assert.equal(p.timer, null);
+  assert.equal(p.state.nextRunAt, null);
+  assert.ok(p.generation > generation, 'stop 必须让旧回调失效');
+});

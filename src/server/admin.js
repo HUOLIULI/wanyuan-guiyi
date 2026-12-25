@@ -188,11 +188,20 @@ export async function renderIndex(ctx, { nonce = '' } = {}) {
 <meta name="theme-color" content="#0F1419"/>
 <meta name="color-scheme" content="dark"/>
 <title>万源归一 · 控制台</title>
+<link rel="manifest" href="/admin/manifest.webmanifest"/>
+<link rel="icon" href="/admin/pwa/icon-192.png" sizes="192x192" type="image/png"/>
+<link rel="apple-touch-icon" href="/admin/pwa/apple-touch-icon.png"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-title" content="万源归一"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<meta name="mobile-web-app-capable" content="yes"/>
+<meta name="application-name" content="万源归一"/>
 <link rel="preload" href="/admin/fonts/MiSansVF.16240990c6f7f7dd.0.woff2" as="font" type="font/woff2" crossorigin/>
 <link rel="stylesheet" href="/admin/fonts/misans.css"/>
 <style>
 ${readStyle()}</style></head><body>
 ${body}
+<script nonce="${esc(nonce)}" src="/admin/hls.min.js"></script>
 <script nonce="${esc(nonce)}">
 ${readApp()}</script>
 </body></html>`;

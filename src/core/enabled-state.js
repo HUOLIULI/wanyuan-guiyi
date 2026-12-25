@@ -26,6 +26,7 @@ export const ENABLED_REASONS = Object.freeze({
   QUARANTINE: 'quarantine',
   PROBE: 'probe',
   PRUNE: 'prune',
+  MERGED: 'merged',
   LEGACY: 'legacy'
 });
 

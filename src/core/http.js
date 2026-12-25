@@ -187,7 +187,7 @@ export function isPrivateAddress(address) {
  * 仅靠 isPrivateHost 字符串会被 localtest.me / metadata.google.internal 之类的
  * DNS 别名绕过；这里把 DNS 结果也拦住。
  */
-export async function assertPublicUrl(input, { lookup = dns.lookup } = {}) {
+export async function assertPublicUrl(input, { lookup = dns.lookup, allowPrivate = false } = {}) {
   let u;
   try {
     u = new URL(String(input));
@@ -197,24 +197,28 @@ export async function assertPublicUrl(input, { lookup = dns.lookup } = {}) {
   if (!/^https?:$/.test(u.protocol)) {
     throw new AppError(ErrorCode.PROXY_BLOCKED, '只允许代理 http/https 地址', 400);
   }
-  if (isPrivateHost(u.hostname) || isPrivateAddress(u.hostname)) {
-    throw new AppError(ErrorCode.PROXY_BLOCKED, `拒绝访问内网地址：${u.hostname}`, 403);
-  }
-  // 纯 IP 已经在上一步校验过；域名必须解析出至少一个公网地址。
-  if (!net.isIP(u.hostname.replace(/^\[|\]$/g, ''))) {
-    let rows;
-    try {
-      rows = await lookup(u.hostname, { all: true, verbatim: true });
-    } catch (err) {
-      throw new AppError(ErrorCode.UPSTREAM_HTTP, `域名解析失败：${u.hostname}（${err?.code || err?.message || 'DNS'}）`, 502);
+  // allowPrivate 只给两种显式场景：局域网自建源（config.allowPrivate）与
+  // 本机临时 HTTP 测试（测试构造器注入）。默认 false，不能被 URL 自身绕过。
+  if (!allowPrivate) {
+    if (isPrivateHost(u.hostname) || isPrivateAddress(u.hostname)) {
+      throw new AppError(ErrorCode.PROXY_BLOCKED, `拒绝访问内网地址：${u.hostname}`, 403);
     }
-    if (!Array.isArray(rows) || !rows.length) {
-      throw new AppError(ErrorCode.UPSTREAM_HTTP, `域名没有可用地址：${u.hostname}`, 502);
-    }
-    for (const row of rows) {
-      const address = typeof row === 'string' ? row : row.address;
-      if (isPrivateAddress(address)) {
-        throw new AppError(ErrorCode.PROXY_BLOCKED, `拒绝访问内网地址：${u.hostname} -> ${address}`, 403);
+    // 纯 IP 已经在上一步校验过；域名必须解析出至少一个公网地址。
+    if (!net.isIP(u.hostname.replace(/^\[|\]$/g, ''))) {
+      let rows;
+      try {
+        rows = await lookup(u.hostname, { all: true, verbatim: true });
+      } catch (err) {
+        throw new AppError(ErrorCode.UPSTREAM_HTTP, `域名解析失败：${u.hostname}（${err?.code || err?.message || 'DNS'}）`, 502);
+      }
+      if (!Array.isArray(rows) || !rows.length) {
+        throw new AppError(ErrorCode.UPSTREAM_HTTP, `域名没有可用地址：${u.hostname}`, 502);
+      }
+      for (const row of rows) {
+        const address = typeof row === 'string' ? row : row.address;
+        if (isPrivateAddress(address)) {
+          throw new AppError(ErrorCode.PROXY_BLOCKED, `拒绝访问内网地址：${u.hostname} -> ${address}`, 403);
+        }
       }
     }
   }
@@ -273,7 +277,8 @@ export class HttpClient {
     sourceId = 'unknown',
     maxBytes = 12 * 1024 * 1024,
     retry = 1,
-    proxy = ''
+    proxy = '',
+    allowPrivate = true
   } = {}) {
     this.headers = { 'User-Agent': DEFAULT_UA, ...headers };
     this.timeout = timeout;
@@ -282,6 +287,8 @@ export class HttpClient {
     this.sourceId = sourceId;
     this.maxBytes = maxBytes;
     this.retry = retry;
+    // 默认仍允许私网（本地模块/自建解析服务依赖它）；AI 造源这类用户可控入口显式传 false。
+    this.allowPrivate = allowPrivate !== false;
     // 只在显式配置时才走代理；不自动读 HTTP_PROXY/HTTPS_PROXY，
     // 否则在带系统代理的机器上会静默把全部请求导进 mitm，反而更难排查。
     this.proxy = String(proxy || process.env.WANYUAN_PROXY || '').trim();
@@ -319,7 +326,7 @@ export class HttpClient {
       responseType = 'text',
       timeout = this.timeout,
       redirect = 'follow',
-      allowPrivate = true,
+      allowPrivate = this.allowPrivate,
       retry = this.retry
     } = opts;
 

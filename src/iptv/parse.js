@@ -53,24 +53,72 @@ export function cleanName(raw) {
     .trim();
 }
 
+/** 读一个属性，兼容双引号与单引号；`#EXTM3U` 头与 `#EXTINF` 行共用 */
+function attrOf(line, key) {
+  const m = new RegExp(`${key}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i').exec(line);
+  return m ? String(m[1] ?? m[2] ?? '').trim() : '';
+}
+
+/** 数字属性：空值/非法值一律当 0，避免 "abc" 天写进缓存 */
+function intAttr(line, key) {
+  const n = Number(attrOf(line, key));
+  return Number.isFinite(n) && n > 0 ? Math.trunc(n) : 0;
+}
+
+/**
+ * 回看元数据：M3U 的 catchup / catchup-source / catchup-days / timeshift。
+ * 允许写在 `#EXTM3U` 头当全局默认（真实源常见），也允许单条覆盖。
+ * 返回 null 表示这一行/这个头没有声明回看，不要无中生有。
+ */
+export function catchupOf(line) {
+  const type = attrOf(line, 'catchup').toLowerCase();
+  const source = attrOf(line, 'catchup-source');
+  const days = intAttr(line, 'catchup-days');
+  const back = intAttr(line, 'catchup-back');
+  const timeshift = intAttr(line, 'timeshift');
+  if (!type && !source && !days && !back && !timeshift) return null;
+  return {
+    type: type || (source ? 'default' : ''),
+    source,
+    days: days || (back ? Math.ceil(back / 24) : 0),
+    back,
+    timeshift
+  };
+}
+
+/** 逐字段覆盖：单条只写 catchup-days 时，类型和模板仍继承头部 */
+function mergeCatchup(base, own) {
+  if (!base) return own;
+  if (!own) return base;
+  return {
+    type: own.type || base.type,
+    source: own.source || base.source,
+    days: own.days || base.days,
+    back: own.back || base.back,
+    timeshift: own.timeshift || base.timeshift
+  };
+}
+
 /** 解析 m3u / m3u8 文本 */
 export function parseM3u(text, { baseUrl = '' } = {}) {
   const lines = String(text || '').split(/\r?\n/);
   const items = [];
   let pending = null;
   let group = '';
+  let defaults = null;
 
   for (const raw of lines) {
     const line = raw.trim();
     if (!line) continue;
 
-    if (/^#EXTM3U/i.test(line)) continue;
+    if (/^#EXTM3U/i.test(line)) {
+      // 头部可以带全局 catchup 默认；没有就保持 null，别给所有台加空壳
+      defaults = catchupOf(line);
+      continue;
+    }
 
     if (/^#EXTINF:/i.test(line)) {
-      const attr = (key) => {
-        const m = new RegExp(`${key}\\s*=\\s*"([^"]*)"`, 'i').exec(line);
-        return m ? m[1].trim() : '';
-      };
+      const attr = (key) => attrOf(line, key);
       const commaIdx = line.lastIndexOf(',');
       const title = commaIdx >= 0 ? line.slice(commaIdx + 1) : '';
       const tvgName = attr('tvg-name');
@@ -78,7 +126,8 @@ export function parseM3u(text, { baseUrl = '' } = {}) {
         name: cleanName(title || tvgName),
         group: attr('group-title'),
         logo: attr('tvg-logo'),
-        tvgId: attr('tvg-id')
+        tvgId: attr('tvg-id'),
+        catchup: mergeCatchup(defaults, catchupOf(line))
       };
       continue;
     }
@@ -98,7 +147,9 @@ export function parseM3u(text, { baseUrl = '' } = {}) {
           name: pending.name || '未命名',
           group: cleanName(pending.group || group || '未分组'),
           url,
-          logo: pending.logo || ''
+          logo: pending.logo || '',
+          tvgId: pending.tvgId || '',
+          catchup: pending.catchup || null
         });
       }
       pending = null;

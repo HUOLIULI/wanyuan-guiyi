@@ -31,6 +31,9 @@ export const RULES = {
   catvod: { forbid: ['server', 'kernel', 'modules', 'adapters', 'repo', 'ai', 'endpoints', 'iptv', 'automation', 'repair'] },
   endpoints: { forbid: ['server', 'kernel', 'modules', 'adapters', 'repo', 'ai', 'catvod', 'iptv', 'automation', 'repair'] },
   iptv: { forbid: ['server', 'kernel', 'modules', 'adapters', 'repo', 'ai', 'catvod', 'endpoints', 'automation', 'repair'] },
+  // 电台是独立能力包：只允许依赖 core 与同层的 IPTV 探测纯函数（复用 HLS/SSRF 判定），
+  // 不得反向依赖 HTTP 层、源仓库、AI/猫源/自动化。radio 的频道存储独立于 iptv/store。
+  radio: { forbid: ['server', 'kernel', 'modules', 'adapters', 'repo', 'ai', 'catvod', 'endpoints', 'automation', 'repair'] },
   automation: { forbid: [] },
   server: { forbid: [] },
   modules: { forbid: ['server'] }

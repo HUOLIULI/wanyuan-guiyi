@@ -29,10 +29,12 @@ export async function importFromUrl({
   headers = {},
   timeout = 20_000,
   dedupe = true,
-  origin = ''
+  origin = '',
+  // 显式局域网/本机场景（自建订阅、自建 TVBox 配置）需要透传；默认仍拦截内网地址。
+  allowPrivate = false
 }) {
   if (!url) throw new AppError(ErrorCode.BAD_REQUEST, '缺少 url', 400);
-  const res = await fetchText(url, { headers, timeout });
+  const res = await fetchText(url, { headers, timeout, allowPrivate: allowPrivate === true });
   const text = res.text;
 
   // 猫源：.md5 只有 32 字节校验值，本体是 302 到的一张「jpg」，进不了注册表，

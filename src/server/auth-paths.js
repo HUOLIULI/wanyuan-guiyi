@@ -30,8 +30,18 @@ export function isAuthFreePath(pathname, moduleWebAlias = false) {
   if (/^\/api\/(?:custom-source|user|admin)(?:\/|$)/.test(pathname) || pathname === '/api/status') return true;
   if (pathname === '/') return true;
   if (pathname === '/admin/fonts' || pathname.startsWith('/admin/fonts/')) return true;
+  // 管理台自托管的播放器脚本：静态资源，不含业务数据，和字体一样免 token。
+  if (pathname === '/admin/hls.min.js') return true;
+  // PWA 的四个静态件：清单、图标、离线页、Service Worker。
+  // 浏览器加载它们时不带页面上的 ?token=（navigator.serviceWorker.register 与
+  // <link rel="manifest"> 都是无凭据子请求），要 token 就等于装不了；
+  // 它们本身只有图标和缓存策略，不含任何源数据，和字体同一性质。
+  if (pathname === '/admin/manifest.webmanifest') return true;
+  if (pathname.startsWith('/admin/pwa/')) return true;
+  if (pathname === '/sw.js') return true;
   if (pathname === '/app' || pathname.startsWith('/app/')) return true;
   if (pathname === '/guide' || pathname === '/guide/') return true;
+  if (pathname === '/status' || pathname === '/status/') return true;
   if (pathname === '/tv' || pathname.startsWith('/tv/')) return true;
   if (pathname === '/cat' || pathname.startsWith('/cat/')) return true;
   return pathname === '/favicon.ico' || pathname === '/healthz';

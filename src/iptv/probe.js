@@ -159,12 +159,13 @@ export async function probeStream(rawUrl, opts = {}) {
   } catch {
     return { ok: false, error: '地址无法解析', ttfb: null, kbps: null, ms: 0, bytes: 0, kind: 'invalid' };
   }
-  // 测速会真的发请求，必须挡住内网，不然管理台能被当成内网扫描器
-  if (isPrivateHost(host)) {
+  const cfg = { ...DEFAULTS, ...opts };
+  // 测速会真的发请求，默认挡住内网，不然管理台能被当成内网扫描器；
+  // 显式 allowPrivate 仅用于隔离配置中的本机电台/HLS 上游验证。
+  if (isPrivateHost(host) && cfg.allowPrivate !== true) {
     return { ok: false, error: '内网地址不测', ttfb: null, kbps: null, ms: 0, bytes: 0, kind: 'private' };
   }
 
-  const cfg = { ...DEFAULTS, ...opts };
   // 第一次取大一点：既用来判类型，也可能就是完整的播放列表
   const first = await pull(url, { ...cfg, sampleBytes: cfg.playlistBytes });
 

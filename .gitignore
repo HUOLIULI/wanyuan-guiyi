@@ -20,6 +20,8 @@ data/
 
 # 运行态配置：每条源都可能带用户的站点、cookie 或播放地址
 config/sources.runtime.json
+config/profiles.json
+config/profiles.json.*
 config/sources.runtime.json.*
 config/health.json
 config/health.json.*
@@ -33,6 +35,10 @@ config/repo.json
 config/repo.json.*
 config/iptv.json
 config/iptv.json.*
+config/access.jsonl
+config/access.jsonl.*
+config/t4-last-good.json
+config/t4-last-good.json.*
 config/subscriptions.json
 config/subscriptions.json.*
 config/endpoints.json
@@ -61,6 +67,7 @@ config/automation.json
 config/metrics-history.jsonl
 config/audit.jsonl*
 config/ai-queue.json*
+config/ai-classify-pending.json*
 config/ai-skills.json*
 config/repo-staging.json*
 config/repo-snapshots/
@@ -68,3 +75,7 @@ config/repo-journal.json*
 config/repo-journal.snapshot.json*
 config/catvod*.json
 config/*.bak
+
+# 验收 / 审计证据：四轮验证的截图与 JSON 只留在本机，不进 Git
+audit-stage3/
+.verify/

@@ -1,0 +1,119 @@
+/* ── 触摸热区（390px 实机验收补丁，scripts/verify-touch-390.mjs 量出来的） ──
+ * 桌面基线是 32px 高按钮、34px 输入框、18px 主题色点，手指点不准；
+ * 50-mobile.css 里又用 id / 后代选择器把一部分按钮压到 28–34px。
+ * 这里只在窄屏（或触摸设备）把热区抬到 40px+，桌面视觉一行不改。
+ * 用 !important 是因为要压过 50-mobile.css 里的 #id 与 .ws-actions .btn 这类高优先级规则。 */
+@media (max-width: 640px), (pointer: coarse) {
+  .btn,
+  a.btn,
+  select.btn,
+  button:not(.skin-dot) {
+    min-height: 40px !important;
+  }
+  button.btn,
+  a.btn,
+  select.btn {
+    min-height: 44px !important;
+    padding: 10px 14px;
+  }
+  input:not([type='checkbox']):not([type='radio']):not([type='hidden']):not([type='file']),
+  select,
+  textarea {
+    min-height: 40px !important;
+  }
+  /* 主题色点：可视圆点仍是 18px，热区用 padding + background-clip 撑到 40px，
+     这样顶栏不会被六个大圆点挤爆。 */
+  .skin-dot,
+  .mobile-skin .skin-dot {
+    width: 40px !important;
+    height: 40px !important;
+    padding: 11px !important;
+    background-clip: content-box !important;
+    border-radius: 50% !important;
+  }
+  .skin-dot.on,
+  .mobile-skin .skin-dot.on {
+    box-shadow: none !important;
+    outline: 2px solid var(--sk-acc);
+    outline-offset: -3px;
+  }
+  .skin-switch,
+  .mobile-skin {
+    gap: 0 !important;
+    padding: 0 2px !important;
+  }
+  /* 表内一行多个操作用按钮：窄屏保底高度，避免被压成 26px 的细条 */
+  td .btn,
+  .l-act .btn,
+  .row .btn {
+    min-height: 40px !important;
+  }
+  /* 勾选框：系统控件 13–17px 手指点不准，抬到 WCAG 2.5.8 的 24px 下限 */
+  input[type='checkbox'],
+  input[type='radio'] {
+    width: 24px !important;
+    height: 24px !important;
+    min-height: 24px !important;
+  }
+  /* 开关型勾选框（label.sw 包一层）：控件本身已 24px，外层 label 只有 19px，
+     点 label 的空白处也会切换，所以外层盒子同样抬到 24px 以上 */
+  label.sw,
+  .row.chk,
+  label.chk {
+    min-height: 24px !important;
+    min-width: 24px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+  }
+  /* 备用地址这类独立链接：不是行内文字，必须自己撑出可点高度 */
+  .api-alt a {
+    display: inline-flex !important;
+    align-items: center !important;
+    min-height: 32px !important;
+    padding: 0 6px !important;
+  }
+  /* 频道拖拽手柄：桌面是 22px 的细条，触摸下必须能整指按住 */
+  .ch-grip {
+    min-width: 40px !important;
+    min-height: 40px !important;
+    padding: 6px !important;
+    font-size: 18px !important;
+  }
+  /* 关闭 / 收起 这类文字链接给足纵向可点范围 */
+  .panel h3 a,
+  .logtop a {
+    display: inline-block;
+    min-height: 32px;
+    line-height: 32px;
+    padding: 0 6px;
+  }
+  /* EPG 折叠头是 <summary>（不是 button），桌面仅 24px 高，触摸下抬到 40px */
+  #epgPanel > summary {
+    min-height: 40px !important;
+    padding-top: 8px !important;
+    padding-bottom: 8px !important;
+  }
+  /* 播放器 / EPG 弹层的 × ：基础样式宽高都是 28px，通用规则只补了高度，宽度也要到 40px */
+  .tv-player-close {
+    width: 40px !important;
+    height: 40px !important;
+    flex: 0 0 40px;
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+  }
+  /* PWA 引导条的 × 基础是 26.4×26.4（00-base），通用规则只抬了高度，宽度仍不足 40 */
+  .pwa-hint-x {
+    width: 40px !important;
+    height: 40px !important;
+    flex: 0 0 40px;
+  }
+  /* 频道行名称单元格本身是整块播放热区（行内按钮/输入/标签在点击委托里排除）。
+     00-base 把右上角操作钮按 24–28px 紧凑高度设计、名称仅留 30px 顶部；触摸补丁把按钮
+     抬到 44px 后操作行下沿到约 53px，390px 下名称首行与「复制/编辑」重叠，点名称会误触
+     复制（真机探针记录到 click.target=ch-copy、toast=已复制最快线路）。顶部让到 58px。 */
+  #chBody td.l-name {
+    cursor: pointer;
+    padding-top: 58px !important;
+  }
+}

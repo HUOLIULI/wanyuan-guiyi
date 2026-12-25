@@ -1,5 +1,7 @@
 # API 参考
 
+> 适用版本：**v1.3.2**。接口清单与门禁数字以仓库根目录 `metrics.json` 与本文为准。
+
 所有接口默认监听 `127.0.0.1:7788`；手机通过局域网访问时用 `WANYUAN_HOST=0.0.0.0` 并同时设置 `WANYUAN_TOKEN`。`/api/v1` 统一返回 `{ code, msg, data }`，成功时 `code=0`。
 
 配置了 `server.token` 后，**除首页 `/` 外**所有请求都要带以下三种之一：
@@ -229,7 +231,8 @@ curl "$S/play?source=demo-dr3&id=http%3A%2F%2Fcdn%2F1.m3u8&flag=DR3线路"
 | `GET /api/v1/health` | `{ok, sources:[...], uptime, memory}`，含每源 `calls/errors/errorRate/avgMs/cooldownSeconds` |
 | `GET /api/v1/metrics` | 只读运维总览：版本、运行时长、内存、源数、体检/播放统计、同步状态、模块状态；不含 Key/Token/规则 |
 | `GET /api/v1/metrics/history` | 时序指标：`hours`、`limit`；每次读取/定时作业落一行，最多保留 2000 行 |
-| `GET /api/v1/audit` | 审计日志：`limit`、`action`；记录合并、回滚、策略变更等动作，不含 Key/Token |
+| `GET /api/v1/audit` | 审计日志：`limit`、`offset`、`action`、`actor`、`result`、`q`、`since`；返回 `total/rows/actions/actors`，记录合并、回滚、策略变更等动作，不含 Key/Token |
+| `GET /api/v1/audit.csv` | 按同一组过滤导出 CSV，最多 5000 条；管理台「审计记录 → 导出 CSV」使用此接口 |
 | `GET /api/v1/alerts` | 告警配置状态（webhook 脱敏）；`POST /api/v1/alerts/test` 发一条测试告警 |
 | `GET/PUT /api/v1/quality/policy` | 播放闸门策略：`{requirePlayForVideo,allowNeedsParse}`，写 `config/sources.json` 的 `quality` |
 | `POST /api/v1/health/play-probe` | 播放级深检：`{ids,board:"video"\|"read",limit,concurrency}`；只测基础体检通过的音视频源，返回 `{total,ok,fail,skipped,rows}`，结果写回 health 行，不覆盖基础 `ok` |
@@ -371,23 +374,42 @@ curl "$S/play?source=demo-dr3&id=http%3A%2F%2Fcdn%2F1.m3u8&flag=DR3线路"
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/iptv/sources` | 上游清单：`{id,name,url,enabled,kind,lastSync,error,channels,lines,alive,probed,bestKbps,bestTtfb}` |
+| GET | `/iptv/sources` | 上游清单：`{id,name,url,enabled,kind,lastSync,checkedAt,error,failCount,nextRetryAt,backoff,history,channels,lines,alive,probed,bestKbps,bestTtfb}`；`checkedAt` 是最近一次确认上游没变的时间；`history` 只留最近 3 次（`changed/unchanged/failed`），`backoff` 为真时表示仍在失败退避窗口 |
 | POST | `/iptv/sources` | `{url, name?, kind?}` 添加上游并立即拉取；**同地址重复添加 = 刷新** |
-| PATCH | `/iptv/sources/:id` | `{"enabled":false}` 启停；`{"action":"refresh"}` 重拉列表 |
+| POST | `/iptv/sources/:id` | `{"enabled":false}` 启停；`{"action":"refresh"}` 重拉列表；支持 ETag/Last-Modified，304 或内容未变返回 `notModified:true` 且不覆盖频道；上游从 ≥20 条骤减到不足 20% 时返回 502 并保留旧表 |
 | DELETE | `/iptv/sources/:id` | 删除上游，其频道立即从出口消失 |
 | POST | `/iptv/refresh` | 重拉全部启用的上游 |
 | POST | `/iptv/probe` | `{ids?, force?, background?, limit?, concurrency?}` 测速；默认只测超过 6 小时或没测过的 |
 | GET | `/iptv/probe/status` | 后台测速进度：`{running,total,done,ok,dead,startedAt}` |
-| GET | `/iptv/channels` | 合并后的频道表，`source`/`group`/`q`/`only=ok` 可筛；每条带 `lines[].probe` 与 `fastest` |
+| GET | `/iptv/channels` | 合并后的频道表，`source`/`group`/`q`/`only=ok` 可筛；`hidden=1` 连同已隐藏频道一起返回；每条带 `key`/`lines[].probe`/`fastest`/`manual`（是否手动排序）/`tvgId`/`catchup:{type,days,playable}` |
+| POST | `/iptv/channels` | 频道编排：单条 `{key,name?,group?,logo?,order?,hidden?}`，`{key,action:"reset"}` 清覆盖；批量 `{keys:[...],group?/logo?/hidden?}` 或 `{keys,action:"top"|"untop"|"reset"}`。批量不改名、不接 `order`，先校验全部 key 再一次性写入；`top` 会把未选中的旧置顶整体顺延，返回 `reordered`。只改展示层，不碰上游 `items` |
+| POST | `/iptv/channels/catchup` | 按节目起止构造回看地址：`{key,start,end}`（毫秒时间戳），成功 `{key,name,start,end,days,url}`；无 catchup 声明、模板含 `${offset}` 等不支持变量、超出声明天数或 URL 构造失败返回 400 与后端原话 |
+| POST | `/iptv/channels/order` | 手动排序：`{key,beforeKey}` 把频道插到 `beforeKey` 前（`beforeKey` 为空表示末尾）；`{action:"auto"}` 清除全部手动顺序。置顶频道固定最前，不能拖拽也不能作为目标；返回 `{action:"move",moved,from,to,updated}` 或 `{action:"auto",cleared}` |
 | GET | `/iptv/groups` | 分组及计数 |
 | GET | `/iptv/preview` | 出口前若干行预览 |
+
+管理台的频道行「预览」不新增业务接口：它把 `fastest.url` 拼成 `/proxy?url=<encodeURIComponent(url)>&token=<token>`，由既有代理改写 HLS 清单里的相对分片；播放器脚本固定从 `/admin/hls.min.js` 同源加载（免 token 静态资源，CSP 走页面 nonce）。
+
+### 节目单与 EPG
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/iptv/epg` | 节目单源列表与合计：每源带 `priority`（数组顺序即优先级）、`channels`、`programmes`、`checkedAt`、`ageHours`、`stale`、`failCount`、`nextRetryAt`、`backoff`、`history`；顶层带 `enabled`/`stale`/`channels`/`programmes` |
+| POST | `/iptv/epg` | 导入 XMLTV：`{url,name?}`；只接受 http(s)，内网地址被 SSRF 拦截；同一 URL 重复导入等于刷新 |
+| POST | `/iptv/epg/:id` | `{action:"refresh"}` 重拉，支持 ETag/Last-Modified，304 或内容未变返回 `notModified:true` 且不重解析；`{enabled:true/false}` 启停；`{action:"up"\|"down"}` 调整优先级，返回 `{id,moved,from,to,sources}` |
+| DELETE | `/iptv/epg/:id` | 删除源与缓存，频道上的节目单立即消失 |
+| GET | `/iptv/epg/guide` | `name` / `epgId` / `tvgId` 至少一个；返回 `channelId`/`channelName`/`sourceId`/`sourceName`/`candidates`/`programmes`/`now`/`next`/`total` |
+
+刷新口径：`checkedAt` 记录最近一次确认上游没变的时间，`stale` 与「N 小时前」都按它算；304 不会把旧节目数据伪装成刚更新。连续失败按 12h→24h→48h→72h 写 `nextRetryAt`，自动作业跳过 `backoff=true` 的源并报「退避 N」；手动刷新不受限制，成功即清零。
+
+优先级口径：手工 `epgId` 最优先，其次 M3U 的 `tvg-id`，最后按台名归一匹配；同一频道只用「排在最前、且真有节目」的一个源，不在多源间拼接节目表。前面的源没有这个台、或缓存超过 48 小时过期时，才回退后面的新鲜源；全部过期才用旧数据。
 
 ### 播放器出口
 
 | 路径 | 内容 |
 |---|---|
 | `/tv/all.txt` | 全部频道，DIYP / TVBox 口径（`分组,#genre#` + `频道名,地址`） |
-| `/tv/all.m3u` | 全部频道，Kodi / PotPlayer 口径（`#EXTM3U` + `#EXTINF` + `tvg-logo`） |
+| `/tv/all.m3u` | 全部频道，Kodi / PotPlayer 口径（`#EXTM3U` + `#EXTINF` + `tvg-logo`）；源里有的 `tvg-id`/`catchup`/`catchup-days`/`catchup-source` 原样写回 |
 | `/tv/<源id>.txt` / `.m3u` | 单个上游 |
 | `/tv/` | 自带样式的目录页：两个总入口 + 每个上游的频道/线路/可用/速度 |
 
@@ -635,3 +657,42 @@ MV 是聚合源，不是单一 iTunes 试看：
 | POST | `/patrol/once` | `{dryRun:true}` 作为 Patrol 原生参数传给 `runOnce`，**不停用、不清巡检名单、不清连败、不自愈、不删除任何源**；管理台按钮为「试跑巡检（不改源）」。省略或 `false` 才按规则执行 |
 
 `GET /automation` 的 `quarantined` 包含仍带 `quarantined` 标记的条目（含手动启用后残留的旧标记），`enabled` 区分是否仍处于停用状态；放行按钮只处理 `enabled=false` 的条目。
+
+## 15. HLS 代理三模式契约（`/tv/hls.m3u8`）
+
+`GET /tv/hls.m3u8?u=<上游 m3u8>&m=direct|rewrite|full&cache=1|0&e=&s=`
+
+| 模式 | 改写范围 | 带宽 | 分片缓存 | 典型用途 |
+|---|---|---|---|---|
+| `direct` | 全部 URI 给上游绝对地址，不生成任何代理地址 | 不占服务带宽 | 不生效 | 上游无防盗链、客户端能直连 |
+| `rewrite`（默认） | **只**把子播放列表改写成本机代理（`m=rewrite`）；分片 / KEY / MAP / 字幕给绝对地址 | 只过清单 | 不生效 | 多级 m3u8 需要继续改写，又不希望回源分片 |
+| `full` | 清单里 **所有** URI 都改写成本机代理（`m=full`） | 全部分片回源 | **仅此模式生效**（`cache=1` / `segmentCache`） | 上游有防盗链/跨域限制，必须由服务端代取 |
+
+契约由 `test/hls-contract.test.js` 守护（改语义即 test 红）。响应头：
+
+- `x-wanyuan-hls-mode`：本次实际生效的模式（请求 `m=` 优先，否则用 `GET/POST /api/v1/iptv/proxy` 的全局 `mode`）
+- `x-wanyuan-hls-cache`：`HIT` / `MISS`，只在 `full` 且开启缓存时可能 `HIT`
+- 这两个头由 `src/server/iptv.js` 产出、`src/server/app.js` 的 `/tv` 分支透传（此前被丢弃，V49 修）
+
+签名与安全：配置了 `proxySecret` 时，改写出的地址带 `e`（过期秒）与 `s`（HMAC）；非白名单扩展名、私网地址（除显式 `allowPrivate`）、非法协议一律 403，错误消息带 `[host=… reason=…]`。
+
+## 16. CORS 策略（`server.cors` / `cors`）
+
+| 配置值 | 行为 |
+|---|---|
+| 省略 / `"*"` | 默认。所有响应带 `Access-Control-Allow-Origin: *`，保持 DSPlayer/TVBox/网页播放器既有一致行为 |
+| `["https://a.example", "http://127.0.0.1:7788"]` | 命中白名单才回显该来源并加 `Vary: Origin`；未命中不下发 ACAO（浏览器按同源拦）。不回 `Allow-Credentials` |
+| `false` / `"off"` | 完全不下发 CORS 头（只保留预检方法表），供纯同源/反代统一加头场景 |
+
+实现：`src/server/http.js` 的 `normalizeCorsPolicy / configureCors / corsHeaders`；装配在 `src/server/app.js:74`（`server.cors` 优先，回退顶层 `cors`）。测试 `test/cors-policy.test.js`。
+
+## 17. 刷新失败的 4xx 退避策略（订阅 / IPTV / EPG 共用）
+
+| 状态 | 分类 | 连续失败计数 | 下次重试 |
+|---|---|---|---|
+| `404` / `410` | `gone` | **不计** | 不设退避（按 12h 轮次再试一次即可），历史标 `result:"gone"` |
+| `401` / `403` / `429` | `transient` | 计 | **30 分钟短退避**（`SHORT_RETRY_MS`），不升级到 72h |
+| 其它 `4xx`（400/405/422…） | `blocked` | **不计** | 不设退避，等配置修正 |
+| `5xx` / 网络类（状态 0） | 服务故障 | 计 | 12h → 24h → 48h → 72h 封顶 |
+
+4xx 一律**不发**订阅失败告警（`src/core/alerts.js:147` 按 `httpStatus` 拦成 `reason:"client-error"`）。实现：`src/core/refresh-history.js` 的 `clientStatusKind / noteRefresh`；测试 `test/refresh-backoff-4xx.test.js`。

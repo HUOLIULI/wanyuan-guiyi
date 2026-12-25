@@ -2,51 +2,79 @@
  * HTTP 服务：把统一网关、T4 协议、CMS 兼容层、代理挂到同一个端口。
  */
 import http from 'node:http';
+import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { Readable } from 'node:stream';
-import { Router, sendJson, sendJsonStable, sendText, sendBody, parseQuery, baseUrlOf, corsHeaders, checkAuth, authCookie, STABLE_RESPONSE } from './http.js';
+import { Router, sendJson, sendJsonStable, sendText, sendBody, parseQuery, baseUrlOf, corsHeaders, authCandidates, checkAuth, authCookie, STABLE_RESPONSE, configureCors } from './http.js';
 import { registerV1 } from './v1.js';
 import { registerRepo } from './repo.js';
 import { categoryIdOf } from '../core/taxonomy.js';
 import { handleT4, findEntryByKey } from './t4.js';
 import { registerPool } from './pool.js';
-import { registerHealth, untrustedSourceIds, loadHealth, catSearchMissingIds } from './health.js';
+import { registerHealth } from './health.js';
 import { registerIptv, handleTv } from './iptv.js';
 import { registerSubs } from './subs.js';
 import { registerCat, handleCat } from './catvod.js';
 import { registerEndpoints } from './endpoints.js';
 import { registerModules } from './modules.js';
 import { registerAutomation } from './automation.js';
+import { registerBackup } from './backup-routes.js';
+import { RateLimiter, isOutboundPath } from './rate-limit.js';
 import { registerClassScan } from './classes.js';
 import { registerPrune } from './prune.js';
 import { registerPatrol } from './patrol.js';
 import { registerRevive } from './revive.js';
-import { handleExport, buildT4ForRequest } from './export.js';
+import { handleExport, buildT4ForRequest, buildOutletForRequest, exportOptions, buildExportPayload } from './export.js';
 import { registerShells } from './shells.js';
 import { hasLiveChannels } from './live-stats.js';
 import { registerTaxonomy } from './taxonomy.js';
 import { registerMusic } from './music.js';
+import { registerMusicOpen } from './music-open.js';
 import { registerMusicMv } from './music-mv.js';
-import { buildDsConfig, buildSingleConfig, handleSiteApi } from './site-api.js';
+import { buildSingleConfig, handleSiteApi } from './site-api.js';
 import { handleCms } from './cms.js';
 import { handleJddCms, handleJddPlay } from './routes/jdd.js';
 import { handleDuojuCms } from './routes/duoju.js';
 import { handleHgCms, handleHgPlay, hgRiskStatus } from './routes/hongguo.js';
 import { registerJx, handleJxParse } from './routes/jx.js';
 import { registerShelf } from './routes/shelf.js';
+import { registerProfiles } from './routes/profiles.js';
+import { profilePathAllowed, applyProfileScope, profileAllowsEntry } from './profiles.js';
 import { renderIndex } from './admin.js';
 import { renderGuide } from './guide.js';
+import { renderStatus, statusHealth } from './status.js';
 import { readAdminFont } from './admin-assets.js';
 import { APP_HTML, APP_CSS, APP_JS } from './web.js';
 import { AppError, ErrorCode, toErrorPayload } from '../core/errors.js';
+import { auditToCsv } from '../core/audit.js';
 import { isAuthFreePath } from './auth-paths.js';
 import { assertPublicUrl, assertSafeBind } from '../core/http.js';
 import { isPlaylist, rememberBase, recentPlaylistBases, rewritePlaylist } from '../core/hls.js';
 import { proxyTailOf, proxyTokenOf } from '../core/proxy-path.js';
 
+/**
+ * 解析本次请求的凭据：主令牌给全权限，配置档令牌给只读订阅权限。
+ * 不能把配置档令牌直接当主令牌放行，否则它就能进管理 API。
+ */
+export function resolveRequestAuth(ctx, req, url, pathToken = '') {
+  const main = String(ctx.config?.token || '');
+  if (!main) return { ok: true, kind: 'open', token: '' };
+  const candidates = authCandidates(req, url, pathToken);
+  if (candidates.includes(main)) return { ok: true, kind: 'main', token: main };
+  for (const candidate of candidates) {
+    const profile = ctx.profiles?.authenticate?.(candidate);
+    if (profile) return { ok: true, kind: 'profile', profile, token: candidate };
+  }
+  return { ok: false, kind: 'none', token: '' };
+}
+
 export function createServer(ctx) {
   const { config, logger } = ctx;
+  // CORS 策略：server.cors / 顶层 cors，默认 '*' 保持既有壳子兼容。
+  configureCors(config.server?.cors !== undefined ? config.server.cors : config.cors);
   const router = new Router();
+  const quota = Number(config.server?.rateLimitPerMin ?? 600);
+  const rateLimiter = quota > 0 ? new RateLimiter({ limit: quota }) : null;
   registerV1(router, ctx);
   registerRepo(router, ctx);
   registerPool(router, ctx);
@@ -57,6 +85,7 @@ export function createServer(ctx) {
   registerEndpoints(router, ctx);
   registerModules(router, ctx);
   registerAutomation(router, ctx);
+  registerBackup(router, ctx);
   registerClassScan(router, ctx);
   registerPrune(router, ctx);
   registerPatrol(router, ctx);
@@ -64,9 +93,11 @@ export function createServer(ctx) {
   registerShells(router, ctx);
   registerTaxonomy(router, ctx);
   registerMusic(router, ctx);
+  registerMusicOpen(router, ctx);
   registerMusicMv(router);
   registerJx(router, ctx);
   registerShelf(router, ctx);
+  registerProfiles(router, ctx);
   // 模块自己声明的原生路由（/api/v1/modules/<id>/...）。模块在启动时就全部登记，
   // 启用/停用只影响动作能不能跑，不影响路由表 —— 改路由表要重启，那是壳子最烦的事。
   for (const route of ctx.modules?.routes?.() || []) router.add(route.method, route.path, route.handler);
@@ -75,6 +106,24 @@ export function createServer(ctx) {
     const started = Date.now();
     const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
     let pathname = url.pathname.replace(/\/+$/, '') || '/';
+    // 访问日志只记原始路径（密钥段在 AccessLog 内折叠），不记查询串，避免 token 落盘。
+    res.once('finish', () => {
+      // 能归因到单源就记 source id：壳子排障时最想知道「到底哪个源被请求了」。
+      // 只解析已知出口 key，不把任意路径当源名，也不写源地址/token。
+      let sourceId = '';
+      try {
+        sourceId = sourceIdOfPath(ctx.registry, url.pathname);
+      } catch {
+        /* 源表异常不影响访问计数 */
+      }
+      ctx.accessLog?.record?.({
+        method: req.method,
+        path: url.pathname,
+        status: res.statusCode,
+        ms: Date.now() - started,
+        source: sourceId
+      });
+    });
     // 所有出口共用的低风险安全头；CSP 只对管理页下发，避免影响代理/媒体响应。
     res.setHeader('x-content-type-options', 'nosniff');
     res.setHeader('referrer-policy', 'strict-origin-when-cross-origin');
@@ -92,8 +141,25 @@ export function createServer(ctx) {
     // HEAD 与 GET 同路（壳子探测端点存在性时只发 HEAD）
     const isRead = req.method === 'GET' || req.method === 'HEAD';
 
+    // 出口限流只数配置/单源请求；命中后仍按正常路由返回，超限才提前 429。
+    if (isRead && rateLimiter && isOutboundPath(pathname)) {
+      const rl = rateLimiter.hit(req.socket?.remoteAddress || 'unknown');
+      res.setHeader('x-ratelimit-limit', String(rl.limit));
+      res.setHeader('x-ratelimit-remaining', String(rl.remaining));
+      res.setHeader('x-ratelimit-reset', String(Math.ceil(rl.resetAt / 1000)));
+      if (!rl.ok) {
+        res.writeHead(429, {
+          ...corsHeaders(res),
+          'content-type': 'application/json; charset=utf-8',
+          'retry-after': String(rl.retryAfter)
+        });
+        res.end(JSON.stringify({ code: 429, msg: '请求过于频繁，请稍后再试', retryAfter: rl.retryAfter }));
+        return;
+      }
+    }
+
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, corsHeaders());
+      res.writeHead(204, corsHeaders(res));
       res.end();
       return;
     }
@@ -163,9 +229,32 @@ export function createServer(ctx) {
         return false;
       })();
       const authFree = isAuthFreePath(pathname, moduleWebAlias);
-      if (config.token && !authFree && !checkAuth(req, url, config.token, pathToken)) {
+      const auth = resolveRequestAuth(ctx, req, url, pathToken);
+      req.wyAuth = auth;
+      // 免鉴权的纯净出口没有带令牌时，沿用主令牌生成可用的自链接；
+      // 配置档请求必须用配置档自己的令牌，不能把主令牌写进它的配置。
+      const requestToken = auth.kind === 'profile'
+        ? auth.token
+        : (auth.kind === 'main' ? config.token : (ctx.profiles?.publicTokenValue?.() || config.token || ''));
+      if (config.token && !authFree && auth.kind === 'none') {
         throw new AppError(ErrorCode.UNAUTHORIZED, '缺少或错误的访问令牌', 401);
       }
+      // 免鉴权出口本来可以匿名读；但只要请求显式带了令牌，就必须校验通过。
+      // 否则轮换后的旧配置档令牌会静默退回主配置，看着像还有效，还会把主令牌带出去。
+      if (config.token && authFree && auth.kind === 'none' && authCandidates(req, url, pathToken).length) {
+        throw new AppError(ErrorCode.UNAUTHORIZED, '访问令牌已失效或错误', 401);
+      }
+      // 配置档令牌是只读订阅凭据：管理 API、写操作、成人出口一律拒绝。
+      if (auth.kind === 'profile' && !profilePathAllowed(req.method, pathname, auth.profile)) {
+        throw new AppError(ErrorCode.FORBIDDEN, '配置档令牌只允许读取 T4 订阅与播放链路', 403);
+      }
+      if (auth.kind === 'profile' && auth.profile?.scope?.live === false && (pathname === '/tv' || pathname.startsWith('/tv/'))) {
+        throw new AppError(ErrorCode.FORBIDDEN, '该配置档未开启直播', 403);
+      }
+      if (auth.kind === 'profile' && (/adult/i.test(pathname) || String(url.searchParams.get('channel') || '').toLowerCase() === 'adult')) {
+        throw new AppError(ErrorCode.FORBIDDEN, '配置档令牌只能访问纯净出口', 403);
+      }
+      if (auth.kind === 'profile') applyProfileScope(url, auth.profile);
       // 模块前端资源是绝对路径，子请求不带 ?token=：首次带 token 打开 /m/<id>/ 时种同源 Cookie。
       // 只种模块页，不把 token 扩散到全站静态资源；HttpOnly 防脚本读取。
       if (config.token && pathname.startsWith('/m/') && req.method === 'GET'
@@ -188,6 +277,9 @@ export function createServer(ctx) {
       let outletChannel = outletChannelOf(url, pathname);
       // all 出口是「按当下开放情况合并」，圣人没开就退回纯净，绝不因为文件名叫 all 就漏出去
       if (outletChannel === 'all' && !ctx.channels?.isOpen('adult')) outletChannel = 'pure';
+      if (auth.kind === 'profile' && outletChannel !== 'pure') {
+        throw new AppError(ErrorCode.FORBIDDEN, '配置档令牌只能访问纯净出口', 403);
+      }
       const isOutlet =
         pathname === '/t4.json' ||
         pathname === '/t4-adult.json' ||
@@ -208,7 +300,7 @@ export function createServer(ctx) {
 
       // ---- 静态噪音：壳子会反复探 favicon，回 204 免得刷日志 ----
       if (pathname === '/favicon.ico' || pathname === '/healthz') {
-        res.writeHead(204, corsHeaders());
+        res.writeHead(204, corsHeaders(res));
         return res.end();
       }
 
@@ -226,6 +318,15 @@ export function createServer(ctx) {
         return sendText(res, 200, renderGuide(ctx), 'text/html; charset=utf-8');
       }
 
+      // ---- 公开只读状态页：不暴露 token / 源地址，给外部探活和「服务活着吗」用 ----
+      if (isRead && (pathname === '/status' || pathname === '/status/')) {
+        res.setHeader('cache-control', 'no-store');
+        res.setHeader('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+        await statusHealth(ctx);
+        ctx.accessHistory = await ctx.accessLog?.history?.({ days: 7 }).catch(() => null) || null;
+        return sendText(res, 200, renderStatus(ctx), 'text/html; charset=utf-8');
+      }
+
       // ---- 模块自带的网页前端（根路径写死的别名，如 djnode 的 /__jdd）----
       for (const mod of ctx.modules?.modules?.values?.() || []) {
         const alias = String(mod.manifest?.webAlias || '').replace(/\/$/, '');
@@ -239,12 +340,55 @@ export function createServer(ctx) {
       if (isRead && pathname.startsWith('/admin/fonts/')) {
         const font = readAdminFont(pathname.slice('/admin/fonts/'.length));
         if (!font) {
-          res.writeHead(404, corsHeaders());
+          res.writeHead(404, corsHeaders(res));
           return res.end();
         }
         // woff2 文件名带内容哈希，可以长缓存；css 是入口，必须每次回源校验
         res.setHeader('cache-control', pathname.endsWith('.css') ? 'no-cache' : 'public, max-age=31536000, immutable');
         return sendBody(res, 200, font.body, font.type);
+      }
+
+      // ---- 管理台 HLS 预览：随包自托管，页面不需要外网 CDN ----
+      if (isRead && pathname === '/admin/hls.min.js') {
+        const body = readFileSync(new URL('./admin/vendor/hls.min.js', import.meta.url));
+        res.setHeader('cache-control', 'public, max-age=31536000, immutable');
+        return sendBody(res, 200, body, 'text/javascript; charset=utf-8');
+      }
+
+      // ---- PWA：清单 / 图标 / 离线页 / Service Worker ----
+      // 装入桌面后手机就是一个独立 App：图标、启动屏、离线壳都由这几个静态文件决定。
+      // 这里只服务固定名单，不做目录穿透；图标文件名不带哈希，用短缓存 + ETag 由 sendBody 处理。
+      if (isRead && pathname === '/admin/manifest.webmanifest') {
+        const body = readFileSync(new URL('./admin/manifest.webmanifest', import.meta.url));
+        res.setHeader('cache-control', 'no-cache');
+        return sendBody(res, 200, body, 'application/manifest+json; charset=utf-8');
+      }
+      if (isRead && pathname.startsWith('/admin/pwa/')) {
+        const name = pathname.slice('/admin/pwa/'.length);
+        // 白名单：只认下面这几个，避免 ../ 之类的路径被拼进 readFileSync
+        const PWA_FILES = {
+          'icon-192.png': 'image/png',
+          'icon-512.png': 'image/png',
+          'icon-maskable-512.png': 'image/png',
+          'apple-touch-icon.png': 'image/png',
+          'offline.html': 'text/html; charset=utf-8'
+        };
+        const type = PWA_FILES[name];
+        if (!type) {
+          res.writeHead(404, corsHeaders(res));
+          return res.end();
+        }
+        const body = readFileSync(new URL(`./admin/pwa/${name}`, import.meta.url));
+        res.setHeader('cache-control', name.endsWith('.png') ? 'public, max-age=604800' : 'no-cache');
+        return sendBody(res, 200, body, type);
+      }
+      // Service Worker 必须能从根作用域接管（默认只作用于自身目录），
+      // 所以挂在 /sw.js 并用 Service-Worker-Allowed 显式放开到 /。
+      if (isRead && pathname === '/sw.js') {
+        const body = readFileSync(new URL('./admin/sw.js', import.meta.url));
+        res.setHeader('cache-control', 'no-cache');
+        res.setHeader('service-worker-allowed', '/');
+        return sendBody(res, 200, body, 'text/javascript; charset=utf-8');
       }
 
       // ---- 管理页 ----
@@ -290,9 +434,11 @@ export function createServer(ctx) {
       // ---- 导出（裸 JSON，不套 {code,msg,data}）----
       // 页面公告统一读 /api/v1/shells；这里只保留真正给壳子的裸导出。
       if (isRead && pathname.startsWith('/export/') && pathname.endsWith('.json')) {
-        const out = await handleExport(ctx, pathname, url, baseUrlOf(req, config));
+        const out = await handleExport(ctx, pathname, url, baseUrlOf(req, config), requestToken, auth.profile);
         logger?.info('配置导出', { path: pathname, count: out.count, channel: out.channel || 'pure' });
-        return sendJson(res, 200, out.data);
+        res.setHeader('x-wanyuan-cache', out.cacheHit ? 'hit' : 'miss');
+        if (out.stale) res.setHeader('x-wanyuan-stale', '1');
+        return sendJsonStable(res, 200, out.data);
       }
 
       // ---- T4 配置 ----
@@ -304,10 +450,13 @@ export function createServer(ctx) {
           baseUrl: base,
           query: url.searchParams,
           forcedChannel: outletChannel,
-          liveUrl: hasLiveChannels(ctx) ? `${base}/tv/all.txt` : ''
+          token: requestToken,
+          profile: auth.profile,
+          liveUrl: auth.profile?.scope?.live === false || !hasLiveChannels(ctx) ? '' : `${base}/tv/all.txt`
         });
         // 出口配置是壳子高频轮询项：命中/未命中要让排障能看见，但不写进 JSON。
         res.setHeader('x-wanyuan-cache', out.cacheHit ? 'hit' : 'miss');
+        if (out.stale) res.setHeader('x-wanyuan-stale', '1');
         res.setHeader('x-wanyuan-ms', String(Date.now() - started));
         return sendJsonStable(res, 200, out.data);
       }
@@ -317,26 +466,43 @@ export function createServer(ctx) {
         const name = decodeURIComponent(jsonFile[1]).replace(/\.json$/i, '');
         const base = baseUrlOf(req, config);
         const aggregate = name === 'all' || name === 'config' || name === 'index' || name === 'pure' || name === 'adult';
-        const healthRows = (await loadHealth(ctx).catch(() => null))?.sources || {};
-        const opts = {
-          registry: ctx.registry,
-          baseUrl: base,
-          token: config.token,
-          liveUrl: hasLiveChannels(ctx) ? `${base}/tv/all.txt` : '',
-          channel: outletChannel,
-          group: categoryIdOf(url.searchParams.get('cat')),
-          parses: ctx.jx?.t4Parses({ baseUrl: base, token: config.token }) || [],
-          modules: ctx.modules,
-          // 聚合配置与 T4 同步默认闸门；单源配置不排除，否则用户点名单条会拿到空配置。
-          exclude: aggregate && url.searchParams.get('quality') !== 'all'
-            ? await untrustedSourceIds(ctx, { rows: healthRows })
-            : null,
-          // 体检实测搜索 0 条的猫源：只关 searchable，不挡首页/分类。
-          searchOff: catSearchMissingIds(healthRows)
-        };
+        // /json 与 /export 共用同一套筛源/质量/范围，避免 TVBox 成为配置档的旁路。
+        const params = new URLSearchParams(url.searchParams);
+        if (!params.get('group')) {
+          const cat = categoryIdOf(params.get('cat'));
+          if (cat) params.set('group', cat);
+        }
+        const liveUrl = auth.profile?.scope?.live === false || !hasLiveChannels(ctx) ? '' : `${base}/tv/all.txt`;
+        let data;
+        if (aggregate) {
+          const out = await buildOutletForRequest(ctx, 'tvbox', {
+            baseUrl: base,
+            query: params,
+            forcedChannel: outletChannel,
+            liveUrl,
+            token: requestToken,
+            profile: auth.profile
+          });
+          res.setHeader('x-wanyuan-cache', out.cacheHit ? 'hit' : 'miss');
+          if (out.stale) res.setHeader('x-wanyuan-stale', '1');
+          data = out.data;
+        } else {
+          const opts = await exportOptions(ctx, params, {
+            baseUrl: base,
+            forcedChannel: outletChannel,
+            token: requestToken,
+            profile: auth.profile
+          });
+          const entry = findEntryByKey(ctx.registry, name);
+          if (!entry) throw new AppError(ErrorCode.SOURCE_NOT_FOUND, `源不存在：${name}`, 404);
+          if (auth.profile && !profileAllowsEntry(auth.profile, entry)) {
+            throw new AppError(ErrorCode.FORBIDDEN, '该源不在当前配置档范围内', 403);
+          }
+          // 单源配置不排除体检失败，否则用户点名单条会拿到空配置。
+          data = buildSingleConfig({ ...opts, registry: ctx.registry, liveUrl, exclude: null, profile: auth.profile }, name);
+        }
         logger?.info('配置拉取', { path: pathname, ua: req.headers['user-agent'] || '' });
-        const data = aggregate ? buildDsConfig(opts) : buildSingleConfig(opts, name);
-        return sendJson(res, 200, data);
+        return sendJsonStable(res, 200, data);
       }
 
       // ---- 电视源包：DSPlayer「源管理 → 电视源」可直接装这个 JSON ----
@@ -369,7 +535,9 @@ export function createServer(ctx) {
         }
         logger?.info('直播表拉取', { path: pathname, ua: req.headers['user-agent'] || '' });
         const out = await handleTv(ctx, tvName, tvExt, url, baseUrlOf(req, config));
-        return sendText(res, out.status, out.body, out.type);
+        // HLS 代理的响应头（x-wanyuan-hls-cache、Cache-Control、Content-Range 等）必须透传，
+        // 否则播放器拿不到分片范围、排障也看不到缓存命中。
+        return sendText(res, out.status, out.body, out.type, out.headers || {});
       }
 
       // ---- 猫源出口：/cat（目录页）、/cat/all.json、/cat/sites ----
@@ -398,7 +566,7 @@ export function createServer(ctx) {
 
       // ---- drpy-node 形态的单源接口：/api/<key|源名> ----
       if (isRead && siteTarget) {
-        const data = await handleSiteApi(ctx, siteTarget, parseQuery(url), baseUrlOf(req, config));
+        const data = await handleSiteApi(ctx, siteTarget, parseQuery(url), baseUrlOf(req, config), requestToken, auth.profile);
         return sendJson(res, 200, data);
       }
 
@@ -406,8 +574,8 @@ export function createServer(ctx) {
       if (isRead && (pathname === '/proxy' || pathname.startsWith('/proxy/'))) {
         return await proxyRequest(ctx, req, res, url, {
           prefix: `${proxyPrefix}/proxy`,
-          tail: proxyTailOf(pathname, config.token),
-          token: config.token
+          tail: proxyTailOf(pathname, requestToken),
+          token: requestToken
         });
       }
 
@@ -444,13 +612,13 @@ export function createServer(ctx) {
 
       // ---- CMS 兼容（MacCMS 口径：成功必须 code=1，否则壳子当失败） ----
       if (isRead && (pathname === '/api.php/provide/vod' || cmsWithToken)) {
-        const data = await handleCms(ctx, url);
+        const data = await handleCms(ctx, url, { profile: auth.profile, token: requestToken });
         return sendJson(res, 200, { code: 1, msg: '数据列表', ...data });
       }
 
       // ---- T4 源端点：/t4/<key> 或 /t4/<token>/<key> ----
       if (isRead && t4Key) {
-        const data = await handleT4(ctx, t4Key, parseQuery(url), baseUrlOf(req, config));
+        const data = await handleT4(ctx, t4Key, parseQuery(url), baseUrlOf(req, config), requestToken, auth.profile);
         return sendJson(res, 200, data);
       }
 
@@ -460,7 +628,7 @@ export function createServer(ctx) {
         if (!entry) throw new AppError(ErrorCode.SOURCE_NOT_FOUND, `源不存在：${novelKey}`, 404);
         const target = url.searchParams.get('f') || url.searchParams.get('url') || '';
         if (!target) throw new AppError(ErrorCode.BAD_REQUEST, '缺少 f（章节地址）', 400);
-        const content = await ctx.gateway.content(entry.id, { id: target, chapterUrl: target });
+        const content = await ctx.gateway.content(entry.id, { id: target, chapterUrl: target }, { token: requestToken });
         if (content.type === 'image') {
           return sendText(res, 200, (content.images || []).join('\n'), 'text/plain; charset=utf-8');
         }
@@ -472,10 +640,27 @@ export function createServer(ctx) {
         return sendText(res, 200, body, 'text/plain; charset=utf-8');
       }
 
+      if (isRead && pathname === '/api/v1/audit.csv') {
+        const limit = Math.min(5000, Math.max(1, Number(url.searchParams.get('limit')) || 1000));
+        const data = await ctx.audit?.list({
+          limit,
+          offset: Number(url.searchParams.get('offset')) || 0,
+          action: url.searchParams.get('action') || '',
+          actor: url.searchParams.get('actor') || '',
+          result: url.searchParams.get('result') || '',
+          q: url.searchParams.get('q') || '',
+          since: url.searchParams.get('since') || 0
+        }) || { rows: [] };
+        res.setHeader('content-disposition', 'attachment; filename="wanyuan-audit.csv"');
+        return sendText(res, 200, `\ufeff${auditToCsv(data.rows)}`, 'text/csv; charset=utf-8');
+      }
+
       // ---- 统一 API ----
       const matched = router.match(isRead ? 'GET' : req.method, pathname);
       if (matched) {
         const data = await matched.route.handler(req, url, matched.params);
+        // 个别路由（如音乐 scheme 唤起页）自行写 HTML 响应；handler 结束即跳过统一 JSON 信封。
+        if (res.writableEnded) return;
         // 大表接口可在返回值上挂稳定信封，避免每次请求重新 stringify/gzip。
         if (data && typeof data === 'object' && data[STABLE_RESPONSE]) {
           return sendJsonStable(res, 200, data[STABLE_RESPONSE]);
@@ -663,7 +848,7 @@ async function proxyRequest(ctx, req, res, url, { prefix = '/proxy', tail = '', 
     });
     const out = Buffer.from(body, 'utf8');
     res.writeHead(200, {
-      ...corsHeaders(),
+      ...corsHeaders(res),
       'Content-Type': 'application/vnd.apple.mpegurl',
       'Content-Length': out.length,
       'Cache-Control': 'no-cache'
@@ -701,7 +886,7 @@ async function proxyRequest(ctx, req, res, url, { prefix = '/proxy', tail = '', 
     headers: { ...mediaHeaders, ...(req.headers.range ? { Range: req.headers.range } : {}) }
   });
   const outHeaders = {
-    ...corsHeaders(),
+    ...corsHeaders(res),
     'Content-Type': upstream.headers.get('content-type') || 'application/octet-stream',
     'Cache-Control': 'public, max-age=3600',
     'Accept-Ranges': upstream.headers.get('accept-ranges') || 'bytes'
@@ -723,7 +908,7 @@ async function proxyRequest(ctx, req, res, url, { prefix = '/proxy', tail = '', 
     done = true;
     ctx.logger?.debug?.('媒体流中断', { target, err: err?.message });
     body.destroy();
-    if (!res.headersSent) res.writeHead(502, corsHeaders());
+    if (!res.headersSent) res.writeHead(502, corsHeaders(res));
     res.destroy();
   };
   body.on('error', bail);
@@ -775,7 +960,7 @@ async function fetchMediaChecked(target, { method = 'GET', headers = {}, timeout
 
 function sendBufferCached(res, buffer, contentType) {
   res.writeHead(200, {
-    ...corsHeaders(),
+    ...corsHeaders(res),
     'Content-Type': contentType,
     'Content-Length': buffer.length,
     'Cache-Control': 'public, max-age=86400'
@@ -812,6 +997,25 @@ export function startServer(ctx) {
       resolve(server);
     });
   });
+}
+
+
+/**
+ * 把出口路径映射到源 id，用于访问日志归因。
+ * 只认 /t4、/api、/novel 三类单源出口；/api/v1 与配置文件出口不归因。
+ */
+export function sourceIdOfPath(registry, pathname = '') {
+  const m = /^\/(t4|api|novel)\/(.+)$/.exec(String(pathname || ''));
+  if (!m) return '';
+  if (m[1] === 'api' && /^v1(?:[./]|$)/i.test(m[2])) return '';
+  const segments = m[2].split('/').filter(Boolean).slice(0, 2);
+  for (const seg of segments) {
+    let key = seg;
+    try { key = decodeURIComponent(seg); } catch { /* keep raw */ }
+    const entry = findEntryByKey(registry, key);
+    if (entry) return entry.id;
+  }
+  return '';
 }
 
 

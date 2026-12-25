@@ -25,7 +25,14 @@ export function registerSubs(router, ctx) {
     const body = await readJsonBody(req);
     const m = need();
     try {
-      return await m.add({ url: body.url, name: body.name, board: body.board });
+      // enabled 不能被丢掉：新建时就标成停用的订阅（常见于先登记、稍后再开）
+      // 若被静默改成启用，定时刷新会立刻开跑并推高失败告警。
+      return await m.add({
+        url: body.url,
+        name: body.name,
+        board: body.board,
+        enabled: body.enabled !== false
+      });
     } catch (e) {
       throw new AppError(ErrorCode.BAD_REQUEST, e.message, 400);
     }

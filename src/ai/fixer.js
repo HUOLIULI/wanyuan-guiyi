@@ -6,7 +6,7 @@
  *   → 落盘入库（registry + gateway 失效重建）
  *   → 沉淀技能（SkillBook 记录本次补丁，供同站/同类站点复用）
  */
-import { hostLabel } from '../core/http.js';
+import { hostLabel, HttpClient } from '../core/http.js';
 import { AppError, ErrorCode } from '../core/errors.js';
 import { probeEntry } from '../repo/probe.js';
 import { isJsonRule, normalizeRule } from '../adapters/json-rule/rules.js';
@@ -85,7 +85,7 @@ export function jsonRuleProbePasses(probe = {}, before = {}) {
  * 修一条 json-rule：把当前规则、失败阶段、真实 HTML 交给模型，
  * 每轮都用 probeEntry 真跑一遍；只有真的恢复才写回，不拿“模型说修好了”当结果。
  */
-async function fixJsonRule({ entry, before, triage, registry, gateway, config = {}, keyword = '测试', dryRun = false, logger = null } = {}) {
+async function fixJsonRule({ entry, before, triage, registry, gateway, config = {}, keyword = '测试', dryRun = false, logger = null, client = null } = {}) {
   const raw = normalizeRule(entry?.raw || {});
   if (!isJsonRule(raw)) {
     return { ok: false, changed: false, cause: Cause.SOURCE, reason: '不是可识别的采集规则 JSON', before, triage, patch: null };
@@ -101,6 +101,8 @@ async function fixJsonRule({ entry, before, triage, registry, gateway, config = 
     return { ok: false, changed: false, cause: Cause.SOURCE, reason: '没有拿到失败页面的 HTML 样本，不能盲改规则', before, triage, patch: null };
   }
 
+  // 修源内部也要能被限制在公网：自检走 config，分诊/重建走注入的 client。
+  const probeOpts = { config, keyword, deep: true, logger };
   let current = raw;
   let lastProbe = before;
   let lastError = '';
@@ -143,7 +145,7 @@ async function fixJsonRule({ entry, before, triage, registry, gateway, config = 
     }
     const probe = await probeEntry(
       { ...entry, engine: 'json-rule', raw: candidate },
-      { config, keyword, deep: true, logger }
+      probeOpts
     );
     if (jsonRuleProbePasses(probe, before)) {
       const changed = JSON.stringify(candidate) !== JSON.stringify(raw);
@@ -192,16 +194,21 @@ export async function fixSource({
   dryRun = false,
   logger = null,
   client = null,
-  guide = ''
+  guide = '',
+  allowPrivate = true
 } = {}) {
   if (!entry) throw new AppError(ErrorCode.BAD_REQUEST, '缺少源', 400);
   const engine = String(entry.engine || '');
   if (!engine.startsWith('legado') && engine !== 'json-rule') {
-    throw new AppError(ErrorCode.UNSUPPORTED, `当前只支持修复 Legado 书源/订阅源与采集规则 JSON，收到 ${engine || '未知引擎'}`, 400);
+    throw new AppError(ErrorCode.UNSUPPORTED, `当前只支持修复 Legado 书源/订阅源与采集规则 JSON；猫源（${engine || 'catvod'}）只能走宿主级修复（重下 bundle/刷新站点/重启/已知补丁），请调用 POST /api/v1/sources/:id/repair-catvod`, 400);
   }
 
   const raw = entry.raw || {};
-  const before = await diagnoseSource(entry, { config, keyword, logger });
+  // client 自己声明禁止私网时，以 client 为准；否则用显式 allowPrivate。
+  const guard = allowPrivate === false || client?.allowPrivate === false;
+  const safeConfig = guard && config.allowPrivate !== false ? { ...config, allowPrivate: false } : config;
+  const outbound = client || (guard ? new HttpClient({ timeout: 15_000, logger, allowPrivate: false }) : null);
+  const before = await diagnoseSource(entry, { config: safeConfig, keyword, logger });
   if (!before.failing.length) {
     return { ok: true, changed: false, reason: '源当前可用，无需修复', before, patch: null };
   }
@@ -212,8 +219,8 @@ export async function fixSource({
     probe: before,
     failing: before.failing,
     keyword,
-    config,
-    client,
+    config: safeConfig,
+    client: outbound,
     logger
   });
   if (!before.htmlSample && triage.htmlSample) before.htmlSample = triage.htmlSample;
@@ -236,7 +243,7 @@ export async function fixSource({
   }
 
   if (engine === 'json-rule') {
-    return fixJsonRule({ entry, before, triage, registry, gateway, config, keyword, dryRun, logger });
+    return fixJsonRule({ entry, before, triage, registry, gateway, config: safeConfig, keyword, dryRun, logger, client: outbound });
   }
 
   const siteUrl = raw.bookSourceUrl || raw.rssSourceUrl || entry.url || entry.file || '';
@@ -252,7 +259,7 @@ export async function fixSource({
       mediaType: entry.mediaType || 'novel',
       keyword,
       verify: false,
-      client,
+      client: outbound,
       logger,
       skills
     });
@@ -267,7 +274,7 @@ export async function fixSource({
   // 搜索路径迁移时，triage 已经验证过新入口能出列表；原 searchUrl 虽然“格式可用”，
   // 但实际 404。这里必须让迁移入口覆盖旧值，否则重建规则还是拿旧 404 地址去验。
   if (triage.searchUrl) merged.searchUrl = triage.searchUrl;
-  let verify = await verifySource(merged, { keyword });
+  let verify = await verifySource(merged, { keyword, allowPrivate: !guard });
 
   // 启发式仍不过，交给 LLM 兜底：最多两轮，第二轮带上第一轮失败原因和步骤，
   // 让它改「真正没过的能力」，而不是重复同一版补丁。两轮都不过就不写回。
@@ -284,7 +291,7 @@ export async function fixSource({
       const patched = await aiPatch(merged, {
         before: { ...before, htmlSample: before.htmlSample || triage.htmlSample || '' },
         rebuilt: rebuilt.source,
-        config,
+        config: safeConfig,
         keyword,
         guide,
         attempt,
@@ -303,7 +310,7 @@ export async function fixSource({
       }
       aiAttempts = attempt;
       const candidate = mergeRules(merged, patched.patch);
-      const second = await verifySource(candidate, { keyword });
+      const second = await verifySource(candidate, { keyword, allowPrivate: !guard });
       if (second.ok) {
         merged = candidate;
         verify = second;

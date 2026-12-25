@@ -94,15 +94,20 @@ export async function fetchText(input, {
   maxRedirects = 5,
   acceptHttpErrors = false,
   // 只给测试注入：lookup 模拟 DNS，fetchImpl 模拟上游响应；业务调用不传。
+  // allowPrivate 仅用于显式局域网/本机测试场景，默认仍拦截内网地址。
   lookup = null,
-  fetchImpl = fetch
+  fetchImpl = fetch,
+  allowPrivate = false
 } = {}) {
   let current = String(input || '').trim();
   let requestHeaders = sanitizeHeaders({ 'User-Agent': 'Mozilla/5.0 wanyuan/1.0', ...(headers || {}) });
   let redirects = 0;
 
   while (true) {
-    const target = await assertPublicUrl(current, lookup ? { lookup } : undefined);
+    const target = await assertPublicUrl(current, {
+      ...(lookup ? { lookup } : {}),
+      allowPrivate: allowPrivate === true
+    });
     let res;
     try {
       res = await fetchImpl(target, {

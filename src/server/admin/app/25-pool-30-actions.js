@@ -156,15 +156,16 @@
     var title = $('#poolDetailTitle'), sub = $('#poolDetailSub'), dot = $('#poolDetailDot');
     var body = $('#poolDetailBody'), acts = $('#poolDetailActs');
     if (!title || !body || !acts) return;
-    title.textContent = '疑似同名源';
+    title.textContent = '疑似重复源';
     sub.textContent = (r.totalGroups || 0) + ' 组 / ' + (r.totalSources || 0) + ' 条';
     dot.textContent = '合';
     body.replaceChildren(); acts.replaceChildren();
     var groups = (r.groups || []).slice(0, 12);
-    if (!groups.length) body.append(el('p', { class: 'hint', text: '没有发现疑似同名源' }));
+    if (!groups.length) body.append(el('p', { class: 'hint', text: '没有发现疑似重复源' }));
     groups.forEach(function(g, gi){
       var card = el('div', { class: 'pd-rows', style: 'margin-bottom:12px' });
-      card.append(el('div', { class: 'pd-k', text: (gi + 1) + '. ' + (g.name || g.key) + ' · ' + g.count + ' 条' }));
+      var why = g.reason === 'site' ? '同站' : g.reason === 'name' ? '同名' : '同站+同名';
+      card.append(el('div', { class: 'pd-k', text: (gi + 1) + '. ' + (g.name || g.key) + ' · ' + g.count + ' 条 · ' + why }));
       g.items.forEach(function(it, i){
         var radio = el('input', { type: 'radio', name: 'dup-' + gi, value: it.id });
         if (i === 0) radio.checked = true;
@@ -258,7 +259,7 @@
       busy(dedupe, true);
       api('/api/v1/pool/duplicates?min=2').then(function(r){
         log('语义查重', r);
-        toast(r.totalGroups ? '发现 ' + r.totalGroups + ' 组疑似同名，逐组选主源合并' : '没有发现疑似同名源');
+        toast(r.totalGroups ? '发现 ' + r.totalGroups + ' 组疑似重复，逐组选主源合并' : '没有发现疑似重复源');
         if (r.totalGroups) showDuplicates(r);
       }).catch(fail).finally(function(){ busy(dedupe, false); });
     });

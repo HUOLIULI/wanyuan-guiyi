@@ -23,13 +23,24 @@ import { slug } from '../../core/registry.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HOST = path.join(__dirname, 'host.py');
 
+/**
+ * Python 源码缓存目录：跟随 `config.pythonCacheDir` → `config.configDir` → `config`。
+ * 早期版本写死 `path.resolve('config/.cache/python')`，用 `WANYUAN_CONFIG` 隔离运行时会
+ * 把缓存落进当前工作目录（绿色包内），污染包体。
+ */
+export function resolvePythonCacheDir(config = {}) {
+  if (config.pythonCacheDir) return path.resolve(String(config.pythonCacheDir));
+  const base = config.configDir ? String(config.configDir) : 'config';
+  return path.resolve(base, '.cache/python');
+}
+
 export class PythonAdapter extends BaseAdapter {
   async init() {
     const code = await this.#loadCode();
     if (!code) throw new AppError(ErrorCode.BAD_REQUEST, `Python 源 ${this.id} 缺少源码`, 400);
 
     this.meta = parsePyMeta(code);
-    const dir = this.config.pythonCacheDir || path.resolve('config/.cache/python');
+    const dir = resolvePythonCacheDir(this.config);
     await fs.mkdir(dir, { recursive: true });
     this.file = path.join(dir, `${slug(this.id)}.py`);
     await fs.writeFile(this.file, code, 'utf8');

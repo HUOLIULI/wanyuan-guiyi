@@ -1,5 +1,6 @@
 /** 源管理相关接口：清单、分类视角、导入、批量、单源运维。 */
 import { parseQuery, readJsonBody, attachStable } from '../http.js';
+import path from 'node:path';
 import { hostLabel } from '../../core/http.js';
 import { AppError, ErrorCode } from '../../core/errors.js';
 import { boardOf, safeLocalSourceFile } from '../../core/registry.js';
@@ -9,9 +10,12 @@ import { preview as previewIntake, commit as commitIntake } from '../../core/int
 import { PreviewPlanStore } from '../../core/intake/plan-store.js';
 import { loadHealth, healthStamp, diagSource, recordHealthProbe, probeVerdict } from '../health.js';
 import { ctxId, registryId } from '../cache-key.js';
-import { pMap } from '../../repo/probe.js';
+import { pMap, prepareEntry } from '../../repo/probe.js';
+import { identityOf } from '../../repo/identity.js';
 import { bulkPatch } from '../bulk.js';
 import { loginPageOf } from '../pool.js';
+import { templateCards, buildFromTemplate, parseSeedList, expandSeedList, exportSeedList, normalizeUrl, SeedError } from '../../core/seed-list.js';
+import { fetchText } from '../../core/safe-fetch.js';
 import { repairContent, repairToc, rollbackRepair } from '../../repair/toc.js';
 import { t4KeyOf } from '../t4.js';
 import { qualityLabel, qualityOf } from '../../core/quality.js';
@@ -26,8 +30,12 @@ const SOURCES_CACHE = new Map();
 
 export function registerSourceRoutes(router, ctx) {
   const { registry, gateway, config, logger } = ctx;
-  // 预览快照只在内存里活 15 分钟：确认入库必须回到用户看过的那一份。
-  const previewPlans = new PreviewPlanStore();
+  // 预览快照默认只在内存里活 15 分钟；配置了 configDir 时额外落 config/intake-plans.json，
+  // 进程重启后未过期的 planId 仍可提交。不传 file 时保持纯内存（旧调用方/单测）。
+  const previewPlans = new PreviewPlanStore({
+    file: ctx.configDir ? path.join(ctx.configDir, 'intake-plans.json') : '',
+    logger: ctx.logger || null
+  });
 
   // 单条和批量翻页探测共用：探测成功才落 paging，失败不写，交给调用方决定是否记 pagingTried。
   async function savePaging(entry, result) {
@@ -141,6 +149,8 @@ export function registerSourceRoutes(router, ctx) {
     if (body.payload === undefined && !body.urls && !body.text) {
       throw new AppError(ErrorCode.BAD_REQUEST, '需要 payload / urls / text 之一', 400);
     }
+    // 等磁盘快照加载完，避免重启后立刻预览/提交时漏掉历史 planId。
+    await previewPlans.ready;
     const plan = await previewIntake({
       registry,
       payload: body.payload,
@@ -149,12 +159,28 @@ export function registerSourceRoutes(router, ctx) {
       origin: body.origin || 'preview'
     });
     const saved = previewPlans.put({ items: plan.items, summary: plan.summary, errors: plan.errors });
+    // 响应前确保快照已落盘；写盘失败只记日志，不影响本次预览结果（内存里仍可提交）。
+    await previewPlans.flush().catch(() => {});
+
+    // 制源预览同时进 repo 候选表（与上游同步共用指纹/晋级语义）。
+    // 仓库未启用或落库异常都不能让已经成功的预览变成 500：错误显式放进 candidates.error。
+    let candidates = null;
+    if (ctx.repo?.recordIntakePreview) {
+      try {
+        candidates = await ctx.repo.recordIntakePreview({ planId: saved.id, items: plan.items });
+      } catch (err) {
+        ctx.logger?.warn?.('制源候选落库失败', { planId: saved.id, err: err.message });
+        candidates = { error: err.message };
+      }
+    }
+
     return {
       planId: saved.id,
       expiresAt: saved.expiresAt,
       summary: plan.summary,
       items: plan.items.map(({ entry, ...rest }) => rest),
-      errors: plan.errors
+      errors: plan.errors,
+      candidates
     };
   });
 
@@ -207,9 +233,193 @@ export function registerSourceRoutes(router, ctx) {
       probeTimeout: Number(body.probeTimeout) || 8000,
       dropDead: body.dropDead === true
     });
-    // 成功入库后作废计划；失败时保留，用户可修完再点一次，不必重新预览。
-    if (planId) previewPlans.delete(planId);
+
+    // 用 planId 入库成功：按最终注册源的指纹回写候选 imported/sourceId。
+    // 被 dropDead 真删的源不在 result.sources 之外，这里再用 droppedIds 排除一次。
+    if (planId && ctx.repo?.markIntakeImported) {
+      const dropped = new Set(result.probe?.droppedIds || []);
+      const rows = (result.sources || [])
+        .filter((s) => s?.id && !dropped.has(s.id))
+        .map((s) => {
+          let fp = '';
+          const registered = registry.get(s.id);
+          if (registered) {
+            try {
+              fp = identityOf(prepareEntry(registered)).fp;
+            } catch {
+              fp = '';
+            }
+          }
+          return { fp, sourceId: s.id, cardId: s.id };
+        });
+      try {
+        await ctx.repo.markIntakeImported(planId, rows);
+      } catch (err) {
+        // 源已经入库，候选回写失败只影响仓库状态，不能让整批结果变成失败。
+        ctx.logger?.warn?.('制源候选入库回写失败', { planId, err: err.message });
+      }
+    }
+
+    // 成功入库后作废计划并落盘；失败时保留，用户可修完再点一次，不必重新预览。
+    if (planId) {
+      previewPlans.delete(planId);
+      await previewPlans.flush().catch(() => {});
+    }
     return { ...result, summary: plan.summary, items: cards, errors: plan.errors };
+  });
+
+  // —— 种子清单：内置模板 + 一键导入一批 ——
+  // 模板只描述「形态」（苹果CMS / TVBox / Legado / m3u …），不含任何具体第三方站点地址。
+
+  /** 清单来源三选一：text 原文 / list 已解析对象 / url 清单地址。 */
+  async function seedsFrom(body) {
+    if (body.list && typeof body.list === 'object') return body.list;
+    if (body.url) {
+      const target = normalizeUrl(body.url);
+      if (!target) throw new AppError(ErrorCode.BAD_REQUEST, '清单地址不是合法的 http(s) 地址', 400);
+      let res;
+      try {
+        res = await fetchText(target, {
+          timeout: Math.min(Math.max(Number(body.timeout) || 10_000, 1_000), 20_000),
+          maxBytes: 512 * 1024
+        });
+      } catch (err) {
+        // 拉清单失败要说清是上游问题还是地址被安全出口拦了，别糊成 500。
+        throw new AppError(ErrorCode.UPSTREAM_HTTP, `清单拉取失败：${err.message}`, 502);
+      }
+      return { ...parseSeedList(res.text), source: res.url };
+    }
+    return parseSeedList(body.text || '');
+  }
+
+  function seedFail(err) {
+    if (err instanceof SeedError) return new AppError(ErrorCode.BAD_REQUEST, err.message, 400);
+    return err;
+  }
+
+  router.get('/api/v1/seeds/templates', () => ({ templates: templateCards() }));
+
+  // 展开：只算地址，不入库。前端「生成地址」与「清单预检」都用它。
+  router.post('/api/v1/seeds/expand', async (req) => {
+    const body = await readJsonBody(req);
+    if (body.template) {
+      try {
+        const built = buildFromTemplate(body.template, body.params || {});
+        return { template: built.template, urls: built.urls || [], text: built.text || '' };
+      } catch (err) {
+        throw seedFail(err);
+      }
+    }
+    try {
+      const list = await seedsFrom(body);
+      const out = expandSeedList(list);
+      return { name: list.name || '', source: list.source || '', ...out };
+    } catch (err) {
+      throw seedFail(err);
+    }
+  });
+
+  // 一键导入一批：默认 dryRun（只预览），传 dryRun:false 才真入库。
+  router.post('/api/v1/seeds/import', async (req) => {
+    const body = await readJsonBody(req);
+    let list;
+    try {
+      list = await seedsFrom(body);
+    } catch (err) {
+      throw seedFail(err);
+    }
+    const expanded = expandSeedList(list);
+    if (!expanded.text) {
+      return {
+        dryRun: body.dryRun !== false,
+        expanded: expanded.summary,
+        duplicates: expanded.duplicates,
+        errors: expanded.errors,
+        summary: { total: 0, duplicates: 0, failed: expanded.errors.length },
+        items: []
+      };
+    }
+    const plan = await previewIntake({ registry, text: expanded.text, origin: 'seeds' });
+    const cards = plan.items.map(({ entry, ...rest }) => rest);
+    if (body.dryRun !== false) {
+      return {
+        dryRun: true,
+        planId: '',
+        expanded: expanded.summary,
+        duplicates: expanded.duplicates,
+        errors: [...expanded.errors, ...(plan.errors || [])],
+        summary: plan.summary,
+        items: cards
+      };
+    }
+    const result = await commitIntake(plan.items, {
+      registry,
+      gateway,
+      probe: body.probe === true,
+      probeTimeout: Number(body.probeTimeout) || 8000,
+      dropDead: body.dropDead === true
+    });
+    ctx.logger?.info?.('种子清单一键导入', {
+      expanded: expanded.summary.expanded,
+      added: result.count,
+      duplicated: result.duplicated
+    });
+    return {
+      dryRun: false,
+      expanded: expanded.summary,
+      duplicates: expanded.duplicates,
+      errors: [...expanded.errors, ...(plan.errors || [])],
+      summary: plan.summary,
+      items: cards,
+      ...result
+    };
+  });
+
+  // 导出：把当前源池（可按 id / 分组 / 引擎 / 载体筛）导成可再导入的清单。
+  router.post('/api/v1/seeds/export', async (req) => {
+    const body = await readJsonBody(req);
+    const ids = Array.isArray(body.ids) && body.ids.length ? new Set(body.ids.map(String)) : null;
+    const rows = registry
+      .list({ group: body.group || undefined, engine: body.engine || undefined, board: body.board || undefined })
+      .filter((e) => !ids || ids.has(e.id))
+      .map((e) => ({
+        id: e.id,
+        name: e.name,
+        fromUrl: e.fromUrl || e.raw?.api || e.raw?.bookSourceUrl || e.url || '',
+        engine: e.engine
+      }));
+    const list = exportSeedList(rows, { name: body.name || '万源归一 源清单' });
+    return { count: list.items.length, scanned: rows.length, list };
+  });
+
+  // 拉一份清单文本（先看再导入）：给「从地址导入清单」用。
+  router.post('/api/v1/seeds/fetch', async (req) => {
+    const body = await readJsonBody(req);
+    const target = normalizeUrl(body.url);
+    if (!target) throw new AppError(ErrorCode.BAD_REQUEST, '清单地址不是合法的 http(s) 地址', 400);
+    let res;
+    try {
+      res = await fetchText(target, {
+        timeout: Math.min(Math.max(Number(body.timeout) || 10_000, 1_000), 20_000),
+        maxBytes: 512 * 1024
+      });
+    } catch (err) {
+      throw new AppError(ErrorCode.UPSTREAM_HTTP, `清单拉取失败：${err.message}`, 502);
+    }
+    let preview = null;
+    try {
+      preview = expandSeedList(parseSeedList(res.text)).summary;
+    } catch (err) {
+      preview = { total: 0, expanded: 0, duplicates: 0, errors: 1, parseError: err.message };
+    }
+    return {
+      url: res.url,
+      status: res.status,
+      contentType: res.contentType || '',
+      bytes: res.buffer?.length || 0,
+      preview,
+      text: String(res.text || '').slice(0, 64 * 1024)
+    };
   });
 
   // 批量改分类 / 批量启停：分类只认字典，规则与单条 PATCH 一致
@@ -242,7 +452,10 @@ export function registerSourceRoutes(router, ctx) {
         headers: body.headers,
         timeout: body.timeout,
         dedupe: body.dedupe !== false,
-        origin: body.url
+        origin: body.url,
+        // 自建配置常见在局域网里（NAS / 本机 127.0.0.1:port），allowPrivate 必须透传，
+        // 否则「导入本机 TVBox 配置」会被 SSRF 闸门拦成 403；默认仍拦截内网。
+        allowPrivate: ctx.config?.allowPrivate === true || ctx.config?.server?.allowPrivate === true
       });
       // summarize 只数源，猫源不是一个源：把 kind / 实例 id 一并带出去，
       // 否则前端只看到「导入 0 条」，以为失败了

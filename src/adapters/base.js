@@ -58,13 +58,17 @@ export class BaseAdapter {
 
   createClient(opts = {}) {
     const jar = this.cookieJar || (this.cookieJar = new CookieJar());
+    // allowPrivate 有两个入口：verifySource 直接传 ctx.allowPrivate，
+    // 探活/运行态则把开关放在 ctx.config.allowPrivate。取到任意一个 false 都必须生效。
+    const allowPrivate = this.ctx.allowPrivate !== undefined ? this.ctx.allowPrivate : this.config.allowPrivate;
     this.http = new HttpClient({
       headers: opts.headers || this.source.headers || {},
       timeout: opts.timeout || this.source.timeout || 15_000,
       cookieJar: opts.cookieJar || jar,
       concurrentRate: this.source.concurrentRate || '',
       logger: this.logger,
-      sourceId: this.id
+      sourceId: this.id,
+      allowPrivate: allowPrivate !== false
     });
     return this.http;
   }

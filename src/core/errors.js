@@ -27,6 +27,8 @@ export const ErrorCode = {
   UNAUTHORIZED: 'UNAUTHORIZED',
   // 频道闸门：圣人出口没开时用它，管理台/壳子据此区分「没开」和「没源」
   FORBIDDEN: 'FORBIDDEN',
+  // 资源摘要/版本与已信任状态冲突，需要人工确认后才能变更
+  CONFLICT: 'CONFLICT',
   ENGINE_ERROR: 'ENGINE_ERROR',
   INTERNAL: 'INTERNAL'
 };

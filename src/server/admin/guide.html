@@ -97,6 +97,7 @@
       <a href="#play">5. 看书、听歌、看直播</a>
       <a href="#fix">6. 出问题先看这里</a>
       <a href="#safe">7. 安全提醒</a>
+      <a href="#install">8. 装到手机桌面</a>
     </nav>
 
     <main>
@@ -203,6 +204,18 @@ bash install/install.sh</code></pre>
           <li>来源不明的源可能包含恶意地址。导入前先看域名，体检通过也不等于内容合法。</li>
         </ul>
         <div class="note"><b>还找不到答案？</b>包内 <code>使用说明.md</code> 有完整的手册；<code>docs/</code> 里有 API、部署、模块和排障的深入说明。</div>
+      </section>
+
+      <section id="install">
+        <h2>8. 装到手机桌面</h2>
+        <p>管理台自带 PWA 壳：装到桌面后是一个独立 App，有自己的图标，断网时还能打开上一次的页面看一眼，不用每次翻浏览器书签。</p>
+        <div class="grid">
+          <div class="card"><b>Android（Chrome / Edge）</b><p>用 <code>http://电脑IP:__PORT__?pwd=口令</code> 打开管理台，底部会浮出「装到桌面」提示条，点「安装」；也可以走浏览器菜单里的「添加到主屏幕」。</p></div>
+          <div class="card"><b>iPhone / iPad（Safari）</b><p>Safari 没有安装按钮：点底部分享 <code>分享</code> → 「添加到主屏幕」→ 添加。装完从桌面图标打开就是全屏，不再有地址栏。</p></div>
+          <div class="card"><b>电脑（Chrome / Edge）</b><p>地址栏右侧的安装图标，或菜单 →「安装万源归一」。装完是一个独立窗口。</p></div>
+        </div>
+        <p class="short">只有 <code>https</code> 或 <code>localhost / 127.0.0.1</code> 才能装：Service Worker 需要安全上下文。用局域网 IP 走 http 打开时，提示条不会出现，这是浏览器限制，不是页面坏了。安卓手机安装包（arm64）装的是服务本体，和管理台装到桌面是两件事，可以同时用。</p>
+        <div class="note"><b>离线能做什么：</b>能打开控制台外壳、看到上次缓存的页面；读源表、体检、播放这些需要连服务，断网时仍然不可用。缓存策略明确不缓存 <code>/api/</code>、<code>/t4.json</code> 这类接口和出口，避免壳子拿到过期源表。</div>
       </section>
 
       <footer>

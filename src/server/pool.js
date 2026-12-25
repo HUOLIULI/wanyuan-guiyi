@@ -238,6 +238,8 @@ async function buildPoolInner(ctx) {
         scope: 'reg',
         id: entry.id,
         name: entry.name,
+        canonicalId: entry.canonicalId || '',
+        aliases: Array.isArray(entry.aliases) ? entry.aliases : [],
         subtitle: entry.id,
         board,
         kind,

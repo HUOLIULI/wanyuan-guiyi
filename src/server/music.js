@@ -9,6 +9,7 @@
  * LX（Subsonic）仍是主库；这里只负责「LX 没有 / LX 出口挂了」时的多平台补位。
  */
 import { AppError, ErrorCode } from '../core/errors.js';
+import { detectMusicContainerIssue } from '../core/music-open.js';
 
 const SOURCE_NAMES = {
   kuwo: '酷我',
@@ -138,7 +139,7 @@ export function parseSongCards(html) {
   return out;
 }
 
-function streamPathOf(song) {
+export function streamPathOf(song) {
   const q = new URLSearchParams();
   q.set('stream', '1');
   q.set('id', song.id);
@@ -446,6 +447,7 @@ export async function resolveMusicBox(ctx, { name, artist, prefer = DEFAULT_SOUR
     .filter((x) => x.titleHit && x.score > 0)
     .sort((a, b) => b.score - a.score)
     .slice(0, 6);
+  const failed = [];
   for (const { song } of ranked) {
     try {
       const { text } = await boxFetch(ctx, '/inspect', {
@@ -457,13 +459,124 @@ export async function resolveMusicBox(ctx, { name, artist, prefer = DEFAULT_SOUR
       }, INSPECT_TIMEOUT);
       const info = JSON.parse(text);
       if (info && info.valid && info.url) {
+        // 加密容器/不支持格式：不 return，继续下一个候选，把原因累计到最终错误里，
+        // 否则会退化成一句笼统的 MUSIC_NOT_FOUND（V53 缺陷 D2）。
+        try {
+          assertPlayableContainer(info);
+        } catch (err) {
+          failed.push({ source: song.source, code: err.code, reason: err.message });
+          continue;
+        }
         return { ...song, valid: true, bitrate: info.bitrate || '', size: info.size || '', resolvedUrl: info.url };
       }
     } catch {
       /* 单个平台解析失败就试下一个 */
     }
   }
+  if (failed.length) {
+    // 全部候选都因为加密/格式被拒：返回可行动的错误，而不是「没找到」。
+    throw new AppError(failed[0].code, `${failed[0].reason}（已尝试 ${failed.length} 个候选音源）`, 415, { failed });
+  }
   throw new AppError(ErrorCode.NOT_FOUND, '多平台都没有解析到可播地址', 404);
+}
+
+/**
+ * 加密/DRM 容器与不支持格式的「拿到就拒绝」判据。
+ *
+ * 为什么必须在服务端拦：上游 Go 模块对 `.mgg`/`.mflac` 这类酷我加密容器会返回
+ * `valid:true` + 直链 + HTTP 200/206，字节能下载但没有音频魔数，ffprobe/ffmpeg 直接
+ * `Invalid data found`。如果照着 valid 就下发，前端会得到「看起来成功、实际播不了」的
+ * 假可播地址（V45 实测），而歌名兜底还会在第一个加密候选处停止，不再尝试下一个平台。
+ *
+ * 策略：识别到加密容器 → 抛 MUSIC_ENCRYPTED_CONTAINER(415) 让调用方换源；不做任何解密
+ * （DRM/版权边界）。识别到不支持格式 → MUSIC_UNSUPPORTED_FORMAT(415)。
+ */
+function containerIssueOf(info = {}) {
+  const issue = detectMusicContainerIssue({
+    url: info.url,
+    directUrl: info.directUrl,
+    message: info.msg || info.message,
+    ext: info.ext,
+    format: info.format,
+    contentType: info.contentType
+  });
+  return issue;
+}
+
+function assertPlayableContainer(info = {}) {
+  const issue = containerIssueOf(info);
+  if (!issue) return null;
+  const url = String(info.url || info.directUrl || '');
+  if (issue.kind === 'encrypted') {
+    throw new AppError('MUSIC_ENCRYPTED_CONTAINER',
+      `音源返回加密容器（${issue.marker || 'encrypted'}），不做解密，请换音源`, 415, { url, reason: issue.reason });
+  }
+  throw new AppError('MUSIC_UNSUPPORTED_FORMAT',
+    `音源返回不支持的格式（${issue.marker || 'unsupported'}）`, 415, { url, reason: issue.reason });
+}
+
+const COPYRIGHT_HINT_RE = /版权|会员|付费|vip|无权限|无权|未授权|下架|copyright|license|forbidden/i;
+
+/**
+ * 按「音源 + 歌曲 id」解析可播地址。与 resolveMusicBox（按歌名搜索+匹配）互补：
+ * 开放 API 拿到的是稳定 id，不应再靠歌名模糊搜索。
+ * 返回的 streamPath 是本机 musicbox 转发地址（带 Range），directUrl 是上游临时直链。
+ */
+export async function inspectMusicBox(ctx, song = {}) {
+  const source = String(song.source || '').trim().toLowerCase();
+  const id = String(song.id || '').trim();
+  if (!source || !id) throw new AppError(ErrorCode.BAD_REQUEST, '缺少 source 与 id', 400);
+  let extra = song.extra;
+  if (typeof extra === 'string') {
+    try { extra = extra ? JSON.parse(extra) : {}; } catch { extra = {}; }
+  } else if (!extra || typeof extra !== 'object') {
+    extra = {};
+  }
+  const { text } = await boxFetch(ctx, '/inspect', {
+    id,
+    source,
+    name: song.name || song.title || '',
+    artist: song.artist || '',
+    album: song.album || '',
+    extra: JSON.stringify(extra)
+  }, INSPECT_TIMEOUT);
+  let info;
+  try {
+    info = JSON.parse(text);
+  } catch {
+    throw new AppError(ErrorCode.PARSE_ERROR, '音乐源返回了无法解析的播放信息', 502);
+  }
+  if (!info || info.valid !== true || !info.url) {
+    const reason = String(info?.msg || info?.message || '当前音源没有返回可用播放地址');
+    if (COPYRIGHT_HINT_RE.test(reason)) {
+      // 用独立 code，开放接口据此把「无版权/需会员」和「源挂了/超时」分开。
+      throw new AppError('MUSIC_NO_COPYRIGHT', reason, 403);
+    }
+    throw new AppError(ErrorCode.NOT_FOUND, reason, 404);
+  }
+  // valid:true + 加密容器 = 假可播：显式音源路径也拒绝并给 415，由调用方决定是否换源。
+  assertPlayableContainer(info);
+  return {
+    id,
+    source,
+    sourceName: SOURCE_NAMES[source] || source,
+    title: song.title || song.name || '',
+    artist: song.artist || '',
+    album: song.album || '',
+    duration: Number(info.duration || song.duration) || 0,
+    bitrate: info.bitrate || '',
+    size: info.size || '',
+    directUrl: String(info.url || ''),
+    streamPath: streamPathOf({
+      id,
+      source,
+      title: song.title || song.name || '',
+      artist: song.artist || '',
+      album: song.album || '',
+      cover: song.cover || '',
+      extra
+    })
+  };
 }
 
 export function registerMusic(router, ctx) {

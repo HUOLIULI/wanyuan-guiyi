@@ -32,9 +32,54 @@ export function registerCat(router, ctx) {
       // rawSites = 这个源自己有多少站点；status() 里的 sites 是去重后归到它名下的数量
       hosts: m.status().map((h) => ({
         ...h,
+        sourceHost: h.sourceHost || m.store.host(h.id)?.sourceHost || '',
+        firstSourceAt: h.firstSourceAt || m.store.host(h.id)?.firstSourceAt || '',
+        trust: m.store.trustSummary(h.id),
         rawSites: (m.sitesCache?.list || []).filter((x) => x.hostId === h.id).length
       })),
       stats: statsOf(m)
+    };
+  });
+
+  // 信任详情：钉住的 sha256/md5/主机/时间与放行 history（不含 URL 凭据）。
+  router.get('/api/v1/cat/hosts/:id/trust', async (req, url, params) => {
+    const m = need(ctx);
+    const host = m.store.host(params.id);
+    if (!host) throw new AppError(ErrorCode.NOT_FOUND, `猫源不存在：${params.id}`, 404);
+    return { hostId: params.id, trust: m.store.trustSummary(params.id) };
+  });
+
+  // 人工放行摘要变更：reason 必填，旧→新摘要与时间/操作人写入 history。
+  router.post('/api/v1/cat/hosts/:id/trust/approve', async (req, url, params) => {
+    const body = await readJsonBody(req).catch(() => ({}));
+    const m = need(ctx);
+    const id = params.id;
+    const host = m.store.host(id);
+    if (!host) throw new AppError(ErrorCode.NOT_FOUND, `猫源不存在：${id}`, 404);
+    const result = await m.store.approveBundle(id, {
+      reason: body.reason,
+      by: String(body.by || 'admin').slice(0, 40) || 'admin'
+    });
+    // 已启用且正在跑的宿主：放行落盘后重启才能加载新执行体；停用源不主动拉起。
+    const h = m.host(id);
+    let startError = '';
+    if (h) {
+      await h.stop({ quiet: true });
+      h.configCache = { at: 0, data: null };
+      h.lastError = '';
+      if (host.enabled !== false) {
+        try {
+          await h.ensure();
+        } catch (err) {
+          startError = String(err?.message || err).slice(0, 200);
+        }
+      }
+    }
+    return {
+      ...result,
+      started: Boolean(h?.ready),
+      startError,
+      host: h?.status?.() || null
     };
   });
 

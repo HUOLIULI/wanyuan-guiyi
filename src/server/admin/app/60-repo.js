@@ -1,11 +1,20 @@
   // 候选状态直接用中文，别让人对着 dead / empty 猜
   var REPO_STATUS = {
-    alive: '可用', slow: '慢', empty: '空列表', timeout: '超时', dead: '不通', repaired: '已修好'
+    alive: '可用', slow: '慢', empty: '空列表', timeout: '超时', dead: '不通',
+    'api-degraded': '接口异常·站点可达',
+    repaired: '已修好', pending: '待巡检', duplicate: '已存在'
   };
 
-  // 可用的别写「卡在 search」——那是探到了内容才停在这一步
+  // 制源预览落库的候选还没跑网络探活：说明识别次数/观察阶段，不伪造探活结论。
   function repoNote(c){
     var p = c.probe || {};
+    if (c.imported && (!c.status || c.status === 'pending' || c.status === 'duplicate')) {
+      return '已入库' + (c.importedAt ? ' · ' + fmtTime(c.importedAt) : '');
+    }
+    if ((c.origin === 'intake' || (!c.upstreamId && c.planId)) && (!p.status || c.status === 'pending')) {
+      var streak = Number(c.streak) || 1;
+      return '制源识别 ' + streak + ' 次' + (c.promotion === 'watching' ? ' · 观察中' : ' · 可入库');
+    }
     if (c.status === 'alive' || c.status === 'slow' || c.status === 'repaired') {
       var bits = [];
       if (p.count) bits.push('探到 ' + p.count + ' 条');
@@ -13,12 +22,68 @@
       bits.push((STAGE_CN[p.stage] || p.stage || '首页') + '阶段通过');
       return bits.join(' · ');
     }
+    if (c.status === 'api-degraded') {
+      if (c.manualReview && c.manualReview.text) return String(c.manualReview.text).slice(0, 160);
+      var h = p.http || {};
+      var st = (h.home && h.home.status) || (h.media && h.media.status) || h.adapterHttpStatus || 0;
+      var ms = (h.home && h.home.ms) || (h.media && h.media.ms) || p.ms || 0;
+      return '站点有响应但接口失败' + (st ? ' · HTTP ' + st : '') + (ms ? ' · ' + ms + 'ms' : '');
+    }
     if (p.error) return String(p.error).slice(0, 90);
     if (p.stage) return '卡在' + (STAGE_CN[p.stage] || p.stage);
     return '-';
   }
 
   var STAGE_CN = { init: '初始化', home: '首页', category: '分类', search: '搜索', detail: '详情', content: '正文', play: '播放' };
+
+  // 来源徽标：同一条候选可能先来自上游、后被制源预览命中（origins/intakePlanIds 同时存在），
+  // 两个标签都给；不新增表格列，直接挂在名称后面（page.html 结构不动）。
+  function isIntakeCandidate(c){
+    return c.origin === 'intake'
+      || (!c.upstreamId && Boolean(c.planId))
+      || (Array.isArray(c.intakePlanIds) && c.intakePlanIds.length > 0);
+  }
+  function originTags(c){
+    var tags = [];
+    var intakeStyle = 'color:#67e8f9;border-color:rgba(103,232,249,.45);background:rgba(34,211,238,.12);margin-left:6px;';
+    var repoStyle = 'color:#c4b5fd;border-color:rgba(167,139,250,.45);background:rgba(139,92,246,.14);margin-left:6px;';
+    if (isIntakeCandidate(c)) {
+      tags.push(el('span', { class: 'tag', style: intakeStyle, text: '制源' }));
+    }
+    if (c.origin === 'repo' || c.upstreamId) {
+      tags.push(el('span', { class: 'tag', style: repoStyle, text: '上游' }));
+    }
+    return tags;
+  }
+
+  // V35：入库质量预测。分数是启发式当前可用性分，不是校准概率；
+  // 样本不足时只展示“无法评分”，绝不显示编造的数字。
+  function qualityLine(c){
+    var q = c.quality;
+    if (!q) return null;
+    var title = (q.reasons || []).join('\n');
+    var text;
+    var color = '';
+    if (q.band === 'unknown' || q.score == null) {
+      text = '7日存活预测：样本不足，暂不评分';
+      color = '#94a3b8';
+    } else {
+      var label = ({ high: '较高', medium: '一般', low: '偏低' })[q.band] || q.band;
+      text = '7日存活启发式分 ' + q.score + '（' + label + '）';
+      if (q.band === 'low') color = '#fca5a5';
+      else if (q.band === 'medium') color = '#fcd34d';
+      else color = '#86efac';
+    }
+    if (c.promotionAdvice && c.promotionAdvice.suggestedManualReview) {
+      text += ' · 建议人工复核';
+    }
+    return el('div', {
+      class: 'sub',
+      style: color ? 'color:' + color + ';' : '',
+      title: title,
+      text: text
+    });
+  }
 
   function loadRepo(){
     api('/api/v1/repo').then(function(d){
@@ -70,10 +135,16 @@
           var imp = el('button', { class: 'btn mini', text: c.staged ? '入这条' : (c.imported ? '已入库' : '入库') });
           imp.disabled = !!c.imported;
           imp.addEventListener('click', function(){
+            // api-degraded 未通过自动入库：人工点入时二次确认，并带显式 manual 标记。
+            if (!c.staged && c.status === 'api-degraded'
+              && !confirm('该源站点可达但接口失败，未通过自动入库。仍要人工入库吗？')) {
+              return;
+            }
             busy(imp, true);
+            var importBody = (!c.staged && c.status === 'api-degraded') ? { manual: true } : undefined;
             var req = c.staged
               ? api('/api/v1/repo/staging/apply', { method: 'POST', body: { fps: [c.fp] } })
-              : api('/api/v1/repo/candidates/' + encodeURIComponent(c.fp) + '/import', { method: 'POST' });
+              : api('/api/v1/repo/candidates/' + encodeURIComponent(c.fp) + '/import', { method: 'POST', body: importBody });
             req.then(function(r){ log('入库：' + c.name, r); toast(c.staged ? '已从暂存入库' : '已入库'); loadRepo(); loadSources(); })
               .catch(fail).finally(function(){ busy(imp, false); });
           });
@@ -89,14 +160,39 @@
           }});
           var nameCell = [];
           if (c.staged) nameCell.push(el('input', { type: 'checkbox', class: 'stagePick', 'data-fp': c.fp, title: '勾选后点「入库勾选」' }));
-          nameCell.push(el('div', { text: c.name || '(未命名)' }));
+          // 名称后挂来源徽标；fp 仍单独一行（排查重复指纹用）
+          nameCell.push(el('div', { text: c.name || '(未命名)' }, originTags(c)));
           nameCell.push(el('code', { class: 'muted', text: c.fp }));
           var acts = c.staged ? [imp] : [imp, rep, ign];
+          var statusText;
+          if (c.staged) {
+            statusText = '待入库';
+          } else if (c.imported && (c.status === 'pending' || c.status === 'duplicate' || !REPO_STATUS[c.status])) {
+            // 制源候选没有网络探活结论，入库后别一直显示「待巡检」
+            statusText = '已入库';
+          } else {
+            statusText = REPO_STATUS[c.status] || c.status || '-';
+          }
+          var sourceNode;
+          if (c.upstreamId) {
+            sourceNode = el('div', { text: c.upstreamName || c.upstreamId, title: c.upstreamId });
+          } else if (isIntakeCandidate(c)) {
+            sourceNode = el('div', {
+              text: '制源预览',
+              title: c.planId ? ('计划 ' + String(c.planId).slice(0, 8)) : '制源预览落库'
+            });
+          } else {
+            sourceNode = el('div', { class: 'muted', text: '-' });
+          }
+          var extraText = c.staged
+            ? (c.wouldImport ? '探活通过，等待勾选入库' : repoNote(c))
+            : repoNote(c);
+          var extraNodes = [el('div', { class: 'sub', text: extraText }), qualityLine(c)].filter(Boolean);
           candBody.append(el('tr', {}, [
             el('td', { class: 'l-name' }, nameCell),
-            el('td', { class: 'l-status' }, [el('span', { class: 'tag', text: c.staged ? '待入库' : (REPO_STATUS[c.status] || c.status || '-') })]),
-            el('td', { class: 'muted l-extra', text: c.staged ? (c.wouldImport ? '探活通过，等待勾选入库' : repoNote(c)) : repoNote(c) }),
-            el('td', { class: 'muted l-type', text: c.upstreamId || '-' }),
+            el('td', { class: 'l-status' }, [el('span', { class: 'tag', text: statusText })]),
+            el('td', { class: 'muted l-extra' }, extraNodes),
+            el('td', { class: 'muted l-type' }, [sourceNode]),
             el('td', { class: 'l-act' }, [el('div', { class: 'row' }, acts)])
           ]));
         });
@@ -109,7 +205,8 @@
     var tick = function(){
       api('/api/v1/repo/sync/status').then(function(s){
         var rep = s.lastReport;
-        $('#syncState').textContent = s.syncing ? '同步中…' : (rep ? '上次：拉取 ' + rep.pulled + ' / 入库 ' + rep.imported + ' / 修复 ' + (rep.repaired || 0) : '空闲');
+        var watch = rep.watchingTotal !== undefined ? rep.watchingTotal : (rep.watching || 0);
+        $('#syncState').textContent = s.syncing ? '同步中…' : (rep ? '上次：拉取 ' + rep.pulled + ' / 入库 ' + rep.imported + ' / 修复 ' + (rep.repaired || 0) + ' / 观察 ' + watch : '空闲');
         if (s.syncing) { setTimeout(tick, 1500); return; }
         state.polling = false;
         if (rep) { log('同步完成', rep); toast('同步完成：入库 ' + rep.imported); loadRepo(); loadSources(); }

@@ -23,6 +23,10 @@ test('LX 页面与静态资源免 token，其他模块 API 不免', () => {
   assert.equal(isAuthFreePath('/api/status'), true);
 });
 
+test('管理台随包 hls.js 免 token，页面脚本可加载', () => {
+  assert.equal(isAuthFreePath('/admin/hls.min.js'), true);
+});
+
 test('模块声明的 webAlias 仍可免 token', () => {
   assert.equal(isAuthFreePath('/jdd/anything', true), true);
   assert.equal(isAuthFreePath('/jdd/anything', false), false);

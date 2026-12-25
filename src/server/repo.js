@@ -4,6 +4,26 @@ import path from 'node:path';
 import { parseQuery, readJsonBody } from './http.js';
 import { AppError, ErrorCode } from '../core/errors.js';
 import { aiSettings, chatJsonResult } from '../ai/provider.js';
+import { loadHealth } from './health.js';
+
+// 体检/访问统计的只读证据缓存（30s）。不是后台任务，只在候选列表请求时按需读取；
+// 访问日志自身已有 30s 缓存，这里再挡一层 health.json 的重复解析。
+const qualityEvidenceCache = new WeakMap();
+
+async function loadQualityEvidence(ctx) {
+  const now = Date.now();
+  const hit = qualityEvidenceCache.get(ctx);
+  if (hit && now - hit.at < 30_000) return hit.promise;
+  const promise = (async () => {
+    const [health, access] = await Promise.all([
+      loadHealth(ctx).catch(() => null),
+      ctx.accessLog?.sourceStats?.({ days: 7 }).catch(() => null) || Promise.resolve(null)
+    ]);
+    return { health, access };
+  })();
+  qualityEvidenceCache.set(ctx, { at: now, promise });
+  return promise;
+}
 
 // 接口地址只接受带主机名的 http(s)，并提前拦住最常见的“填到 /chat/completions”错误。
 function aiBaseUrl(raw) {
@@ -141,13 +161,14 @@ export function registerRepo(router, ctx) {
   // ---------- 候选与探活 ----------
   router.get('/api/v1/repo/candidates', async (req, url) => {
     const q = parseQuery(url);
-    return needRepo().listCandidates({
+    const evidence = await loadQualityEvidence(ctx);
+    return needRepo().listCandidatesWithQuality({
       status: q.status,
       imported: q.imported === undefined ? undefined : q.imported === '1',
       cause: q.cause,
       upstreamId: q.upstream,
       limit: Number(q.limit) || 200
-    });
+    }, evidence);
   });
 
   router.post('/api/v1/repo/candidates/import-alive', async (req) => {
@@ -172,9 +193,14 @@ export function registerRepo(router, ctx) {
     return needRepo().pruneCandidates({ statuses, keepImported: body.keepImported !== false });
   });
 
-  router.post('/api/v1/repo/candidates/:fp/import', async (req, url, params) =>
-    needRepo().importCandidate(params.fp)
-  );
+  router.post('/api/v1/repo/candidates/:fp/import', async (req, url, params) => {
+    // api-degraded 的人工放行需要显式确认；普通状态的旧行为不变。
+    const body = await readJsonBody(req).catch(() => ({}));
+    return needRepo().importCandidate(params.fp, {
+      manual: body?.manual === true,
+      force: body?.force === true
+    });
+  });
 
   router.post('/api/v1/repo/candidates/:fp/repair', async (req, url, params) => {
     const body = await readJsonBody(req).catch(() => ({}));
@@ -331,6 +357,16 @@ export function registerRepo(router, ctx) {
       dryRun: body.dryRun === true,
       minConfidence: Number(body.minConfidence) || 0.65
     });
+  });
+
+  // 低置信度分类建议：默认不写源，等用户确认；确认后按手改处理。
+  router.get('/api/v1/ai/classify/pending', async () => needAi().pending());
+
+  router.post('/api/v1/ai/classify/pending/:id', async (req, url, params) => {
+    const body = await readJsonBody(req).catch(() => ({}));
+    if (body.action === 'dismiss') return needAi().dismissPending(params.id);
+    if (body.action === 'apply') return needAi().confirmPending(params.id, body.category);
+    throw new AppError(ErrorCode.BAD_REQUEST, '没说要干什么（action=apply 或 dismiss）', 400);
   });
 
   router.get('/api/v1/ai/queue', async (req, url) => {

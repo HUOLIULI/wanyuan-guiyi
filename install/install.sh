@@ -48,12 +48,24 @@ fi
 g "  Node $NODE_V"
 
 step "安装依赖"
-if [ -d "$ROOT/node_modules" ] && [ -n "$(ls -A "$ROOT/node_modules" 2>/dev/null | head -1)" ]; then
+# 「装过」的判据是 npm 自己写的 $ROOT/node_modules/.package-lock.json，不是「目录非空」：
+# 装到一半断网时 npm 会留下半成品（没有 .package-lock.json），旧逻辑会把它当成装好了，
+# 于是下次联网重跑直接跳过、永远补不齐（V57 实测）。半成品一律先清掉再重装。
+if [ -d "$ROOT/node_modules" ] && [ -f "$ROOT/node_modules/.package-lock.json" ]; then
   g "  已存在 node_modules，跳过（要强制重装就删掉它再跑）"
 else
+  if [ -d "$ROOT/node_modules" ] && [ -n "$(ls -A "$ROOT/node_modules" 2>/dev/null | head -1)" ]; then
+    y "  发现上次没装完的 node_modules（缺 .package-lock.json），清掉重装…"
+    rm -rf "$ROOT/node_modules" "$ROOT/.staging" 2>/dev/null || true
+  fi
   if ! npm install --omit=dev --no-audit --no-fund; then
     y "  默认源失败，换 npmmirror 再试…"
-    npm install --omit=dev --no-audit --no-fund --registry=https://registry.npmmirror.com || { r "依赖装不上"; exit 1; }
+    npm install --omit=dev --no-audit --no-fund --registry=https://registry.npmmirror.com || {
+      r "依赖装不上"
+      y "  已清理半成品，联网后重跑 bash install/install.sh 即可补齐"
+      rm -rf "$ROOT/node_modules" "$ROOT/.staging" 2>/dev/null || true
+      exit 1
+    }
   fi
   g "  依赖就绪"
 fi
@@ -88,7 +100,11 @@ if [ "$AUTOSTART" = "1" ]; then
   else
     if command -v crontab >/dev/null 2>&1; then
       LINE="@reboot cd $ROOT && bash install/start.sh start >/dev/null 2>&1"
-      ( crontab -l 2>/dev/null | grep -v "wanyuan" ; echo "$LINE" ) | crontab - \
+      # 去重按「精确安装目录」+ 固定 marker，而不是 grep -v wanyuan：
+      # 解压目录名不含 wanyuan（比如 wanyuan-1.3.0）时旧写法去不掉旧行，
+      # 每跑一次 --autostart 就多一条 @reboot（V57 实测重复）。
+      MARK="# wanyuan-autostart"
+      ( crontab -l 2>/dev/null | grep -v -F "cd $ROOT && bash install/start.sh start" | grep -v -F "$MARK" ; echo "$LINE $MARK" ) | crontab - \
         && g "  已写入 crontab @reboot" || y "  crontab 写入失败"
     else
       y "  没有 pm2 也没有 crontab，跳过自启（可自己加 systemd 单元，见 docs/08）"

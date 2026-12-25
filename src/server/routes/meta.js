@@ -6,6 +6,7 @@ import { ENGINE } from '../../core/registry.js';
 import { handleT4, buildT4Config } from '../t4.js';
 import { loadHealth, untrustedSourceIds, catSearchMissingIds } from '../health.js';
 import { AppError, ErrorCode } from '../../core/errors.js';
+import { SCORE_WEIGHTS, scoreSources } from '../../core/source-score.js';
 
 export function registerMetaRoutes(router, ctx) {
   const { registry, gateway, config } = ctx;
@@ -137,6 +138,41 @@ export function registerMetaRoutes(router, ctx) {
     return ctx.metricsHistory.read({ hours: Number(q.hours) || 24, limit: Number(q.limit) || 500 });
   });
 
+  router.get('/api/v1/metrics/access', async (req, url) => {
+    const q = parseQuery(url);
+    if (!ctx.accessLog) return { total: 0, rows: [] };
+    const out = { ...ctx.accessLog.stats({ limit: Number(q.limit) || 20 }), file: 'access.jsonl' };
+    // ?history=7 附带最近 7 天按天聚合；默认不读文件，避免普通仪表盘请求多一次磁盘 I/O。
+    if (q.history) out.history = await ctx.accessLog.history({ days: Number(q.history) || 7 });
+    return out;
+  });
+
+  // 四因子评分 sidecar：只读访问日志 + 最近体检，不触发探活，也不改默认出口排序。
+  router.get('/api/v1/metrics/scores', async (req, url) => {
+    const q = parseQuery(url);
+    const days = Math.max(1, Math.min(30, Number(q.days) || 7));
+    const health = await loadHealth(ctx).catch(() => null);
+    const access = ctx.accessLog?.sourceStats
+      ? await ctx.accessLog.sourceStats({ days }).catch(() => null)
+      : null;
+    let entries = registry.list();
+    if (q.enabled === '1') entries = entries.filter((x) => x.enabled !== false);
+    const out = scoreSources(entries, health?.sources || {}, access?.sources || [], {
+      limit: Number(q.limit) || 50
+    });
+    return {
+      ...out,
+      days,
+      formula: SCORE_WEIGHTS,
+      evidence: {
+        healthAt: health?.at || 0,
+        accessFrom: access?.from || '',
+        accessTo: access?.to || '',
+        accessSources: access?.totalSources || 0
+      }
+    };
+  });
+
   router.get('/api/v1/alerts', async () => ctx.alerts?.status?.() || { enabled: false });
 
   router.post('/api/v1/alerts/test', async () => {
@@ -146,7 +182,15 @@ export function registerMetaRoutes(router, ctx) {
 
   router.get('/api/v1/audit', async (req, url) => {
     const q = parseQuery(url);
-    if (!ctx.audit) return { total: 0, rows: [] };
-    return ctx.audit.list({ limit: Number(q.limit) || 100, action: q.action || '' });
+    if (!ctx.audit) return { total: 0, rows: [], actions: [], actors: [] };
+    return ctx.audit.list({
+      limit: Number(q.limit) || 100,
+      offset: Number(q.offset) || 0,
+      action: q.action || '',
+      actor: q.actor || '',
+      result: q.result || '',
+      q: q.q || '',
+      since: q.since || 0
+    });
   });
 }

@@ -448,7 +448,7 @@ export class Gateway {
     // 下次命中缓存就再包一层 `/proxy?url=%2Fproxy%3F…`，几轮之后壳子拿到的
     // 图片地址彻底变成套娃，漫画一章都加载不出来。
     const prefix = this.config.publicBase || '';
-    const token = this.config.token || '';
+    const token = opts.token ?? (this.config.token || '');
     const out = { ...data };
     if (data.type === 'image' && Array.isArray(data.images)) {
       // 直链模式：原样给真实图地址，壳子按 Referer 自己取（省掉网关这一跳）。
@@ -478,7 +478,7 @@ export class Gateway {
     if (!play?.url || this.config.proxyMedia === false) return play;
     return {
       ...play,
-      proxyUrl: proxyUrl(this.config.publicBase || '', sourceId, play.url, this.config.token || '')
+      proxyUrl: proxyUrl(this.config.publicBase || '', sourceId, play.url, opts.token ?? (this.config.token || ''))
     };
   }
 
@@ -537,7 +537,7 @@ export class Gateway {
   async #decorate(detail, sourceId, opts) {    if (!detail) return detail;
     detail.sourceId = sourceId;
     if (detail.cover && this.config.proxyMedia !== false) {
-      detail.coverProxy = proxyUrl(this.config.publicBase || '', sourceId, detail.cover, this.config.token || '');
+      detail.coverProxy = proxyUrl(this.config.publicBase || '', sourceId, detail.cover, opts.token ?? (this.config.token || ''));
     }
     if (detail.chapters?.length) {
       detail.chapters = detail.chapters.map((c, i) => ({ ...c, index: Number.isFinite(c.index) ? c.index : i }));

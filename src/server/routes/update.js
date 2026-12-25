@@ -14,13 +14,24 @@ export function registerUpdateRoutes(router, ctx) {
   // ---------------- 音乐音源 ----------------
   router.get('/api/v1/music/sources', async () => {
     const m = manager(ctx, 'musicSources', '音乐音源管理');
-    return { sources: await m.list(), checkedAt: m.state.checkedAt || '' };
+    return {
+      sources: await m.list(),
+      checkedAt: m.state.checkedAt || '',
+      failThreshold: m.failThreshold
+    };
   });
 
   router.post('/api/v1/music/sources/check', async (req) => {
     const m = manager(ctx, 'musicSources', '音乐音源管理');
     const body = (await readJsonBody(req)) || {};
     return m.check(body.id ? String(body.id) : '');
+  });
+
+  // 手动健康测试：静态校验 + 连败计数；达阈值自动停用（reason=patrol, by=music-health）。
+  router.post('/api/v1/music/sources/:id/test', async (req, url, params) => {
+    const m = manager(ctx, 'musicSources', '音乐音源管理');
+    const body = (await readJsonBody(req).catch(() => ({}))) || {};
+    return m.testSource(String(params.id || ''), body);
   });
 
   router.post('/api/v1/music/sources/:id/update', async (req, url, params) => {
@@ -37,7 +48,11 @@ export function registerUpdateRoutes(router, ctx) {
     const m = manager(ctx, 'musicSources', '音乐音源管理');
     const body = (await readJsonBody(req)) || {};
     if (typeof body.enabled !== 'boolean') throw new AppError(ErrorCode.BAD_REQUEST, 'enabled 必须是布尔值', 400);
-    return m.setEnabled(String(params.id || ''), body.enabled);
+    // 人工开关统一走 enabled-state；启用即恢复入口，reason 由 applyEnabledState 清空。
+    return m.setEnabled(String(params.id || ''), body.enabled, {
+      by: 'admin',
+      reason: body.enabled ? '' : 'manual'
+    });
   });
 
   // ---------------- 本体自更新 ----------------

@@ -205,6 +205,17 @@ export class Automation {
 
 /** 结果压成一句人话，界面直接显示，不用再解析对象。 */
 function summarize(result = {}) {
+  if (result.skippedReason) return `跳过：${result.skippedReason}`;
+  if (result.kind === 'iptv') {
+    const bad = Array.isArray(result.failed) ? result.failed.length : 0;
+    const wait = result.backoff ? `，退避 ${result.backoff}` : '';
+    return `重拉 ${result.attempted || 0} 个直播源：变化 ${result.changed || 0}，无变化 ${result.unchanged || 0}${bad ? `，失败 ${bad}` : ''}${wait}`;
+  }
+  if (Array.isArray(result.refreshed)) {
+    const bad = Array.isArray(result.failed) ? result.failed.length : 0;
+    const wait = result.backoff ? `，退避 ${result.backoff}` : '';
+    return `刷新 ${result.refreshed.length} 个节目单源${bad ? `，失败 ${bad} 个` : ''}${wait}`;
+  }
   if (result.files !== undefined) return `备份 ${result.files} 个文件，保留 ${result.kept} 份`;
   if (result.changed !== undefined) return `扫描 ${result.scanned} 条，归位 ${result.changed} 条`;
   if (result.disabled !== undefined) return `检查 ${result.checked} 条，停用 ${result.disabled} 条，待观察 ${result.waiting} 条`;

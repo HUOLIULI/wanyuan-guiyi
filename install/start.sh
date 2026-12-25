@@ -50,8 +50,11 @@ ensure_deps() {
   if [ -d "$ROOT/node_modules" ] && [ -f "$ROOT/node_modules/.package-lock.json" ]; then
     return 0
   fi
+  # 目录非空不算装好：装到一半断网会留下没有 .package-lock.json 的半成品，
+  # 旧写法会直接 return 0，之后每次都跳过、永远补不齐（V57 实测）。
   if [ -d "$ROOT/node_modules" ] && [ "$(ls -A "$ROOT/node_modules" 2>/dev/null | head -1)" ]; then
-    return 0
+    c_y "上次依赖没装完，清掉重装…"
+    rm -rf "$ROOT/node_modules" "$ROOT/.staging" 2>/dev/null || true
   fi
   c_y "首次运行，安装依赖（纯 JS，无编译，约 10–30 秒）…"
   if ! npm install --omit=dev --no-audit --no-fund; then

@@ -44,6 +44,9 @@ test('AI 分类：置信度低不落库，dryRun 只出结论', async () => {
     dryRun: true
   });
   assert.equal(r.applied, 0);
+  assert.equal(r.pending, 1);
+  assert.equal(r.pendingRows[0].to, 'comic');
+  assert.equal(r.pendingRows[0].confidence, 0.4);
   assert.equal(entries[0].group, 'book');
 });
 

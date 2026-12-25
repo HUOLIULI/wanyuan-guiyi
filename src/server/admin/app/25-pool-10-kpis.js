@@ -372,6 +372,15 @@
         acts.push(credBtn);
       }
       if (x.scope === 'reg') {
+        // V37 停用解释入口；点击委托在 42-repair.js，避免源池重渲染后重复绑定。
+        var whyBtn = el('button', {
+          class: 'btn mini ghost js-why-btn' + (x.enabled === false ? ' warn' : ''),
+          type: 'button',
+          text: x.enabled === false ? '停因' : '状态',
+          title: x.enabled === false ? '查看停用原因、证据和下一步' : '查看源状态、证据和可用操作',
+          'data-why-id': x.id
+        });
+        acts.push(whyBtn);
         var t = el('button', { class: 'btn mini ghost', type: 'button', text: '测一下' });
         t.addEventListener('click', function(){ testPoolItem(x, t); });
         acts.push(t);

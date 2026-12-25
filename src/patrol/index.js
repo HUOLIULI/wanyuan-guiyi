@@ -27,6 +27,7 @@ import path from 'node:path';
 import { runRecheck } from '../server/health.js';
 import { isPatrolDisabled } from '../core/enabled-state.js';
 import { ENGINE } from '../core/registry.js';
+import { jitterDelay } from '../core/jitter.js';
 import { stemOf } from './stem.js';
 
 const DEFAULTS = {
@@ -47,6 +48,8 @@ const DEFAULTS = {
   concurrency: 6,
   keyword: '测试',
   deep: false,
+  // 定时巡检的随机抖动比例：多实例/多用户同时部署时，别在同一秒一起打上游
+  jitterPct: 0.1,
   // 永不停用/永不删除的源（手动留着的、暂时挂但还得用的）。id 列表
   keep: [],
   // 同一域名下这么多源一起失败，就不再算「单源坏了」，见 clusterOfFailures
@@ -54,6 +57,11 @@ const DEFAULTS = {
   // 影视参数级自愈未单独实现：V0.5 删除了引用不存在模块的死分支；
   // V2 按《修源 v1 适用面》只做 Legado 规则级与 Catvod 宿主级（参数级 0/31，见 KNOWN-GAPS）。
 };
+
+/**
+ * 给固定周期加对称随机抖动：pct=0.1 时结果落在 0.9x～1.1x。
+ * 实现在 core/jitter.js，巡检与仓库同步共用。
+ */
 
 /**
  * 巡检分板块串行，顺序按「源多、坏得多」排前面，让报告尽早有结论。
@@ -108,9 +116,14 @@ export class Patrol {
       // 每轮小结，最多留 40 轮：趋势看得见，文件也不会一直长
       history: [],
       // 本轮「疑似站点/网络问题」的分组
-      clusters: []
+      clusters: [],
+      // 上一轮真实判失败（dead/empty，不含 timeout 这类无证据超时）的源 id。
+      // 用于批量失效告警的「新增」口径：持续失败的源不每轮重复告警。
+      lastFailedIds: []
     };
     this.timer = null;
+    // 定时器代号：stop/start 时递增，用来阻止「停止后旧回调还续排」。
+    this.generation = 0;
   }
 
   async load() {
@@ -140,6 +153,13 @@ export class Patrol {
           this.conf.keep = [...new Set([...(this.conf.keep || []), ...raw.conf.keep.filter(Boolean)])];
         }
         if (Array.isArray(raw.clusters)) this.state.clusters = raw.clusters;
+        if (Array.isArray(raw.lastFailedIds)) {
+          // 不能截断：新增失效是逐 id 的集合差，基线必须覆盖本轮全部真实失败。
+          // 旧实现 slice(-500) 在源数超过 500 且大面积失败时会丢掉最早的 id，
+          // 下一轮这些仍失败的源被误判为「新增」，冷却过期后可能重复告警（V56）。
+          this.state.lastFailedIds = raw.lastFailedIds
+            .filter((id) => typeof id === 'string');
+        }
       }
     } catch {
       /* 没跑过就是空的 */
@@ -312,17 +332,38 @@ export class Patrol {
     this.conf.intervalMin = min;
     this.stop();
     if (!this.conf.enabled) return this;
-    const tick = () => {
-      this.runOnce().catch((err) => this.logger?.warn?.('定时巡检失败', { err: err?.message || String(err) }));
-    };
-    this.timer = setInterval(tick, min * 60_000);
-    this.timer.unref?.();
-    this.state.nextRunAt = Date.now() + min * 60_000;
+    this.#scheduleNext(min, this.generation);
     return this;
   }
 
+  /**
+   * 递归定时而不是 setInterval：每轮都能重新抽抖动，且上一轮跑完再排下一轮，
+   * 不会出现「上一轮还没跑完，下一轮又在同一秒叠上来」。
+   */
+  #scheduleNext(min, generation = this.generation) {
+    if (generation !== this.generation) return;
+    const base = Math.max(60_000, min * 60_000);
+    const delay = jitterDelay(base, this.conf.jitterPct);
+    this.state.nextRunAt = Date.now() + delay;
+    const timer = setTimeout(async () => {
+      if (this.timer !== timer || generation !== this.generation) return;
+      this.timer = null;
+      try {
+        await this.runOnce();
+      } catch (err) {
+        this.logger?.warn?.('定时巡检失败', { err: err?.message || String(err) });
+      } finally {
+        // 运行期间用户可能 stop() 或关掉 enabled；只有同一代且仍启用才续排。
+        if (generation === this.generation && this.conf.enabled) this.#scheduleNext(min, generation);
+      }
+    }, delay);
+    timer.unref?.();
+    this.timer = timer;
+  }
+
   stop() {
-    if (this.timer) clearInterval(this.timer);
+    this.generation += 1;
+    if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     this.state.nextRunAt = null;
     return this;
@@ -430,6 +471,8 @@ export class Patrol {
       keyword: String(keyword || '测试')
     };
     const summary = { total: 0, ok: 0, dead: 0, boards: {}, revived: 0, removed: 0, dryRun: dryRun === true };
+    // 上一轮失败集合：本轮仍失败的老源不算「新增失效」，避免持续故障每轮重复告警。
+    const priorFailed = new Set(this.state.lastFailedIds || []);
     const preview = dryRun === true;
     const round = []; // 本轮所有行，站点级判定要用
     const done = new Set(); // 已经查过的 id，板块那批别再打一遍
@@ -439,6 +482,14 @@ export class Patrol {
       prio.ids.forEach((id) => done.add(id));
       round.push(...prio.rows);
       if (prio.ids.length) summary.priority = { total: prio.ids.length, ok: prio.ok, dead: prio.dead, revived: prio.revived.length };
+      // 优先批必须并入顶层 total/ok/dead：板块批用 exclude 跳过了这些源，
+      // 只累加板块会让分母偏小（120 源 + 优先 30 时顶层只有 90），
+      // 批量失效告警阈值 max(5, ceil(total*10%)) 于是被算小（实测 12 → 9），
+      // 同时也让「巡检了 N 条」的对外数字和真实探活条数不一致。
+      summary.priorityTotal = prio.ids.length;
+      summary.total += prio.ids.length;
+      summary.ok += prio.ok;
+      summary.dead += prio.dead;
 
       // ② 板块全量。排除上一步已查的，避免同站一轮被打两次
       for (const b of boards) {
@@ -456,8 +507,13 @@ export class Patrol {
         // 并发照 6 打，上游一律限流，探出来全是 fetch failed——那不是源坏，是我们自己打太狠
         const conc = b === 'music' ? Math.min(opts.concurrency, 2) : opts.concurrency;
         // iptv 不按条数并发：一条源就是一次整表拉取，串行拉既省流量也不会被上游当抓取
+        // exclude 同样要传：优先复检已经拉过的直播源不能在板块批里再拉一次，
+        // 否则 summary.total 和 dead 都会重复计，批量失效告警的分母就虚高。
         const res = b === 'iptv'
-          ? await this.recheckIptv({ ids: (this.rootCtx?.iptv?.listSources?.() || []).filter((x) => x?.enabled !== false).map((x) => x.id) })
+          ? await this.recheckIptv({
+            ids: (this.rootCtx?.iptv?.listSources?.() || []).filter((x) => x?.enabled !== false).map((x) => x.id),
+            exclude: [...done]
+          })
           : await this.recheck(this.rootCtx, {
             board: b,
             ...opts,
@@ -502,6 +558,45 @@ export class Patrol {
       // ④ 分类跟着刷：采集站的分类表长期「前几个大类是空壳」，
       // 不扫的话壳子里点「电视剧」永远是空白页。只在有源过期/没扫过时才动，且限量。
       summary.classScan = preview ? 0 : this.refreshClasses();
+
+      // ⑤ 批量失效告警：只统计本轮真实判失败（dead/empty；timeout 是「没证据」，
+      // 与 accumulate 的口径一致）且上一轮不在失败集合里的源。试跑（dryRun）不发、不更新基线。
+      if (!preview) {
+        const failedRows = round.filter(
+          (r) => r && r.id && r.ok === false && r.status !== 'timeout'
+        );
+        const newFailed = failedRows.filter((r) => !priorFailed.has(r.id));
+        // 基线=本轮全部非超时失败；不做条数截断（理由见 load()），
+        // 否则超过 500 个同时失败时最早的 id 会丢失，下一轮被误判为新增。
+        this.state.lastFailedIds = failedRows.map((r) => r.id);
+        const threshold = typeof this.rootCtx?.alerts?.batchDeadThreshold === 'function'
+          ? this.rootCtx.alerts.batchDeadThreshold(summary.total)
+          : Math.max(5, Math.ceil((summary.total || 0) * 0.1));
+        summary.batchInvalid = {
+          total: summary.total,
+          failed: failedRows.length,
+          newCount: newFailed.length,
+          threshold,
+          samples: newFailed.slice(0, 5).map((r) => ({
+            id: r.id,
+            name: r.name || this.entryOf(r.id)?.name || r.id
+          }))
+        };
+        if (newFailed.length) {
+          const alerts = this.rootCtx?.alerts;
+          if (alerts?.notifyBatchDead) {
+            // 告警是旁路动作：webhook 慢/失败都不能拖垮巡检收尾。
+            Promise.resolve(alerts.notifyBatchDead({
+              count: newFailed.length,
+              total: summary.total,
+              board: boards.join(','),
+              samples: summary.batchInvalid.samples
+            })).catch((err) => {
+              this.logger?.warn?.('批量失效告警发送失败', { err: err?.message || String(err) });
+            });
+          }
+        }
+      }
     } finally {
       this.state.running = false;
       this.state.lastRunAt = Date.now();
@@ -558,12 +653,13 @@ export class Patrol {
    * 判据和别的板块一致：拉得到且真拿到频道 = 活；拉不到分「网络没通」（不累计）
    * 和「上游给了空表 / 404 / 反复失败」（累计，达阈值停用）。
    */
-  async recheckIptv({ ids = null } = {}) {
+  async recheckIptv({ ids = null, exclude = null } = {}) {
     const m = this.rootCtx?.iptv;
     if (!m?.listSources || !m?.refresh) return { total: 0, ok: 0, dead: 0, rows: [] };
     const want = Array.isArray(ids) && ids.length ? new Set(ids) : null;
+    const skip = Array.isArray(exclude) && exclude.length ? new Set(exclude.map(String)) : null;
     const srcs = (m.listSources() || []).filter(
-      (s) => s && (s.enabled !== false || want?.has(s.id)) && (!want || want.has(s.id))
+      (s) => s && (s.enabled !== false || want?.has(s.id)) && (!want || want.has(s.id)) && !skip?.has(String(s.id))
     );
     const rows = [];
     for (const s of srcs) {
@@ -921,6 +1017,7 @@ function pickConf(src = {}) {
   out.threshold = Math.max(1, Number(out.threshold ?? DEFAULTS.threshold) || DEFAULTS.threshold);
   out.removeAfter = Math.max(1, Number(out.removeAfter ?? DEFAULTS.removeAfter) || DEFAULTS.removeAfter);
   out.removeMinSites = Math.max(1, Number(out.removeMinSites ?? DEFAULTS.removeMinSites) || DEFAULTS.removeMinSites);
+  out.jitterPct = Math.max(0, Math.min(0.5, Number(out.jitterPct ?? DEFAULTS.jitterPct) || 0));
   out.enabled = out.enabled ?? DEFAULTS.enabled;
   out.autoDisable = Boolean(out.autoDisable ?? DEFAULTS.autoDisable);
   out.autoRemove = Boolean(out.autoRemove ?? DEFAULTS.autoRemove);

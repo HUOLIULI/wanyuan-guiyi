@@ -47,6 +47,50 @@
     if (st) st.textContent = catState.progress ? ('探活中 ' + catState.progress.done + '/' + catState.progress.total) : '';
   }
 
+  function catShort(h){ return String(h || '').slice(0, 12); }
+  function catFmtSize(n){
+    n = Number(n) || 0;
+    return n > 1024 * 1024 ? (n / 1024 / 1024).toFixed(1) + 'MB' : Math.max(1, Math.round(n / 1024)) + 'KB';
+  }
+  // 信任状态行 + 待放行摘要变更 + 可展开的放行历史。只做 JS 动态渲染，不改 page.html。
+  function catTrustHtml(h){
+    var t = h.trust;
+    if (!t) return '';
+    var html = '';
+    if (t.pinned) {
+      html += '<div class="meta" style="margin:4px 0;line-height:1.5" title="' + escHtml(t.sha256 || '') + '">'
+        + '<span>信任 SHA256 <code>' + escHtml(catShort(t.sha256)) + '…</code></span>'
+        + (t.md5 ? '<span>md5 ' + escHtml(catShort(t.md5)) + '</span>' : '')
+        + '<span>' + escHtml(catFmtSize(t.size)) + '</span>'
+        + '<span>钉于 ' + escHtml(agoText(t.pinnedAt)) + '</span>'
+        + (t.urlHost ? '<span>' + escHtml(t.urlHost) + '</span>' : '')
+        + '</div>';
+    }
+    if (t.pending && t.pending.message) {
+      html += '<div class="err" style="margin:4px 0;white-space:normal">'
+        + '⚠ 摘要变更待人工放行：' + escHtml(t.pending.message) + '</div>';
+    }
+    if (t.history && t.history.length) {
+      var last = t.history[t.history.length - 1];
+      var detail = t.history.map(function(x){
+        return (x.at ? new Date(x.at).toLocaleString() : '')
+          + ' [' + escHtml(x.by || '') + '] '
+          + escHtml(x.fromSha256 ? catShort(x.fromSha256) : '?') + '→' + escHtml(x.toSha256 ? catShort(x.toSha256) : '?')
+          + (x.reason ? '；原因：' + escHtml(x.reason) : '');
+      }).join('\n');
+      html += '<details style="margin:2px 0 6px">'
+        + '<summary class="meta" style="cursor:pointer">放行历史 ' + t.history.length + ' 条'
+        + (last && last.at ? '（最近 ' + escHtml(agoText(last.at)) + '）' : '') + '</summary>'
+        + '<pre style="white-space:pre-wrap;word-break:break-all;font-size:11px;margin:6px 0;padding:6px;border:1px solid var(--line,#223);border-radius:6px">'
+        + escHtml(detail) + '</pre></details>';
+    }
+    return html;
+  }
+  function catNeedsApproval(h){
+    if (h.trust && h.trust.pending) return true;
+    return /摘要|信任|放行|CAT_TRUST_MISMATCH/.test(h.lastError || '');
+  }
+
   function renderCatHosts(){
     var box = $('#catHosts');
     if (!box) return;
@@ -60,11 +104,14 @@
       var cached = catState.sites.filter(function(s){ return s.hostId === h.id; }).length;
       // 优先用源自己吐出来的条数（h.rawSites），去重归属数只在没拿到时兜底
       var mine = h.rawSites || cached;
+      var needsApprove = catNeedsApproval(h);
       return '<div class="catcard" data-id="' + escHtml(h.id) + '">'
         + '<div class="hd"><b>' + escHtml(h.name) + '</b><span class="pill ' + cls + '">' + txt + '</span></div>'
         + '<div class="meta"><span>入口 /m/' + escHtml(h.id) + '</span><span>站点 ' + mine + '</span></div>'
         + '<div class="err" title="' + escHtml(h.lastError || '') + '">' + escHtml(h.lastError || '') + '</div>'
+        + catTrustHtml(h)
         + '<div class="acts">'
+        + (needsApprove ? '<button class="btn sm primary" data-act="approve">放行新版本</button>' : '')
         + '<button class="btn sm" data-act="restart">' + (h.running ? '重启' : '启动') + '</button>'
         + '<button class="btn sm" data-act="refresh">重下</button>'
         + '<button class="btn sm" data-act="toggle">' + (h.enabled === false ? '启用' : '停用') + '</button>'
@@ -82,6 +129,22 @@
           busy(b, true);
           api('/api/v1/cat/hosts/' + encodeURIComponent(id), { method: 'DELETE' })
             .then(function(){ toast('已删除'); loadCat(); }).catch(fail).finally(function(){ busy(b, false); });
+          return;
+        }
+        if (act === 'approve') {
+          // 放行必须留原因；服务端也会再次校验非空并写 history。
+          var reason = window.prompt('放行猫源新版本？请填写变更原因（将写入信任历史，留空或取消则不放行）：', '');
+          if (reason === null) return;
+          reason = String(reason || '').trim();
+          if (!reason) { toast('必须填写放行原因'); return; }
+          busy(b, true);
+          api('/api/v1/cat/hosts/' + encodeURIComponent(id) + '/trust/approve', {
+            method: 'POST', body: { reason: reason }
+          }).then(function(r){
+            toast(r.changed === false ? '摘要未变化，无需放行' : '已放行并重启猫源');
+            log('猫源信任放行', r.trust);
+            loadCat();
+          }).catch(fail).finally(function(){ busy(b, false); });
           return;
         }
         busy(b, true);

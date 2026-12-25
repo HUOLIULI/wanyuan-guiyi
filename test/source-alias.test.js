@@ -13,10 +13,16 @@ test('同名源合并：主源保留，别名不进源池，旧 id 仍能解析�
   const r = await registry.mergeSources('keep', ['old']);
   assert.deepEqual(r.merged, ['old']);
   assert.deepEqual(registry.list().map((e) => e.id), ['keep']);
+  assert.ok(registry.getRaw('keep').aliases.includes('id:old'));
   assert.equal(registry.get('old').id, 'keep');
   assert.equal(registry.getRaw('old').enabled, false);
+  assert.equal(registry.getRaw('old').reason, 'merged');
+  assert.equal(registry.getRaw('old').by, 'merge');
   await registry.unmergeSource('old');
   assert.deepEqual(registry.list().map((e) => e.id).sort(), ['keep', 'old']);
   assert.equal(registry.get('old').id, 'old');
+  assert.equal(registry.getRaw('keep').aliases.includes('id:old'), false);
+  assert.equal(registry.getRaw('old').enabled, true);
+  assert.equal(registry.getRaw('old').reason, '');
   await fs.rm(dir, { recursive: true, force: true });
 });

@@ -131,7 +131,9 @@ export async function commit(
     weak: stats.weak,
     dead: stats.dead,
     disabled: stats.disabled.length,
-    dropped: stats.dropped.length
+    dropped: stats.dropped.length,
+    // 被 dropDead 真删的 id：入库回写候选时要排除，不能把已删除的源标成 imported。
+    droppedIds: stats.dropped
   };
   result.count = added.length - stats.dropped.length;
   return result;

@@ -173,6 +173,14 @@
         fixBtn = el('button', { class: 'btn mini warn', text: '修复' });
         fixBtn.addEventListener('click', function(){ fixOneSource(e.id, fixBtn); });
       }
+      // V37：停用/证据/建议解释入口；事件由 42-repair.js 委托，避免重复绑定。
+      var whyBtn = el('button', {
+        class: 'btn mini ghost js-why-btn' + (e.enabled === false ? ' warn' : ''),
+        type: 'button',
+        text: e.enabled === false ? '停因' : '状态',
+        title: e.enabled === false ? '查看为什么被停用、证据和下一步' : '查看源状态、体检证据与可用操作',
+        'data-why-id': e.id
+      });
       // 修过的源给一个回滚口子：改坏了能一键回去，才敢让人放心点「修复」
       var rbBtn = null;
       if (e.repairedAt) {
@@ -193,7 +201,7 @@
           ])
         ]),
         el('td', { class: 'l-status' }, [statusCell(e), qualityCell(e)]),
-        el('td', { class: 'l-act' }, [el('div', { class: 'row' }, [rbBtn, fixBtn, test, t4, del].filter(Boolean))])
+        el('td', { class: 'l-act' }, [el('div', { class: 'row' }, [whyBtn, rbBtn, fixBtn, test, t4, del].filter(Boolean))])
       ]));
     });
   }

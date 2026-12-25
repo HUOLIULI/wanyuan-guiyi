@@ -2,11 +2,18 @@
 @media (max-width:900px){
   .rail{
     position:sticky;top:0;width:auto;height:53px;flex-direction:row;align-items:center;
-    padding:0 14px;border-right:0;border-bottom:1px solid var(--sk-line);
+    /* iOS 刘海：页面是 viewport-fit=cover + black-translucent，顶部必须自己让开安全区，
+       否则品牌条会被状态栏/刘海压住。env() 在无刘海设备/桌面下为 0，布局与原来一致。 */
+    padding:env(safe-area-inset-top,0px) 14px 0;
+    height:calc(53px + env(safe-area-inset-top,0px));
+    border-right:0;border-bottom:1px solid var(--sk-line);
     background:linear-gradient(180deg,var(--sk-glass1),var(--sk-glass2));
     -webkit-backdrop-filter:none;backdrop-filter:none;
     box-shadow:0 12px 34px -26px #000;
   }
+  /* 顶部枢纽页签（全部源/维护/影视/直播/猫源）：赛博皮肤把内边距压到 9px/2px，
+     实测宽度只有 30px（高度 40px 达标）。触摸档补到 40×40，避免窄条误触。 */
+  #sourceHub button{min-width:40px;padding:9px 6px}
   .rail::before,.rail::after{display:none}
   .rail-brand{width:100%;align-items:center}
   .rail .brand{font-size:15px;grid-template-columns:29px 1fr;column-gap:9px}

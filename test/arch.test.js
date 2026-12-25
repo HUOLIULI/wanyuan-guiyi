@@ -8,7 +8,8 @@ import { checkArchitecture, checkModules, REVERSE_EDGE_LIMITS } from '../scripts
 test('依赖方向：core 的模块不反向依赖 kernel / server', () => {
   const arch = checkArchitecture();
   assert.deepEqual(arch.violations, [], '依赖方向被破坏：' + JSON.stringify(arch.violations));
-  assert.equal(arch.checked, 13, '架构规则应覆盖 13 个域');
+  // V35 时 radio 已作为独立能力包加入 check-arch.mjs（RULES 第 14 个域），同步计数。
+  assert.equal(arch.checked, 14, '架构规则应覆盖 14 个域');
   assert.deepEqual(arch.missingImports, [], '本地引用目标不存在：' + JSON.stringify(arch.missingImports));
   assert.ok(arch.localImports > 500, `本地引用应覆盖全仓，当前 ${arch.localImports}`);
 });

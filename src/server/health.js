@@ -788,7 +788,7 @@ function playSummary(sources = {}) {
   return { tested, ok, parse, client, fail, unprobed };
 }
 
-export async function runHealthCheck(ctx, { deep = false, offset = 0, limit = 0, ids = null, aiClassify = false, enqueueRepairs = false, concurrency = 0 } = {}) {
+export async function runHealthCheck(ctx, { deep = false, offset = 0, limit = 0, ids = null, aiClassify = null, enqueueRepairs = false, concurrency = 0 } = {}) {
   const all = ctx.registry.list({ enabled: true });
   const start = Math.max(0, Number(offset) || 0);
   let entries = Number(limit) > 0 ? all.slice(start, start + Number(limit)) : all.slice(start);
@@ -801,9 +801,13 @@ export async function runHealthCheck(ctx, { deep = false, offset = 0, limit = 0,
   const rows = await pMap(entries, (entry) => checkOne(ctx, entry, deep), workers);
 
   // 体检顺手分类：用刚抓到的首屏标题/分类名做证据，不再为分类单独再打一遍站点。
-  // 失败不影响体检结果，报告里单独带 aiClass，前端能把「没接模型」说清楚。
+  // 默认不再要求调用方显式传 aiClassify：只要模型真的可用就顺手判，避免「能力有了但永远没人点」。
+  // 仍可用 aiClassify=false 关掉；ai.autoClassify=false 也可以全局关。
   let aiClass = null;
-  if (aiClassify && rows.length) {
+  const wantClassify = aiClassify === null
+    ? Boolean(ctx.ai?.status?.()?.llm?.enabled && ctx.config?.ai?.autoClassify !== false)
+    : Boolean(aiClassify);
+  if (wantClassify && rows.length) {
     const samples = {};
     for (const row of rows) {
       samples[row.id] = { titles: row.samples || [], classes: row.sampleClasses || [] };
@@ -900,6 +904,10 @@ export async function recordHealthProbe(ctx, entry, report = {}) {
  */
 export async function runRecheck(ctx, {
   ids = null,
+  // 本轮已经查过的 id（巡检的「优先复检」那一步）。以前这里没有这个参数，
+  // 于是巡检传进来的 exclude 被静默丢掉：同一个源一轮被打两次，
+  // summary.total/ok/dead 都重复计，批量失效告警的分母跟着放大。
+  exclude = null,
   board = '',
   engine = '',
   dropDead = false,
@@ -912,6 +920,10 @@ export async function runRecheck(ctx, {
   if (Array.isArray(ids) && ids.length) {
     const want = new Set(ids.map(String));
     all = all.filter((e) => want.has(e.id));
+  }
+  if (Array.isArray(exclude) && exclude.length) {
+    const skip = new Set(exclude.map(String));
+    all = all.filter((e) => !skip.has(e.id));
   }
   if (board) all = all.filter((e) => boardOf(e.engine) === board);
   if (engine) all = all.filter((e) => e.engine === engine);

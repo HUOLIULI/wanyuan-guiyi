@@ -122,6 +122,9 @@ if (main.ai) main.ai.apiKey = '';
 main.sources = [];
 fs.writeFileSync(path.join(app, 'config/sources.json'), JSON.stringify(main, null, 2));
 if (!noSources && (iptv.sources || []).length) fs.copyFileSync(path.join(root, 'config/iptv.json'), path.join(app, 'config/iptv.json'));
+// 节目单源随包（只带地址，不带 6MB 解析缓存）：装完点「刷新」即可用，epg-cache.json 不随包。
+const epg = readJson(path.join(root, 'config/epg.json'), { sources: [] });
+if (!noSources && (epg.sources || []).length) fs.copyFileSync(path.join(root, 'config/epg.json'), path.join(app, 'config/epg.json'));
 
 const runtime = readJson(path.join(root, 'config/sources.runtime.json'), { sources: [] });
 // 服务型应用（jdd / 红果）的源由模块启动时自己导入。出厂配置如果还带着它们，

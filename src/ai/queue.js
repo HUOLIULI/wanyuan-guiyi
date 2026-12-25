@@ -7,6 +7,8 @@ const ACTIVE = new Set(['queued', 'diagnosed', 'repairing']);
 const STATUS = new Set(['queued', 'diagnosed', 'repairing', 'repaired', 'verified', 'failed', 'site', 'skipped']);
 const PRIORITY = { high: 0, normal: 1, low: 2 };
 const MAX_ATTEMPTS = 5;
+// 单条源最多保留的执行明细；更早的轮次只留在快照/审计，避免队列文件无限增长。
+const MAX_RUNS = 100;
 
 function priorityOf(value) {
   return Object.prototype.hasOwnProperty.call(PRIORITY, value) ? value : 'normal';
@@ -59,6 +61,9 @@ export class RepairQueue {
         name: entry.name || '',
         engine: entry.engine || '',
         mediaType: entry.mediaType || '',
+        // rule=采集规则可重建；host=猫源宿主级动作（重下/刷新/重启/补丁），
+        // 两类的消费路径完全不同，不能只靠 engine 字符串猜。
+        repairKind: entry.repairKind || old?.repairKind || '',
         status: 'queued',
         cause: cause || old?.cause || '',
         note: reason || old?.note || '',
@@ -68,6 +73,9 @@ export class RepairQueue {
         lastError: '',
         evidence: entry.evidence || old?.evidence || '',
         sourceId: entry.sourceId || old?.sourceId || '',
+        // 每次实际执行的结构化记录（原因/动作/耗时/结果）只追加不覆盖；
+        // 旧版本队列没有这个字段，读取方按空数组处理。
+        runs: Array.isArray(old?.runs) ? old.runs : [],
         createdAt: old?.createdAt || at,
         updatedAt: at
       };
@@ -81,11 +89,60 @@ export class RepairQueue {
     const row = this.state.items[id];
     if (!row) return null;
     if (patch.status && STATUS.has(patch.status)) row.status = patch.status;
-    for (const key of ['cause', 'note', 'sourceId', 'nextAt', 'lastError', 'evidence']) {
+    for (const key of ['cause', 'note', 'sourceId', 'nextAt', 'lastError', 'evidence', 'repairKind']) {
       if (patch[key] !== undefined) row[key] = String(patch[key] || '');
     }
     if (patch.priority !== undefined) row.priority = priorityOf(patch.priority);
     if (patch.attempts !== undefined) row.attempts = Number(patch.attempts) || 0;
+    row.updatedAt = new Date().toISOString();
+    await this.save();
+    return row;
+  }
+
+  /**
+   * 追加一次修复执行记录（V37：猫源宿主修复与规则修复共用）。
+   * 队列本身是「一条源当前生命周期」的持久状态，runs 保留最近 MAX_RUNS 次
+   * 实际执行；历史列表按 runs 展开，不再新建第二套历史文件。
+   * @param {string} id 源 id
+   * @param {object} run 结构化记录：at/durationMs/cause/kind/actions/result/before/after/error
+   * @param {object} [meta] 同时推进的队列字段（status/cause/note/...）
+   */
+  async recordRun(id, run = {}, meta = {}) {
+    const key = String(id || '');
+    if (!key) return null;
+    const at = run.at || new Date().toISOString();
+    let row = this.state.items[key];
+    if (!row) {
+      // 手动修复未走 add 时也能留痕：补一条最小队列项，不假装它在排队。
+      row = {
+        id: key,
+        name: run.name || '',
+        engine: run.engine || '',
+        mediaType: run.mediaType || '',
+        repairKind: run.repairKind || '',
+        status: 'failed',
+        cause: '',
+        note: '',
+        priority: 'normal',
+        attempts: Number(meta.attempts) || 1,
+        nextAt: '',
+        lastError: '',
+        evidence: '',
+        sourceId: '',
+        runs: [],
+        createdAt: at,
+        updatedAt: at
+      };
+      this.state.items[key] = row;
+    }
+    if (!Array.isArray(row.runs)) row.runs = [];
+    row.runs.push({ ...run, id: key, at });
+    if (row.runs.length > MAX_RUNS) row.runs = row.runs.slice(-MAX_RUNS);
+    if (meta.status && STATUS.has(meta.status)) row.status = meta.status;
+    for (const field of ['cause', 'note', 'sourceId', 'nextAt', 'lastError', 'evidence', 'repairKind']) {
+      if (meta[field] !== undefined) row[field] = String(meta[field] || '');
+    }
+    if (meta.attempts !== undefined) row.attempts = Number(meta.attempts) || 0;
     row.updatedAt = new Date().toISOString();
     await this.save();
     return row;

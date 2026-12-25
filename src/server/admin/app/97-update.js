@@ -3,6 +3,36 @@
   // 用户不用再区分 GitHub 下载包和 LX 自定义源。
   var updState = { data: null, timer: null, restartAt: 0, music: null, musicSig: '' };
   var MUSIC_SRC_NAMES = { kg: '酷狗', tx: 'QQ', wy: '网易', kw: '酷我', mg: '咪咕', qs: '汽水' };
+  // 与 src/core/enabled-state.js 的 ENABLED_REASONS 对应；patrol 即音乐连败自动停用。
+  var MUSIC_REASON_TEXT = {
+    manual: '人工停用',
+    patrol: '连续测试失败达到阈值，已自动停用',
+    quarantine: '健康隔离停用',
+    probe: '探活不可达自动停用',
+    prune: '清理任务停用',
+    merged: '已合并停用',
+    legacy: '历史停用状态'
+  };
+
+  function musicHealthText(s){
+    var bits = [];
+    if (s.lastTestAt) bits.push('上次测试 ' + agoText(s.lastTestAt));
+    if (s.failCount > 0) bits.push('连败 ' + s.failCount + '/' + (s.healthThreshold || 3));
+    if (s.status === 'ok') bits.push('测试通过');
+    else if (s.status === 'degraded') bits.push('测试有警告');
+    else if (s.status === 'failed') bits.push('测试失败');
+    if (s.recoveredAt) bits.push('已于 ' + agoText(s.recoveredAt) + ' 人工恢复');
+    return bits.join(' · ');
+  }
+
+  function musicDisableNode(s){
+    if (s.enabled || !s.reason) return null;
+    var auto = s.reason === 'patrol';
+    var txt = (auto ? '已自动停用：' : '已停用：')
+      + (MUSIC_REASON_TEXT[s.reason] || s.reason);
+    if (s.enabledBy) txt += '（' + s.enabledBy + (s.enabledAt ? ' · ' + agoText(s.enabledAt) : '') + '）';
+    return el('div', { class: 'msrc-err', text: txt });
+  }
 
   function updPhaseText(p){
     return {
@@ -156,6 +186,20 @@
         s.upstream ? '上游 ' + s.upstream.repo : '随安装包提供',
         s.upstream && s.upstream.checkedAt ? '检查于 ' + agoText(s.upstream.checkedAt) : ''
       ].filter(Boolean).join(' · ') }),
+      (function(){
+        var txt = musicHealthText(s);
+        if (!txt) return null;
+        var color = s.status === 'failed' ? 'var(--bad,#ff6b81)'
+          : s.status === 'degraded' ? 'var(--warn,#ffc35c)' : '';
+        return el('div', {
+          class: 'msrc-meta msrc-health',
+          style: color ? ('color:' + color) : '',
+          text: txt
+        });
+      })(),
+      s.lastError && s.status === 'failed'
+        ? el('div', { class: 'msrc-err', text: '测试错误：' + s.lastError }) : null,
+      musicDisableNode(s),
       s.upstream && s.upstream.error ? el('div', { class: 'msrc-err', text: s.upstream.error }) : null
     ]);
     var sw = el('input', { type: 'checkbox' });
@@ -168,8 +212,24 @@
         .finally(function(){ busy(sw, false); });
     });
     var acts = el('div', { class: 'msrc-acts' }, [
-      el('label', { class: 'sw', title: s.enabled ? '停用' : '启用' }, [sw, el('i')])
+      el('label', { class: 'sw', title: s.enabled ? '停用' : (s.reason ? '启用（恢复）' : '启用') }, [sw, el('i')])
     ]);
+
+    var testBtn = el('button', { class: 'btn mini ghost', type: 'button', text: '测试' });
+    testBtn.addEventListener('click', function(){
+      busy(testBtn, true);
+      testBtn.textContent = '测试中…';
+      api('/api/v1/music/sources/' + encodeURIComponent(s.id) + '/test', { method: 'POST', body: {} })
+        .then(function(r){
+          var label = { ok: '测试通过', degraded: '测试有警告', failed: '测试失败', unknown: '未完成测试' }[r.status] || '测试完成';
+          toast(label + (r.autoDisabled ? '，连败已达阈值并自动停用' : ''), r.status === 'failed');
+          loadMusicSources();
+        })
+        .catch(fail)
+        .finally(function(){ busy(testBtn, false); testBtn.textContent = '测试'; });
+    });
+    acts.append(testBtn);
+
     if (s.upstream) {
       var chk = el('button', { class: 'btn mini ghost', type: 'button', text: '检查' });
       chk.addEventListener('click', function(){
@@ -209,7 +269,14 @@
     var host = $('#musicSrcList');
     if (!host) return;
     var sig = JSON.stringify((d.sources || []).map(function(s){
-      return [s.id, s.version, s.enabled, s.upstream && s.upstream.status, s.upstream && s.upstream.latest && s.upstream.latest.version, s.backup];
+      return [
+        s.id, s.version, s.enabled, s.reason, s.enabledBy, s.enabledAt,
+        s.status, s.failCount, s.lastTestAt, s.lastError, s.lastVerdict,
+        s.healthThreshold, s.recoveredAt,
+        s.upstream && s.upstream.status,
+        s.upstream && s.upstream.latest && s.upstream.latest.version,
+        s.backup
+      ];
     }));
     if (sig === updState.musicSig) return;
     updState.musicSig = sig;

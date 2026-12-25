@@ -1,0 +1,66 @@
+/* 电台/广播分片（81-radio.js）专用样式，类名统一 rdo- 前缀，避免污染既有页签。 */
+.rdo-wrap { display: flex; flex-direction: column; gap: 12px; }
+.rdo-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.rdo-kpis .card { background: var(--panel); padding: 10px 12px; }
+.rdo-kpis b { font-size: 21px; }
+.rdo-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.rdo-panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; min-width: 0; }
+.rdo-panel h3 { margin: 0 0 10px; font-size: 14px; font-weight: 680; color: var(--ink); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rdo-panel h3 .rdo-hint { font-weight: 400; font-size: 12px; color: var(--muted); }
+.rdo-toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.rdo-toolbar .rdo-grow { flex: 1 1 220px; min-width: 160px; }
+.rdo-input, .rdo-select, .rdo-textarea {
+  width: 100%; box-sizing: border-box; background: var(--field); color: var(--ink);
+  border: 1px solid var(--line2); border-radius: var(--r); padding: 8px 10px; font-size: 13px;
+  font-family: inherit; outline: none;
+}
+.rdo-input:focus, .rdo-select:focus, .rdo-textarea:focus { border-color: var(--acc); box-shadow: 0 0 0 2px var(--acc-soft); }
+.rdo-textarea { min-height: 118px; resize: vertical; line-height: 1.55; font-family: var(--mono); font-size: 12px; }
+.rdo-import-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
+.rdo-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.rdo-field label { font-size: 12px; color: var(--muted); }
+.rdo-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+.rdo-feedback { display: none; margin-top: 10px; border: 1px solid var(--line2); border-left-width: 3px; border-radius: var(--r); padding: 9px 11px; font-size: 12.5px; line-height: 1.6; background: var(--field); }
+.rdo-feedback.show { display: block; }
+.rdo-feedback.ok { border-left-color: var(--ok); }
+.rdo-feedback.warn { border-left-color: var(--warn); }
+.rdo-feedback.bad { border-left-color: var(--bad); }
+.rdo-feedback .rdo-errs { margin: 6px 0 0; padding-left: 18px; color: var(--warn-ink); max-height: 160px; overflow: auto; }
+.rdo-feedback .rdo-errs li { margin: 2px 0; word-break: break-all; }
+.rdo-source-list { display: flex; flex-direction: column; gap: 8px; }
+.rdo-source-row { border: 1px solid var(--line); border-radius: var(--r); padding: 9px 11px; background: var(--panel2); display: flex; flex-direction: column; gap: 7px; }
+.rdo-source-main { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.rdo-source-name { font-weight: 640; font-size: 13px; color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rdo-source-meta { color: var(--muted); font-size: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
+.rdo-source-err { color: var(--bad-ink); font-size: 12px; word-break: break-all; }
+.rdo-source-acts { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.rdo-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r); }
+table.rdo-table { width: 100%; border-collapse: collapse; min-width: 760px; font-size: 12.5px; }
+.rdo-table th, .rdo-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.rdo-table th { color: var(--muted); font-weight: 600; font-size: 11.5px; background: var(--panel2); position: sticky; top: 0; }
+.rdo-table tr:last-child td { border-bottom: 0; }
+.rdo-table tbody tr:hover { background: var(--row-hover); }
+.rdo-name-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rdo-logo { width: 26px; height: 26px; border-radius: 4px; object-fit: cover; background: var(--field); flex: none; }
+.rdo-name-text { min-width: 0; }
+.rdo-name-text b { display: block; color: var(--ink); font-weight: 620; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 280px; }
+.rdo-name-text small { color: var(--muted); font-size: 11px; display: block; margin-top: 2px; }
+.rdo-group-tag { white-space: nowrap; }
+.rdo-protos { display: flex; gap: 4px; flex-wrap: wrap; }
+.rdo-proto { font-family: var(--mono); font-size: 10.5px; color: var(--acc-ink); background: var(--acc-soft); border: 1px solid rgba(58, 112, 200, .35); border-radius: 4px; padding: 1px 5px; }
+.rdo-err-text { color: var(--bad-ink); font-size: 11.5px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rdo-row-acts { display: flex; gap: 6px; white-space: nowrap; }
+.rdo-pager { display: flex; align-items: center; gap: 10px; justify-content: flex-end; margin-top: 10px; color: var(--muted); font-size: 12px; flex-wrap: wrap; }
+.rdo-empty { padding: 34px 16px; text-align: center; color: var(--muted); font-size: 13px; }
+.rdo-links { display: flex; flex-direction: column; gap: 8px; }
+.rdo-link-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rdo-link-row code { flex: 1 1 260px; min-width: 0; background: var(--field); border: 1px solid var(--line); border-radius: var(--r); padding: 7px 9px; font-size: 11.5px; color: var(--acc-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rdo-note { color: var(--muted); font-size: 12px; line-height: 1.65; margin: 8px 0 0; }
+.rdo-progress { height: 3px; background: var(--line); border-radius: 2px; overflow: hidden; margin-top: 8px; display: none; }
+.rdo-progress.show { display: block; }
+.rdo-progress i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--acc), var(--ok)); transition: width .25s; }
+@media (max-width: 860px) {
+  .rdo-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rdo-import-grid { grid-template-columns: 1fr; }
+  .rdo-source-acts { margin-left: 0; }
+}

@@ -164,6 +164,11 @@ export async function classifySources({
 
   const applied = rows.filter((r) => r.applied);
   const changed = applied.filter((r) => r.from !== r.to).length;
+  // 低置信度不落库（避免猜错分类），但必须把候选交出来，管理台才能做「待确认」。
+  const pending = rows
+    .filter((r) => !r.applied && Number(r.confidence) < minConfidence && r.to && r.to !== r.from)
+    .map((r) => ({ id: r.id, name: r.name, from: r.from, to: r.to, confidence: r.confidence, reason: r.reason }))
+    .sort((a, b) => Number(b.confidence) - Number(a.confidence));
   return {
     enabled: true,
     model: cfg.model || '',
@@ -172,8 +177,10 @@ export async function classifySources({
     changed,
     skipped,
     failed,
+    pending: pending.length,
+    pendingRows: pending.slice(0, 50),
     rows,
     // 给管理台一句能直接显示的总结，不用前端自己拼接
-    reason: `问了 ${candidates.length} 条，采用 ${applied.length} 条，改动 ${changed} 条${skipped ? '，跳过手改/圣人 ' + skipped + ' 条' : ''}`
+    reason: `问了 ${candidates.length} 条，采用 ${applied.length} 条，改动 ${changed} 条，待确认 ${pending.length} 条${skipped ? '，跳过手改/圣人 ' + skipped + ' 条' : ''}`
   };
 }

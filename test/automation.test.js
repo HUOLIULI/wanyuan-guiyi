@@ -57,7 +57,7 @@ test('调度：同一时刻只跑一次，过了一个间隔才再次到期', as
   let now = 100 * 3600_000; // 远在「上次运行 0」之后：首次 tick 就该到期
   const { auto } = await makeAuto({ now: () => now });
   // 只留一个作业在跑，其余关掉，避免备份真的碰磁盘
-  for (const id of ['backup', 'quarantine', 'sync']) await auto.updateJob(id, { enabled: false });
+  for (const id of ['backup', 'quarantine', 'sync', 'epgrefresh', 'iptvrefresh']) await auto.updateJob(id, { enabled: false });
   await auto.updateJob('reclassify', { enabled: true, everyHours: 24 });
 
   const first = await auto.tick();

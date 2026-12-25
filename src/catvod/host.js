@@ -76,7 +76,20 @@ export class CatHost {
   }
 
   async #doStart() {
-    const bundle = await this.store.ensureBundle(this.host);
+    let bundle;
+    try {
+      bundle = await this.store.ensureBundle(this.host);
+    } catch (err) {
+      // 信任闸/主机名单拦截时，把可行动原因留在宿主状态里（管理台卡片直接展示），
+      // 不能被后面的 `this.lastError = ''` 清掉，也不能拉起未放行的旧进程。
+      this.lastError = String(err?.message || err).split('\n')[0].slice(0, 200);
+      this.logger?.warn?.('猫源未通过下载/信任校验，拒绝启动', {
+        host: this.id,
+        code: err?.code || '',
+        reason: err?.extra?.code || ''
+      });
+      throw err;
+    }
     // bundle.path 可能是相对路径（config/catvod/xx.cjs）。子进程 cwd 又切到了
     // 它所在目录，再传相对路径就会拼成 `config/catvod/config/catvod/xx.cjs`，
     // runner 直接 Cannot find module 退出（code 3）。这里统一转绝对路径。
@@ -202,6 +215,8 @@ export class CatHost {
       id: this.id,
       name: this.host.name || this.id,
       url: this.host.url,
+      sourceHost: this.host.sourceHost || '',
+      firstSourceAt: this.host.firstSourceAt || '',
       enabled: this.host.enabled !== false,
       running: !!(this.ready && this.proc && this.proc.exitCode === null),
       port: this.port,

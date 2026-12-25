@@ -151,7 +151,7 @@ export async function generateSource({
     attempts
   };
 
-  if (verify) report.verify = await verifySource(source, { keyword });
+  if (verify) report.verify = await verifySource(source, { keyword, allowPrivate: client?.allowPrivate !== false });
   if (skills && (report.verify?.ok || !verify)) {
     report.skill = await skills.learn({
       kind: 'source',
@@ -238,7 +238,7 @@ function pickRules(source) {
 }
 
 /** 用真实适配器跑一遍链路，判断生成的源是否可用。 */
-export async function verifySource(raw, { keyword = '测试' } = {}) {
+export async function verifySource(raw, { keyword = '测试', allowPrivate = true } = {}) {
   const entry = {
     id: 'draft-verify',
     name: raw.bookSourceName || 'draft',
@@ -246,7 +246,7 @@ export async function verifySource(raw, { keyword = '测试' } = {}) {
     mediaType: 'novel',
     raw
   };
-  const adapter = createAdapter(entry, { logger: null, config: {} });
+  const adapter = createAdapter(entry, { logger: null, config: {}, allowPrivate });
   const steps = { search: 0, detail: 0, toc: 0, content: 0, error: '' };
   try {
     await adapter.init();

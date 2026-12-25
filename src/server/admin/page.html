@@ -248,6 +248,108 @@
     <div class="autolist" id="autoList"><div class="muted">加载中…</div></div>
     <div id="autoQuarantine" class="hint" style="white-space:pre-line;margin-top:12px" hidden></div>
     <div id="autoLog" class="hint" style="margin-top:12px"></div>
+
+    <div class="bar" style="margin-top:18px">
+      <strong style="font-size:14px">配置快照</strong>
+      <span class="muted">恢复前自动再存一份</span>
+      <span class="spacer"></span>
+      <button class="btn" id="btnBackupNow" title="立即把当前源表、模块表、出口开关打成一份快照">立即备份</button>
+    </div>
+    <div class="autolist" id="autoBackups"><div class="muted">加载中…</div></div>
+
+    <div class="bar" style="margin-top:18px">
+      <strong style="font-size:14px">访问配置档</strong>
+      <span class="muted">每台设备一个只读订阅令牌 · 可选具体源</span>
+      <span class="spacer"></span>
+      <button class="btn" id="btnProfileNew" title="创建一个只读订阅令牌；明文只显示一次">新建配置档</button>
+    </div>
+    <p class="hint" style="margin:0 0 10px">
+      配置档令牌只能读 T4 / TVBox / Legado / 播放 / 代理 / 直播，进不了管理台，也不能访问成人出口。
+      可以按板块、分类、媒体类型限定，也可以逐个勾选源；令牌只存哈希，丢失后只能轮换。
+    </p>
+    <div id="profileForm" class="autolist" hidden>
+      <div class="autorow" style="align-items:flex-start">
+        <div class="automain">
+          <div class="automtitle"><strong id="profileFormTitle">新建配置档</strong></div>
+          <div class="automdesc">
+            <input id="profileName" class="catpick" placeholder="名称，如 客厅电视" maxlength="40" style="min-width:180px">
+            <select id="profileBoard" class="catpick" title="板块">
+              <option value="">全部板块</option>
+              <option value="legado">阅读</option>
+              <option value="tvbox">影视</option>
+              <option value="iptv">直播</option>
+            </select>
+            <input id="profileGroup" class="catpick" placeholder="分类，如 film" style="min-width:120px">
+            <select id="profileMedia" class="catpick" title="媒体类型">
+              <option value="">全部媒体</option>
+              <option value="video">影视</option>
+              <option value="novel">小说</option>
+              <option value="comic">漫画</option>
+              <option value="audio">听书</option>
+              <option value="file">文件</option>
+            </select>
+            <label class="hint" style="display:inline-flex;gap:4px;align-items:center"><input id="profileOnlyOk" type="checkbox"> 仅可用源</label>
+            <label class="hint" style="display:inline-flex;gap:4px;align-items:center"><input id="profileLive" type="checkbox" checked> 含直播</label>
+          </div>
+          <div class="automdesc" style="margin-top:8px">
+            <button class="btn mini" id="btnProfilePick" title="只把勾选的源放进这个配置档">选择具体源</button>
+            <span class="muted" id="profileSourceSummary">未限定，按上方范围出源</span>
+          </div>
+          <div id="profileSourcePicker" class="autolist" hidden style="margin-top:8px">
+            <div class="bar" style="gap:6px;flex-wrap:wrap">
+              <input id="profileSourceSearch" class="catpick" placeholder="搜索源名 / ID / 引擎" style="min-width:200px">
+              <button class="btn mini" id="btnProfileSourceAll">全选当前</button>
+              <button class="btn mini" id="btnProfileSourceClear">清空</button>
+              <span class="muted" id="profileSourceCount"></span>
+            </div>
+            <div id="profileSourceList" style="max-height:280px;overflow:auto;margin-top:6px"></div>
+          </div>
+        </div>
+        <div class="automctl">
+          <button class="btn mini" id="btnProfileSave">创建</button>
+          <button class="btn mini" id="btnProfileCancel">取消</button>
+        </div>
+      </div>
+    </div>
+    <div class="autolist" id="profileList"><div class="muted">加载中…</div></div>
+    <div id="profileTokenBox" class="hint" hidden style="white-space:pre-wrap;margin-top:10px"></div>
+
+    <div class="bar" style="margin-top:18px">
+      <strong style="font-size:14px">审计记录</strong>
+      <span class="muted">谁改了什么 · 只记动作，不记 Key/Token</span>
+      <span class="spacer"></span>
+      <span id="auditHint" class="muted">最近 200 条</span>
+      <button class="btn" id="btnAuditRefresh">刷新</button>
+      <a class="btn ghost" id="auditCsv" href="#" target="_blank" rel="noopener">导出 CSV</a>
+    </div>
+    <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:10px">
+      <select id="auditAction" class="catpick" title="按动作筛选"><option value="">全部动作</option></select>
+      <select id="auditActor" class="catpick" title="按操作者筛选"><option value="">全部操作者</option></select>
+      <button class="btn mini ghost" id="btnAuditAi" aria-pressed="false" title="只看 AI / 自动任务写下的审计">只看 AI</button>
+      <select id="auditResult" class="catpick" title="按结果筛选">
+        <option value="">全部结果</option>
+        <option value="ok">ok</option>
+        <option value="failed">failed</option>
+      </select>
+      <input id="auditQ" class="catpick" placeholder="搜目标 / 详情 / 动作" style="min-width:220px" maxlength="120">
+      <select id="auditLimit" class="catpick" title="每次读取条数">
+        <option value="100">100 条</option>
+        <option value="200" selected>200 条</option>
+        <option value="500">500 条</option>
+        <option value="1000">1000 条</option>
+      </select>
+      <select id="auditAuto" class="catpick" title="审计自动刷新间隔">
+        <option value="0" selected>不自动刷新</option>
+        <option value="10">10 秒刷新</option>
+        <option value="30">30 秒刷新</option>
+        <option value="60">60 秒刷新</option>
+      </select>
+    </div>
+    <div class="wrap"><table>
+      <thead><tr><th style="width:150px">时间</th><th style="width:150px">动作</th><th style="width:80px">操作者</th><th>目标</th><th style="width:70px">结果</th><th>详情</th></tr></thead>
+      <tbody id="auditBody" class="tbl"><tr><td colspan="6" class="muted">加载中…</td></tr></tbody>
+    </table></div>
+    <div class="row" style="margin-top:10px"><span id="auditCount" class="muted"></span><span class="spacer"></span><button class="btn" id="btnAuditMore" style="display:none">再读 200 条</button></div>
   </section>
 
   <section class="view" id="view-update">
@@ -540,6 +642,10 @@
           <button class="btn" id="btnPlayProbe" title="只对基础体检通过的影视/听书源，验证 m3u8 清单和第一段字节；不改源">播放深检</button>
         </div>
         <div id="aiClassState" class="hint" style="margin-top:8px">等待开始</div>
+        <div class="row" style="margin-top:6px">
+          <button class="btn ghost" id="btnAiClassPending" type="button" title="查看 AI 低置信度分类建议；确认后才写入源，忽略则丢弃">待确认分类</button>
+          <span class="hint" style="margin:0">低置信度不自动写，确认后才改</span>
+        </div>
         <details class="maint-fold">
           <summary>更多体检选项</summary>
           <label class="row chk" title="只把 toc/content/detail/script 这类规则可修的 Legado 源加入持久队列，不会立刻调用模型"><input type="checkbox" id="aiAutoEnqueue"/> 体检后把可修源入队</label>
@@ -670,12 +776,12 @@
 
     <div class="panel" id="tvAddPanel" style="margin-top:0;display:none">
       <h3>添加 IPTV 源</h3>
-      <label class="fld">地址（m3u / txt 播放列表，直链）</label>
-      <input id="tvUrl" placeholder="https://…/Tivi.txt" style="width:100%"/>
+      <label class="fld">地址（m3u / txt 播放列表，直链；每行一个，可批量）</label>
+      <textarea id="tvUrl" rows="3" placeholder="https://…/Tivi.txt&#10;https://…/iptv.m3u" style="width:100%;resize:vertical"></textarea>
       <div class="row" style="margin-top:10px">
-        <input id="tvName" placeholder="名称（留空取文件名）" style="width:200px"/>
+        <input id="tvName" placeholder="名称（仅单条生效，留空取文件名）" style="width:220px"/>
         <button class="btn primary" id="btnTvAdd">拉取并入库</button>
-        <span class="hint" style="margin:0">同一地址重复添加等于刷新</span>
+        <span class="hint" style="margin:0">同一地址重复添加等于刷新；批量按行依次拉取</span>
       </div>
     </div>
 
@@ -685,16 +791,43 @@
       <tbody id="tvBody" class="tbl"><tr><td colspan="6" class="muted">加载中…</td></tr></tbody>
     </table></div>
     <p class="hint">同一地址重复添加等于刷新。上游是「从哪儿拉的」，频道是「拉回来合并后的结果」，两边一对不上就是列表过期了，点「重拉列表」。</p>
+
     </div>
 
     <div class="subpane" id="tv-ch">
+    <details class="panel epg-panel" id="epgPanel" open>
+      <summary class="epg-sum"><b>节目单 EPG</b> <span class="muted sub" id="epgCount">未接入</span></summary>
+      <p class="hint" style="margin:4px 0 10px">导入 XMLTV 地址后，频道行会显示「正在播 / 下一档」，点节目条可看节目单（当前及未来两天）。节目单只做展示，不影响直播线路。源超过 48 小时没刷新会标「过期」。</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <input id="epgUrl" placeholder="XMLTV 地址，如 https://…/epg.xml 或 .xml.gz" style="flex:1;min-width:240px" autocomplete="off"/>
+        <input id="epgName" placeholder="名称（可选）" style="width:150px" autocomplete="off"/>
+        <button class="btn primary" id="btnEpgAdd" type="button">导入节目单</button>
+        <button class="btn" id="epgSample" type="button" title="只填入地址和名称，点「导入节目单」才会下载">填入公开示例</button>
+      </div>
+      <div id="epgList" class="epg-source-list"></div>
+      <p class="hint" id="epgState" style="margin:8px 0 0"></p>
+    </details>
+
     <div class="panel">
       <h3>频道 <span class="muted sub">同名多线路已合并，按实测速度排</span>
         <label class="row chk"><input type="checkbox" id="tvOnlyOk"/> 只看可用</label>
+        <label class="row chk"><input type="checkbox" id="tvShowHidden"/> 显示已隐藏</label>
       </h3>
+      <div class="row" id="tvBatchBar" style="gap:6px;flex-wrap:wrap;margin:0 0 10px">
+        <span class="muted">批量：</span>
+        <span id="tvSelCount" class="muted">未选频道</span>
+        <button class="btn mini" id="btnTvBatchHide" disabled>隐藏</button>
+        <button class="btn mini" id="btnTvBatchShow" disabled>恢复显示</button>
+        <button class="btn mini" id="btnTvBatchGroup" disabled>改分组</button>
+        <button class="btn mini" id="btnTvBatchTop" disabled>置顶</button>
+        <button class="btn mini" id="btnTvBatchUntop" disabled>取消置顶</button>
+        <button class="btn mini ghost" id="btnTvBatchReset" disabled>恢复默认</button>
+        <button class="btn mini ghost" id="btnTvBatchClear" disabled>清空选择</button>
+        <button class="btn mini ghost" id="btnTvAutoOrder" disabled title="清除拖拽顺序，回到测速排序；改名、分组、置顶、隐藏都保留">恢复自动排序</button>
+      </div>
       <div class="wrap"><table>
-        <thead><tr><th class="c-name">频道</th><th class="c-eng">分组</th><th class="c-type">可用/线路</th><th class="c-status">最快线路</th><th class="c-act">操作</th></tr></thead>
-        <tbody id="chBody" class="tbl"><tr><td colspan="5" class="muted">加载中…</td></tr></tbody>
+        <thead><tr><th class="c-grip" aria-label="拖动排序"></th><th class="c-pick"><input type="checkbox" id="tvSelectAll" aria-label="全选本页频道" title="全选本页频道"/></th><th class="c-name">频道</th><th class="c-eng">分组</th><th class="c-type">可用/线路</th><th class="c-status">最快线路</th><th class="c-act">操作</th></tr></thead>
+        <tbody id="chBody" class="tbl"><tr><td colspan="7" class="muted">加载中…</td></tr></tbody>
       </table></div>
       <div class="row" style="margin-top:10px"><span id="chCount" class="muted"></span><span class="spacer"></span><button class="btn" id="btnChMore" style="display:none">再看 80 个</button></div>
     </div>
@@ -936,6 +1069,31 @@
     </div>
     <div id="poolDetailBody" class="pooldetail-body"></div>
     <div class="confirm-acts pooldetail-acts" id="poolDetailActs"></div>
+  </div>
+</div>
+<div class="confirm-mask tv-player-mask" id="tvPlayerMask" hidden>
+  <div class="confirm-box tv-player-box" role="dialog" aria-modal="true" aria-labelledby="tvPlayerTitle">
+    <div class="confirm-head">
+      <span class="confirm-dot" aria-hidden="true">▶</span>
+      <b id="tvPlayerTitle">频道预览</b>
+      <button class="tv-player-close" id="tvPlayerClose" type="button" aria-label="关闭预览">×</button>
+    </div>
+    <div class="tv-player-wrap">
+      <video id="tvPlayerVideo" controls autoplay muted playsinline></video>
+      <div class="tv-player-state" id="tvPlayerState">正在连接线路…</div>
+    </div>
+    <p class="hint" id="tvPlayerHint"></p>
+  </div>
+</div>
+<div class="confirm-mask tv-player-mask" id="epgMask" hidden>
+  <div class="confirm-box epg-box" role="dialog" aria-modal="true" aria-labelledby="epgTitle">
+    <div class="confirm-head">
+      <span class="confirm-dot" aria-hidden="true">EPG</span>
+      <b id="epgTitle">节目单</b>
+      <button class="tv-player-close" id="epgClose" type="button" aria-label="关闭节目单">×</button>
+    </div>
+    <p class="hint" id="epgMeta" style="margin:0 0 8px"></p>
+    <div class="epg-guide" id="epgGuideBody"></div>
   </div>
 </div>
 <div id="toast" role="status" aria-live="polite" aria-atomic="true"></div>

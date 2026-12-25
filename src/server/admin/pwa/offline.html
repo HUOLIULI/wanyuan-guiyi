@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<meta name="theme-color" content="#0F1419"/>
+<title>万源归一 · 离线</title>
+<style>
+:root{color-scheme:dark}
+html,body{height:100%;margin:0}
+body{
+  display:flex;align-items:center;justify-content:center;
+  background:radial-gradient(1200px 600px at 50% -10%,#1b2440 0%,#0a0f1e 55%,#070b15 100%);
+  color:#e8f4ff;font:16px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+}
+.card{
+  max-width:22rem;margin:1.5rem;padding:2rem 1.75rem;border-radius:1.25rem;text-align:center;
+  background:rgba(20,27,46,.72);border:1px solid rgba(124,92,255,.35);
+  box-shadow:0 24px 60px -24px rgba(38,217,255,.35),inset 0 1px 0 rgba(255,255,255,.06);
+  backdrop-filter:blur(18px);
+}
+.icon{width:72px;height:72px;margin:0 auto 1rem;display:block}
+h1{font-size:1.125rem;margin:.25rem 0 .5rem;letter-spacing:.02em}
+p{margin:.25rem 0;color:#9fb0c8;font-size:.9375rem}
+button{
+  margin-top:1.25rem;padding:.7rem 1.4rem;border-radius:.8rem;border:1px solid rgba(38,217,255,.45);
+  background:linear-gradient(135deg,rgba(124,92,255,.28),rgba(38,217,255,.24));
+  color:#e8f4ff;font-size:.9375rem;cursor:pointer;
+}
+button:active{transform:translateY(1px)}
+</style></head>
+<body>
+<div class="card">
+  <img class="icon" src="/admin/pwa/icon-192.png" alt="万源归一" width="72" height="72"/>
+  <h1>现在是离线状态</h1>
+  <p>控制台需要连上服务才能读源表和体检结果。</p>
+  <p>网络恢复后重试即可，已缓存的页面会保留。</p>
+  <button type="button" onclick="location.replace('/')">重新连接</button>
+</div>
+</body></html>

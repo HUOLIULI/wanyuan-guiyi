@@ -214,6 +214,18 @@ tbody tr:hover td:first-child{box-shadow:inset 2px 0 0 var(--acc)}
 .c-eng{width:104px}
 .c-type{width:88px}
 .c-act{width:186px;text-align:right}
+.c-pick{width:34px;text-align:center}
+.c-pick input{vertical-align:middle}
+.c-grip{width:26px;text-align:center}
+.ch-grip{display:inline-flex;align-items:center;justify-content:center;min-width:22px;padding:7px 3px;border-radius:4px;
+  color:var(--faint);font:16px/1 var(--mono);cursor:grab;touch-action:none;user-select:none}
+.ch-grip:hover,.ch-grip:focus-visible{color:var(--acc);background:var(--acc-soft);outline:none}
+.ch-grip:active{cursor:grabbing}
+.ch-grip.off{opacity:.28;cursor:not-allowed}
+body.tv-dragging{user-select:none;cursor:grabbing}
+#chBody tr.dragging{opacity:.38}
+#chBody tr.drop-before{box-shadow:inset 0 3px 0 var(--acc)}
+#chBody tr.drop-after{box-shadow:inset 0 -3px 0 var(--acc)}
 .c-name{width:600px}
 .c-status{width:auto}
 td.l-sw{text-align:center}
@@ -354,6 +366,63 @@ code{font:12px/1.5 var(--mono);color:var(--ink2);word-break:break-all}
   .pooldetail-acts .btn{width:100%;justify-content:center}
 }
 
+/* 直播预览：管理台自己播，不再跳外部播放器；HLS 由随包 hls.js 解，代理走 /proxy */
+.ch-epg{display:flex;flex-direction:column;align-items:flex-start;gap:1px;margin:5px 0 0;padding:3px 7px;
+  border:1px solid var(--line);border-radius:5px;background:var(--panel2);color:var(--ink);
+  font:inherit;font-size:11.5px;line-height:1.35;text-align:left;cursor:pointer;max-width:100%}
+.ch-epg:hover{border-color:var(--line2);background:var(--hover)}
+.ch-epg>span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ch-epg-next{color:var(--muted);font-size:10.5px}
+.epg-panel>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;min-height:24px}
+.epg-panel>summary::-webkit-details-marker{display:none}
+.epg-panel>summary::before{content:"▸";color:var(--muted);font-size:11px;flex:none;transition:transform .15s}
+.epg-panel[open]>summary::before{transform:rotate(90deg)}
+.epg-panel>summary b{font-size:15px}
+.epg-panel[open]>summary{margin-bottom:2px}
+.epg-source-list{margin-top:10px;display:flex;flex-direction:column;gap:0}
+.epg-source-row{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;
+  padding:9px 0;border-top:1px solid var(--line)}
+.epg-source-main{min-width:0;flex:1 1 340px;display:flex;flex-direction:column;gap:3px}
+.epg-source-main code{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px}
+.epg-box{width:min(640px,100%);max-height:min(86vh,760px);display:flex;flex-direction:column}
+.epg-guide{margin-top:6px;overflow:auto;min-height:80px;max-height:min(62vh,560px);border-top:1px solid var(--line)}
+.epg-item{display:flex;gap:10px;align-items:flex-start;padding:8px 4px;border-bottom:1px solid var(--line)}
+.epg-item time{flex:none;width:42px;color:var(--muted);font-size:11.5px;font-variant-numeric:tabular-nums;padding-top:1px}
+.epg-item-main{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
+.epg-item-main b{font-weight:600;font-size:13px}
+.epg-item-main span{font-size:11.5px;line-height:1.45}
+.epg-item.on{background:var(--hover)}
+.epg-item .badge{flex:none;margin-top:1px}
+.epg-item .epg-catchup{flex:none;margin-top:0;padding:2px 7px;font-size:11px;line-height:1.5}
+.tv-player-mask{z-index:80}
+/* 回看是从节目单里打开的：播放器必须压在 EPG 弹层上，否则关闭按钮被节目单挡住 */
+#tvPlayerMask{z-index:90}
+.tv-player-box{width:min(860px,100%);padding:16px 16px 12px}
+.tv-player-close{margin-left:auto;width:28px;height:28px;flex:none;border:1px solid var(--line);
+  border-radius:7px;background:var(--panel2);color:var(--ink2);font:20px/1 var(--sans);cursor:pointer}
+.tv-player-close:hover{color:var(--ink);border-color:var(--line2)}
+.tv-player-wrap{position:relative;margin-top:12px;border-radius:9px;overflow:hidden;background:#05080c;
+  aspect-ratio:16/9;border:1px solid var(--line)}
+.tv-player-wrap video{display:block;width:100%;height:100%;object-fit:contain;background:#05080c}
+.tv-player-state{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  padding:16px;text-align:center;color:#dce6f2;background:rgba(5,8,12,.58);font-size:12.5px;line-height:1.6;
+  pointer-events:none}
+.tv-player-state[hidden]{display:none}
+#tvPlayerHint{margin:9px 0 0;min-height:17px}
+@media (max-width:600px){
+  .epg-source-row{padding:8px 0}
+  .epg-source-main{flex-basis:100%}
+  .ch-epg{font-size:11px;padding:3px 6px}
+  .epg-box{max-height:88vh}
+  .epg-guide{max-height:58vh}
+  .epg-item{gap:7px}
+  .epg-item time{width:36px}
+  .tv-player-mask{padding:10px}
+  .tv-player-box{width:100%;padding:13px 12px 10px}
+  .tv-player-wrap{aspect-ratio:16/10;max-height:46vh}
+  #tvPlayerTitle{font-size:14px}
+}
+
 #toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,10px);opacity:0;
   pointer-events:none;transition:.2s;background:#26323E;color:#EAF0F7;
   padding:9px 16px;border-radius:8px;font-size:13px;z-index:60;
@@ -455,8 +524,13 @@ footer{max-width:1440px;margin:0 auto;padding:14px 20px 40px;color:var(--faint);
   .tbl td{display:block;height:auto;padding:0;border:0;white-space:normal}
   .tbl td.l-sw{position:absolute;right:11px;top:11px}
   /* 预览卡片：勾选框固定在左上，名称让出位置，避免和名称抢行 */
-  .tbl td.l-pick{position:absolute;left:11px;top:12px;width:18px}
-  .tbl td.l-pick + td.l-name{padding-left:24px}
+  .tbl td.l-pick,.tbl td.c-pick{position:absolute;left:11px;top:12px;width:18px;z-index:1}
+  /* 频道卡左侧同时有拖拽柄和勾选框；先给柄让出 22px，否则两个控件叠在一起 */
+  .tbl td.c-grip{position:absolute;left:8px;top:8px;width:22px;z-index:2}
+  .tbl td.c-grip + td.c-pick{left:34px}
+  .ch-grip{font-size:18px;padding:5px 2px;min-width:20px}
+  .tbl td.c-grip + td.c-pick + td.l-name{padding-left:56px}
+  .tbl td.l-pick + td.l-name,.tbl td.c-pick + td.l-name{padding-left:24px}
   .tbl td.l-name{padding-right:50px}
   .tbl td.l-name div{font-size:14px}
   .ch-name{display:flex;align-items:center;gap:7px;min-width:0}
@@ -470,7 +544,8 @@ footer{max-width:1440px;margin:0 auto;padding:14px 20px 40px;color:var(--faint);
   #view-tv td.l-act .row{justify-content:flex-start;flex-wrap:wrap}
   /* 频道卡每张 5 行会滚到天荒地老：复制挪到右上角，卡片压到 3 行 */
   #chBody td.l-act{position:absolute;right:10px;top:9px;margin:0;padding:0;border:0;z-index:1}
-  #chBody td.l-act .btn{padding:3px 9px;font-size:11.5px;line-height:1.5}
+  #chBody td.l-act .row{gap:4px}
+  #chBody td.l-act .btn{padding:3px 6px;font-size:10.5px;line-height:1.5}
   #chBody td.l-name{padding-right:62px}
   /* 分组、可用/线路、速度本来各占一行，挤成一行后单张卡 3 行就够 */
   #chBody td.l-status{display:inline-block;margin-top:6px;margin-left:10px}
@@ -485,8 +560,8 @@ footer{max-width:1440px;margin:0 auto;padding:14px 20px 40px;color:var(--faint);
   /* .tbl td.l-name div 的 14px 会把「上次拉取」也撑大，这里按更具体的选择器压回来 */
   .tbl td .sub,.tbl td.l-name div.sub{font-size:10.5px;line-height:1.5;color:var(--faint);margin-top:2px}
   /* 源卡片：状态徽章移到右上和开关同一行，内部 ID 在手机上没用，藏掉省一行 */
-  /* 频道卡右上没东西，别留 50px 给空位：td 是 content-box，padding 会顶出卡片 */
-  #chBody td.l-name{padding-right:0}
+  /* 拖拽柄/勾选框在左上，操作按钮在右上；名称下移一行，避免和按钮叠在一起 */
+  #chBody td.l-name{padding:30px 0 0 56px}
   #srcBody td.l-name{padding-right:112px}
   #srcBody td.l-name div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #srcBody td.l-name code{display:none}
@@ -506,3 +581,57 @@ footer{max-width:1440px;margin:0 auto;padding:14px 20px 40px;color:var(--faint);
   *{animation:none!important;transition:none!important}
 }
 
+
+/* ── PWA 安装引导条 ────────────────────────────────────────────────
+   只在「可安装」或「iOS 未装」时由 03-pwa.js 动态插入，装完即移除；
+   固定在底部安全区之上，不挤占表格与卡片。 */
+.pwa-hint{
+  /* 必须给确定宽度：只给 max-width + left:50% 时，fixed 元素按 shrink-to-fit
+     取宽；中文每个字都是可断行点，max-content 近似单字宽，窄屏会塌成竖排椭圆。
+     宽度直接取「桌面 28rem / 移动视口减 24px」的较小值，左右各留 12px。 */
+  position:fixed;left:50%;transform:translateX(-50%);
+  bottom:calc(14px + env(safe-area-inset-bottom,0px));
+  z-index:60;display:flex;align-items:center;gap:.6rem;
+  width:min(28rem,calc(100vw - 24px));
+  max-width:calc(100vw - 24px);
+  padding:.62rem .7rem .62rem .9rem;border-radius:999px;
+  background:rgba(20,27,46,.9);border:1px solid rgba(124,92,255,.42);
+  box-shadow:0 18px 40px -20px rgba(38,217,255,.5),inset 0 1px 0 rgba(255,255,255,.07);
+  backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  color:#e8f4ff;font-size:.8125rem;line-height:1.35;
+}
+.pwa-hint-ico{
+  flex:0 0 auto;display:grid;place-items:center;width:1.5rem;height:1.5rem;border-radius:50%;
+  background:linear-gradient(135deg,rgba(124,92,255,.55),rgba(38,217,255,.5));
+  font-size:.875rem;font-weight:700;color:#fff;
+}
+.pwa-hint-text{flex:1 1 auto;min-width:0}
+.pwa-hint-go{
+  flex:0 0 auto;padding:.34rem .8rem;border-radius:999px;cursor:pointer;
+  border:1px solid rgba(38,217,255,.5);background:rgba(38,217,255,.16);color:#dff7ff;font-size:.8125rem;
+}
+.pwa-hint-x{
+  flex:0 0 auto;width:1.65rem;height:1.65rem;border-radius:50%;cursor:pointer;
+  border:1px solid rgba(255,255,255,.14);background:transparent;color:#9fb0c8;font-size:.9rem;line-height:1;
+}
+@media (max-width:480px){
+  .pwa-hint{bottom:calc(10px + env(safe-area-inset-bottom,0px));font-size:.78125rem;gap:.5rem}
+}
+/* 窄屏底部有一条固定导航（50-mobile.css 里 .rail nav 固定在 bottom:0）。
+   装到桌面的提示条必须让开它，否则正好压住导航、手指点不到任何一个页签
+   ——scripts/verify-touch-390.mjs 实测 elementFromPoint 命中的就是这条提示。 */
+@media (max-width:900px){
+  .pwa-hint{bottom:calc(72px + env(safe-area-inset-bottom,0px))}
+}
+
+/* 种子清单卡片：模板生成 + 整份清单一键导入（56-seeds.js） */
+.seed-card .seed-params{margin-top:8px}
+.seed-card .seed-param-row{margin-top:8px}
+.seed-card .seed-out{margin:8px 0 0;padding:8px 10px;max-height:220px;overflow:auto;border-radius:8px;
+  background:rgba(10,16,30,.55);border:1px solid rgba(120,190,255,.18);font-size:12px;line-height:1.55;
+  white-space:pre-wrap;word-break:break-all}
+.seed-card .seed-import{margin-top:12px;padding-top:10px;border-top:1px dashed rgba(120,190,255,.18)}
+.seed-card .seed-import .row{margin-top:8px;gap:8px;flex-wrap:wrap}
+.seed-card .seed-import input.seed-list-url{flex:1;min-width:180px}
+.seed-card .seed-import textarea.seed-list-text{width:100%}
+.seed-card .seed-tpl{min-width:200px}

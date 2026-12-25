@@ -21,6 +21,7 @@ import { SourceRegistry, expandXmlConfig } from './core/registry.js';
 import { parseLooseJson } from './core/json-loose.js';
 import { AuditLog } from './core/audit.js';
 import { MetricsHistory } from './core/metrics-history.js';
+import { AccessLog } from './server/access-log.js';
 import { AlertService } from './core/alerts.js';
 import { Gateway } from './core/gateway.js';
 import { startServer } from './server/app.js';
@@ -31,6 +32,7 @@ import { closeJsWorker } from './adapters/legado/jsbridge.js';
 import { defaultEnvPaths, loadEnvFile } from './core/env.js';
 import { assertSafeBind } from './core/http.js';
 import { ChannelService } from './kernel/channel.js';
+import { ProfileStore } from './server/profiles.js';
 import { JxStore } from './jx/store.js';
 import { killAllSupervisors } from './kernel/supervisor.js';
 import { exists } from './core/fs.js';
@@ -91,6 +93,9 @@ export async function boot({ configDir = process.env.WANYUAN_CONFIG || path.join
     // proxy = 一律走 /proxy（上游只认 Cookie / 强防盗链时更稳）。
     audioMode: 'direct',
     ...(fileConfig.server || {}),
+    // T4 线路择优允许配置在 config.t4；同时兼容历史上把源仓库开关放在 config.repo 的习惯。
+    repo: fileConfig.repo || {},
+    t4: fileConfig.t4 || {},
     ...(process.env.WANYUAN_PORT ? { port: Number(process.env.WANYUAN_PORT) } : {}),
     ...(process.env.WANYUAN_HOST ? { host: process.env.WANYUAN_HOST } : {}),
     ...(process.env.WANYUAN_TOKEN ? { token: process.env.WANYUAN_TOKEN } : {}),
@@ -107,6 +112,8 @@ export async function boot({ configDir = process.env.WANYUAN_CONFIG || path.join
   // 判晚了就会出现「圣人源先被装了个运行时、之后才被打上 adult」的窗口。
   const channels = new ChannelService({ configDir, logger: log });
   await channels.load();
+  // 访问配置档：独立只读令牌，不能当主令牌用。
+  const profiles = await new ProfileStore({ configDir, logger: log }).load();
   let classified = 0;
   for (const entry of registry.list()) {
     const before = entry.channel;
@@ -140,7 +147,13 @@ export async function boot({ configDir = process.env.WANYUAN_CONFIG || path.join
   // 想用就在 config/config.json 里写 "iptv": {"enabled": true}，页面会自动多出 IPTV 页签。
   let iptv = null;
   if (fileConfig.iptv?.enabled === true) {
-    iptv = new IptvManager({ configDir, logger: log });
+    // 订阅地址常指向局域网自建 IPTV（txt/m3u）：allowPrivate 必须从全局配置透传，
+    // 默认 null 一律不放行，保持 SSRF 拦截。EPG 由 IptvManager 一并继承。
+    iptv = new IptvManager({
+      configDir,
+      logger: log,
+      allowPrivate: fileConfig.allowPrivate === true || fileConfig.server?.allowPrivate === true
+    });
     await iptv.load();
   }
   mark('直播源');
@@ -150,9 +163,16 @@ export async function boot({ configDir = process.env.WANYUAN_CONFIG || path.join
   if (fileConfig.catvod?.enabled !== false) {
     const { CatVodStore } = await import('./catvod/store.js');
     const { CatHosts, setCatHosts } = await import('./catvod/host.js');
-    catvod = new CatHosts({ store: new CatVodStore({ configDir, logger: log }), logger: log });
+    catvod = new CatHosts({ store: new CatVodStore({ configDir, logger: log, config: fileConfig }), logger: log });
     await catvod.load();
     setCatHosts(catvod);
+  }
+  // AI 修源的猫源宿主动作执行器：ai 包不能反向 import catvod，这里在 server
+  // 装配层把「仅四类宿主动作」的执行器注入队列/批量修复服务。
+  if (ai && catvod) {
+    const { executeCatvodHostRepair } = await import('./repair/catvod-host.js');
+    ai.catvodHosts = catvod;
+    ai.hostRepair = (opts) => executeCatvodHostRepair({ ...opts, catvod, logger: log });
   }
   mark('猫源');
 
@@ -166,11 +186,26 @@ export async function boot({ configDir = process.env.WANYUAN_CONFIG || path.join
   }
   mark('外部接口');
 
+  // 告警：订阅连败、巡检批量失效、T4/聚合出口生成失败共用同一 webhook、冷却与阈值配置。
+  // 提前到订阅之前创建，订阅管理器刷新失败时即可直接调用。
+  const alerts = new AlertService({ config: fileConfig.alerts || {}, logger: log });
+
   // 订阅：把地址记下来定时再拉（和「导入一次」只差一个「再」字）
   let subs = null;
   if (fileConfig.subscriptions?.enabled !== false) {
     const { SubscriptionManager } = await import('./subscriptions.js');
-    subs = new SubscriptionManager({ configDir, registry, gateway, catvod, iptv, logger: log });
+    subs = new SubscriptionManager({
+      configDir,
+      registry,
+      gateway,
+      catvod,
+      iptv,
+      logger: log,
+      alerts,
+      jitterPct: fileConfig.subscriptions?.jitterPct,
+      // 订阅常指向局域网自建配置：allowPrivate 必须从全局配置透传，默认 false 保持拦截。
+      allowPrivate: fileConfig.allowPrivate === true || fileConfig.server?.allowPrivate === true
+    });
     await subs.load();
   }
   mark('订阅');
@@ -193,8 +228,8 @@ export async function boot({ configDir = process.env.WANYUAN_CONFIG || path.join
 
   const audit = new AuditLog({ file: path.join(configDir, 'audit.jsonl'), logger: log });
   const metricsHistory = new MetricsHistory({ file: path.join(configDir, 'metrics-history.jsonl'), logger: log, max: fileConfig.metrics?.keep || 2000 });
-  const alerts = new AlertService({ config: fileConfig.alerts || {}, logger: log });
-  const ctx = { config, registry, gateway, repo, ai, iptv, catvod, endpoints, subs, channels, classScan, jx, audit, metricsHistory, alerts, patrol: null, modules: null, configDir, logger: log, version: VERSION };
+  const accessLog = new AccessLog({ file: path.join(configDir, 'access.jsonl'), logger: log });
+  const ctx = { config, registry, gateway, repo, ai, iptv, catvod, endpoints, subs, channels, profiles, classScan, jx, audit, metricsHistory, accessLog, alerts, patrol: null, modules: null, configDir, logger: log, version: VERSION };
 
   // 内置音乐音源：随包音源补齐 + 星澜随上游 Release 更新。
   // 只在 serve 时装载；`import` / `module ls` 这类短命令不写运行数据。
@@ -226,7 +261,7 @@ export async function boot({ configDir = process.env.WANYUAN_CONFIG || path.join
     const { Patrol } = await import('./patrol/index.js');
     const patrol = new Patrol({
       configDir,
-      rootCtx: { registry, gateway, logger: log, config, iptv, classScan, catvod, endpoints, repo, ai, subs },
+      rootCtx: { registry, gateway, logger: log, config, iptv, classScan, catvod, endpoints, repo, ai, subs, alerts },
       conf: { autoDisable: false, autoRemove: false, ...(fileConfig.patrol || {}) }
     });
     await patrol.load();
@@ -285,7 +320,9 @@ export async function boot({ configDir = process.env.WANYUAN_CONFIG || path.join
   }
 
   repo?.startAutoSync?.();
-  subs?.start(Number(fileConfig.subscriptions?.intervalMs) || undefined);
+  subs?.start(Number(fileConfig.subscriptions?.intervalMs) || undefined, {
+    jitterPct: fileConfig.subscriptions?.jitterPct
+  });
   return ctx;
 }
 

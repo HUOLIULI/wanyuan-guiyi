@@ -1,38 +1,38 @@
 {
   "schema": 1,
-  "generatedAt": "2026-12-23T15:05:12.644Z",
-  "gitHead": "dd1044edfe60b23f3831e71cc415492cb8c464f3",
+  "generatedAt": "2026-12-25T04:28:59.762Z",
+  "gitHead": "d59095a9b18a455143192991cdbb98db5b80370e",
   "arch": {
-    "edges": 464,
+    "edges": 551,
     "modules": 11,
     "violations": 0,
-    "localImports": 638,
+    "localImports": 855,
     "missingImports": 0
   },
   "ui": {
-    "ids": 336,
-    "refs": 297,
-    "calls": 111,
-    "routes": 183
+    "ids": 404,
+    "refs": 361,
+    "calls": 151,
+    "routes": 240
   },
   "features": {
-    "features": 190,
-    "entries": 383,
-    "actions": 377,
+    "features": 215,
+    "entries": 449,
+    "actions": 443,
     "auto": 6
   },
   "visibility": {
-    "defaultVisible": 58,
-    "needsExpand": 320,
+    "defaultVisible": 59,
+    "needsExpand": 385,
     "deepLinkOnly": 5,
     "unreachable": 0
   },
   "lint": {
-    "files": 294
+    "files": 394
   },
   "test": {
-    "pass": 393,
+    "pass": 753,
     "fail": 0,
-    "total": 393
+    "total": 753
   }
 }

@@ -104,3 +104,24 @@ test('未知 order 直接 400，不做静默降级', async () => {
   );
   await fs.rm(dir, { recursive: true, force: true });
 });
+
+test('T4 构建失败时返回同作用域的 last-good，并标记 stale', async () => {
+  const { ctx, dir } = await makeCtx();
+  const first = await buildT4ForRequest(ctx, { baseUrl: 'http://127.0.0.1:7788', query: new URLSearchParams('quality=trusted') });
+  assert.equal(first.cacheHit, false);
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  // 换 revision 让完整缓存键失效，同时让源池读取直接失败。
+  ctx.registry.revision = 99;
+  ctx.registry.list = () => {
+    throw new Error('runtime registry unavailable');
+  };
+  const stale = await buildT4ForRequest(ctx, { baseUrl: 'http://127.0.0.1:7788', query: new URLSearchParams('quality=trusted') });
+  assert.equal(stale.stale, true);
+  assert.equal(stale.cacheHit, false);
+  assert.equal(stale.count, first.count);
+  assert.deepEqual(stale.data.sites.map((s) => s.wanyuanId), first.data.sites.map((s) => s.wanyuanId));
+  const raw = await fs.readFile(path.join(dir, 't4-last-good.json'), 'utf8');
+  assert.ok(raw.includes('entries'));
+  assert.equal(raw.includes('runtime registry unavailable'), false);
+  await fs.rm(dir, { recursive: true, force: true });
+});
